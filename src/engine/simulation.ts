@@ -29,6 +29,8 @@ import {
   computeShinyChance,
   expForLevel,
   getCurrentLevelCap,
+  RAID_TIER_CONFIG,
+  validateBossParty,
 } from './stats';
 
 const MAX_LOGS = 60;
@@ -109,7 +111,12 @@ function makeBattleShell(
   kind: ActiveBattle['kind'],
   title: string,
   enemyQueue: EnemyUnit[],
-  extra: Partial<Pick<ActiveBattle, 'routeId' | 'gymId' | 'raidId' | 'timeLimitMs'>> = {}
+  extra: Partial<
+    Pick<
+      ActiveBattle,
+      'routeId' | 'gymId' | 'raidId' | 'timeLimitMs' | 'raidTier' | 'bossRage' | 'bossRageMoveName'
+    >
+  > = {}
 ): ActiveBattle {
   const party = getPartyPokemon(state);
   const eliteTier = state.elite?.highestTierCleared ?? 0;
@@ -133,6 +140,9 @@ function makeBattleShell(
     routeId: extra.routeId,
     gymId: extra.gymId,
     raidId: extra.raidId,
+    raidTier: extra.raidTier,
+    bossRage: extra.bossRage,
+    bossRageMoveName: extra.bossRageMoveName,
   };
 }
 
@@ -674,7 +684,12 @@ export function stepGameState(
         spAttack: pStats.spAttack,
         level: activeMon.level,
       },
-      { types: activeEnemy.types, defense: activeEnemy.defense, spDefense: activeEnemy.spDefense },
+      {
+        types: activeEnemy.types,
+        defense: activeEnemy.defense,
+        spDefense: activeEnemy.spDefense,
+        megaId: activeEnemy.megaId,
+      },
       weather,
       raidMult * teamAssistMult * lifeOrbMult,
       rng
@@ -707,7 +722,10 @@ export function stepGameState(
       activeMon.heldItem === 'quick_claw' ? Math.max(280, Math.round(baseCd * 0.8)) : baseCd;
 
     const critTag = hit.isCrit ? '💥暴击 ' : '';
-    if (hit.mult >= 4) {
+    if (hit.blockedText) {
+      battle.lastEffectText = hit.blockedText;
+      battle.lastEffectColor = '#fb923c';
+    } else if (hit.mult >= 4) {
       battle.lastEffectText = `${critTag}${hit.moveName} · 4× 超级绝佳! -${finalDmg}`;
       battle.lastEffectColor = '#fde047';
     } else if (hit.mult >= 2) {
@@ -726,7 +744,7 @@ export function stepGameState(
   if (battle.nextEnemyAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
     const activeMon = party[battle.activeSlot] ?? party[0];
     const pStats = computePokemonStats(activeMon, eliteTier, shinyDexMult);
-    const enemyDmgScale =
+    const baseEnemyDmgScale =
       battle.kind === 'wild'
         ? COMBAT_DIFFICULTY.wildEnemyDmg
         : battle.kind === 'elite'
@@ -736,6 +754,11 @@ export function stepGameState(
             : battle.kind === 'league'
               ? COMBAT_DIFFICULTY.leagueEnemyDmg
               : COMBAT_DIFFICULTY.gymEnemyDmg;
+    const enemyDmgScale =
+      battle.kind === 'raid_legendary'
+        ? baseEnemyDmgScale *
+          RAID_TIER_CONFIG[Math.max(0, Math.min(5, battle.raidTier ?? 0))].dmgMult
+        : baseEnemyDmgScale;
     const hit = calculateDamage(
       {
         speciesId: activeEnemy.speciesId,
@@ -744,14 +767,45 @@ export function stepGameState(
         spAttack: activeEnemy.spAttack,
         level: activeEnemy.level,
       },
-      { types: pStats.types, defense: pStats.defense, spDefense: pStats.spDefense },
+      {
+        types: pStats.types,
+        defense: pStats.defense,
+        spDefense: pStats.spDefense,
+        megaId: activeMon.megaId,
+      },
       weather,
       enemyDmgScale,
       rng
     );
+    let finalEnemyDmg = hit.damage;
+    if (hit.blockedText) {
+      finalEnemyDmg = 0;
+      battle.lastEffectText = hit.blockedText;
+      battle.lastEffectColor = '#fb923c';
+    }
+    if (
+      battle.kind === 'raid_legendary' ||
+      battle.kind === 'raid_mega' ||
+      battle.kind === 'elite'
+    ) {
+      const nextRage = Math.min(
+        100,
+        (battle.bossRage ?? 0) + ((battle.raidTier ?? 0) >= 3 ? 26 : 22)
+      );
+      if (nextRage >= 100) {
+        battle.bossRage = 0;
+        if (!hit.blockedText) {
+          finalEnemyDmg = Math.round(finalEnemyDmg * 1.95);
+          battle.lastEffectText = `🔥 狂暴大招【${battle.bossRageMoveName || '毁灭冲击'}】! -${finalEnemyDmg}`;
+          battle.lastEffectColor = '#fb7185';
+        }
+      } else {
+        battle.bossRage = nextRage;
+      }
+    }
     const curHp = battle.partyHp[battle.activeSlot] ?? 0;
     const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
-    let nextHp = Math.max(0, curHp - hit.damage);
+    let nextHp = Math.max(0, curHp - finalEnemyDmg);
     if (activeMon.heldItem === 'focus_sash' && curHp >= maxHpCur && nextHp <= 0) {
       nextHp = 1;
     }
@@ -874,16 +928,54 @@ export function stepGameState(
         const firstClear = !state.defeatedGymIds.includes(gym.id);
         const nextGyms = firstClear ? [...state.defeatedGymIds, gym.id] : state.defeatedGymIds;
         let nextCleared = state.clearedRegions;
+        let nextMegaStones = state.ownedMegaStones;
         let extraMsg = '';
         if (gym.isLeague && !nextCleared.includes(gym.regionId)) {
           nextCleared = [...nextCleared, gym.regionId];
           extraMsg = ' 🎉 已解禁下一大地区冒险！';
+        }
+        let nextLogs = pushLog(
+          state.logs,
+          'gym',
+          `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gym.rewardCoins}金币 +${gym.rewardStardust}星尘${
+            firstClear && gym.isLeague ? ' +1大师球' : ''
+          }${extraMsg}`,
+          now
+        );
+        if (firstClear) {
+          const milestoneGifts: Record<string, { stones: string[]; msg: string }> = {
+            kanto_g3: {
+              stones: ['mega_venusaur', 'mega_charizard_y', 'mega_blastoise'],
+              msg: '🎁 关都里程碑：获赠初代御三家 Mega 进化石！',
+            },
+            johto_g5: {
+              stones: ['mega_ampharos'],
+              msg: '🎁 城都里程碑：获赠电龙进化石！',
+            },
+            hoenn_g5: {
+              stones: ['mega_sceptile', 'mega_blaziken', 'mega_swampert'],
+              msg: '🎁 丰缘里程碑：获赠丰缘御三家 Mega 进化石！',
+            },
+            kalos_g3: {
+              stones: ['mega_lucario'],
+              msg: '🎁 卡洛斯里程碑：获赠路卡利欧进化石！',
+            },
+          };
+          const gift = milestoneGifts[gym.id];
+          if (gift) {
+            const added = gift.stones.filter((s) => !nextMegaStones.includes(s));
+            if (added.length > 0) {
+              nextMegaStones = [...nextMegaStones, ...added];
+            }
+            nextLogs = pushLog(nextLogs, 'evolve', gift.msg, now);
+          }
         }
         const dNow = ensureTodayDailyProgress(state.daily, now);
         state = {
           ...state,
           defeatedGymIds: nextGyms,
           clearedRegions: nextCleared,
+          ownedMegaStones: nextMegaStones,
           daily: { ...dNow, gymsWon: dNow.gymsWon + 1 },
           coins: state.coins + gym.rewardCoins,
           stardust: state.stardust + gym.rewardStardust,
@@ -893,14 +985,7 @@ export function stepGameState(
             ultra: state.balls.ultra + (firstClear && gym.order >= 4 ? 3 : 0),
             master: state.balls.master + (firstClear && gym.isLeague ? 1 : 0),
           },
-          logs: pushLog(
-            state.logs,
-            'gym',
-            `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gym.rewardCoins}金币 +${gym.rewardStardust}星尘${
-              firstClear && gym.isLeague ? ' +1大师球' : ''
-            }${extraMsg}`,
-            now
-          ),
+          logs: nextLogs,
         };
         state = awardPartyExp(state, Math.round(gym.levelCapBefore * 18), now);
       }
@@ -947,22 +1032,36 @@ export function stepGameState(
     if (battle.kind === 'raid_legendary') {
       const raid = LEGENDARY_RAIDS.find((r) => r.id === battle.raidId);
       if (raid) {
+        const cfg = RAID_TIER_CONFIG[Math.max(0, Math.min(5, battle.raidTier ?? 0))];
         const dailyBonus = getRaidDailyBonuses(raid.id, now);
-        const rCoins = raid.rewardCoins * dailyBonus.rewardMult;
-        const rDust = raid.rewardStardust * dailyBonus.rewardMult;
+        const rCoins = Math.round(raid.rewardCoins * dailyBonus.rewardMult * cfg.coinMult);
+        const rDust = Math.round(
+          raid.rewardStardust * dailyBonus.rewardMult * (1 + cfg.tier * 0.25)
+        );
+        const rGems = raid.rewardSupremeGems + cfg.gemBonus;
+        const nextTierCleared = {
+          ...(state.raidTierCleared ?? {}),
+          [raid.id]: Math.max(state.raidTierCleared?.[raid.id] ?? -1, cfg.tier),
+        };
+        const nextMegaStones =
+          raid.megaId && !state.ownedMegaStones.includes(raid.megaId)
+            ? [...state.ownedMegaStones, raid.megaId]
+            : state.ownedMegaStones;
         const dNow = ensureTodayDailyProgress(state.daily, now);
         state = {
           ...state,
           coins: state.coins + rCoins,
           stardust: state.stardust + rDust,
-          supremeGems: state.supremeGems + raid.rewardSupremeGems,
+          supremeGems: state.supremeGems + rGems,
+          raidTierCleared: nextTierCleared,
+          ownedMegaStones: nextMegaStones,
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
             'raid',
-            `🔥 【传说团体战胜利${dailyBonus.isRewardBoost ? '·今日2×奖励' : ''}】击破【${activeEnemy.name}】！+${rCoins}金币 +${rDust}星尘${
-              raid.rewardSupremeGems > 0 ? ` +${raid.rewardSupremeGems} 至尊宝石` : ''
+            `🔥 【传说团体战·${cfg.label} 胜利${dailyBonus.isRewardBoost ? '·今日2×奖励' : ''}】击破【${activeEnemy.name}】！+${rCoins}金币 +${rDust}星尘${
+              rGems > 0 ? ` +${rGems} 至尊宝石` : ''
             }，正在投球收服！`,
             now
           ),
@@ -1147,17 +1246,43 @@ export function startLegendaryRaid(
   state: GameState,
   raidId: string,
   rng: () => number = Math.random,
-  now: number = Date.now()
+  now: number = Date.now(),
+  raidTier = 0
 ): GameState {
   const raid = LEGENDARY_RAIDS.find((r) => r.id === raidId);
-  if (!raid || state.raidTickets < raid.ticketCost) return state;
+  if (!raid) return state;
+  const tier = Math.max(0, Math.min(5, Math.floor(raidTier)));
+  if (tier > 0 && (state.raidTierCleared?.[raidId] ?? -1) < tier - 1) {
+    return {
+      ...state,
+      logs: pushLog(
+        state.logs,
+        'system',
+        `⚠️ 请先通关【${RAID_TIER_CONFIG[tier - 1].label}】再挑战【${RAID_TIER_CONFIG[tier].label}】！`,
+        now
+      ),
+    };
+  }
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
+    };
+  }
+  if (state.raidTickets < raid.ticketCost) return state;
+  const cfg = RAID_TIER_CONFIG[tier];
   const dailyBonus = getRaidDailyBonuses(raid.id, now);
-  const shiny = rng() < computeShinyChance(state, raid.regionId) * 2.5 * dailyBonus.shinyMult;
+  const level = Math.min(250, raid.level + cfg.lvBonus);
+  const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * cfg.hpMult * 10) / 10;
+  const shiny = cfg.unlocksShiny
+    ? true
+    : rng() < computeShinyChance(state, raid.regionId) * 2.5 * dailyBonus.shinyMult;
   const enemy = buildEnemyUnit(
     raid.speciesId,
-    raid.level,
-    raid.tier === 'legendary_mega' ? '👑 传说Mega团体战' : '🔥 传说团体战',
-    { shiny, megaId: raid.megaId ?? null, hpMult: Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10 }
+    level,
+    raid.tier === 'legendary_mega' ? `👑 传说Mega团体战·${cfg.shortLabel}` : `🔥 传说团体战·${cfg.shortLabel}`,
+    { shiny, megaId: raid.megaId ?? null, hpMult }
   );
   return {
     ...state,
@@ -1165,21 +1290,36 @@ export function startLegendaryRaid(
     battle: makeBattleShell(
       state,
       'raid_legendary',
-      `${enemy.name} 团体战`,
+      `${enemy.name} 团体战 · ${cfg.label}`,
       [enemy],
-      { raidId: raid.id, timeLimitMs: 75_000 }
+      {
+        raidId: raid.id,
+        timeLimitMs: 75_000,
+        raidTier: tier,
+        bossRage: 0,
+        bossRageMoveName: raid.rageMoveName ?? '毁灭冲击',
+      }
     ),
     logs: pushLog(
       state.logs,
       'raid',
-      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level}！`
+      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${level}！`,
+      now
     ),
   };
 }
 
 export function startWeatherMegaRaid(state: GameState, raidId: string): GameState {
   const raid = WEATHER_MEGA_RAIDS.find((r) => r.id === raidId);
-  if (!raid || state.raidTickets < raid.ticketCost) return state;
+  if (!raid) return state;
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`),
+    };
+  }
+  if (state.raidTickets < raid.ticketCost) return state;
   const enemy = buildEnemyUnit(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
     megaId: raid.megaId,
     hpMult: Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10,
@@ -1192,7 +1332,12 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
       'raid_mega',
       `${enemy.name} · Mega石战`,
       [enemy],
-      { raidId: raid.id, timeLimitMs: 70_000 }
+      {
+        raidId: raid.id,
+        timeLimitMs: 70_000,
+        bossRage: 0,
+        bossRageMoveName: '超级冲击',
+      }
     ),
     logs: pushLog(
       state.logs,

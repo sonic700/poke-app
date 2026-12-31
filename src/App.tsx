@@ -106,7 +106,7 @@ export default function App() {
     return loaded;
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
-  const [teamSubTab, setTeamSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
+  const [teamSubTab, setTeamSubTab] = useState<'team' | 'mega' | 'daycare' | 'trade'>('team');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -347,7 +347,15 @@ export default function App() {
     if (target.kind === 'gym') {
       setState((prev) => startGymBattle(prev, target.id));
     } else if (target.kind === 'raid_legendary') {
-      setState((prev) => startLegendaryRaid(prev, target.id));
+      setState((prev) =>
+        startLegendaryRaid(
+          prev,
+          target.id,
+          Math.random,
+          Date.now(),
+          (target as AdvisorTarget & { raidTier?: number }).raidTier ?? 0
+        )
+      );
     } else if (target.kind === 'raid_mega') {
       setState((prev) => startWeatherMegaRaid(prev, target.id));
     } else if (target.kind === 'elite') {
@@ -622,6 +630,7 @@ export default function App() {
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
               onOpenAdvisor={() => setAdvisorOpen(true)}
+              onOpenRaids={() => setActiveTab('raids')}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
               onWonderTrade={handleWonderTrade}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
@@ -638,8 +647,8 @@ export default function App() {
           {activeTab === 'raids' && (
             <RaidsTab
               state={state}
-              onStartLegendaryRaid={(rid) => {
-                setState((prev) => startLegendaryRaid(prev, rid));
+              onStartLegendaryRaid={(rid, tier) => {
+                setState((prev) => startLegendaryRaid(prev, rid, Math.random, Date.now(), tier ?? 0));
                 setActiveTab('adventure');
               }}
               onStartMegaRaid={(rid) => {

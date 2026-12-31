@@ -78,6 +78,73 @@ export const COMBAT_DIFFICULTY = {
   enemyBaseCdMs: 780,
 } as const;
 
+export const RAID_TIER_CONFIG = [
+  { tier: 0, label: '普通', shortLabel: '普通', hpMult: 1.0, dmgMult: 1.0, lvBonus: 0, gemBonus: 0, coinMult: 1.0, unlocksShiny: false },
+  { tier: 1, label: '精英 I', shortLabel: 'E-I', hpMult: 1.35, dmgMult: 1.15, lvBonus: 8, gemBonus: 1, coinMult: 1.4, unlocksShiny: false },
+  { tier: 2, label: '精英 II', shortLabel: 'E-II', hpMult: 1.75, dmgMult: 1.3, lvBonus: 16, gemBonus: 1, coinMult: 1.9, unlocksShiny: false },
+  { tier: 3, label: '精英 III', shortLabel: 'E-III', hpMult: 2.25, dmgMult: 1.45, lvBonus: 24, gemBonus: 2, coinMult: 2.6, unlocksShiny: false },
+  { tier: 4, label: '精英 IV', shortLabel: 'E-IV', hpMult: 2.85, dmgMult: 1.62, lvBonus: 32, gemBonus: 2, coinMult: 3.5, unlocksShiny: false },
+  { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 3.6, dmgMult: 1.82, lvBonus: 42, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
+] as const;
+
+export function applyPrimalAbilityMult(
+  attackType: PokemonType,
+  defenderTypes: PokemonType[],
+  defenderMegaId?: string | null
+): { mult: number; blockedText?: string } {
+  if (defenderMegaId === 'primal_groudon' && attackType === 'water') {
+    return { mult: 0, blockedText: '🌋 终结之地蒸发了水招!' };
+  }
+  if (defenderMegaId === 'primal_kyogre' && attackType === 'fire') {
+    return { mult: 0, blockedText: '🌊 始源之海熄灭了火招!' };
+  }
+  if (
+    defenderMegaId === 'mega_rayquaza' &&
+    (attackType === 'electric' || attackType === 'ice' || attackType === 'rock') &&
+    defenderTypes.includes('flying')
+  ) {
+    return { mult: 0.5 };
+  }
+  return { mult: 1 };
+}
+
+export function validateBossParty(state: GameState): {
+  ok: boolean;
+  legendaryCount: number;
+  megaCount: number;
+  reason?: string;
+} {
+  const byId = new Map(state.collection.map((p) => [p.uid, p]));
+  const party = state.partyUids
+    .map((id) => byId.get(id))
+    .filter((p): p is OwnedPokemon => Boolean(p))
+    .slice(0, 6);
+  let legendaryCount = 0;
+  let megaCount = 0;
+  for (const p of party) {
+    const sp = POKEDEX[p.speciesId];
+    if (sp?.isLegendary || sp?.isMythical) legendaryCount += 1;
+    if (p.megaId) megaCount += 1;
+  }
+  if (legendaryCount > 1) {
+    return {
+      ok: false,
+      legendaryCount,
+      megaCount,
+      reason: `传说/幻兽超出上限（${legendaryCount}/1），请仅保留 1 只再战!`,
+    };
+  }
+  if (megaCount > 1) {
+    return {
+      ok: false,
+      legendaryCount,
+      megaCount,
+      reason: `Mega/原始超出上限（${megaCount}/1），请仅保留 1 只再战!`,
+    };
+  }
+  return { ok: true, legendaryCount, megaCount };
+}
+
 export interface ComputedPokemonStats {
   name: string;
   types: PokemonType[];
@@ -295,6 +362,7 @@ export function calculateDamage(
     types: PokemonType[];
     defense: number;
     spDefense?: number;
+    megaId?: string | null;
   },
   weather: WeatherType,
   extraMult = 1.0,
@@ -306,6 +374,7 @@ export function calculateDamage(
   attackType: PokemonType;
   isCrit: boolean;
   drainPct: number;
+  blockedText?: string;
 } {
   const picked = pickBestMoveForTarget(
     attacker.speciesId ?? 0,
@@ -335,7 +404,8 @@ export function calculateDamage(
   const critChance = 0.0625 + (picked.move.critBonus ?? 0);
   const isCrit = rng() < critChance;
   const critMult = isCrit ? 1.5 : 1.0;
-  const eff = picked.effectiveness;
+  const primalRes = applyPrimalAbilityMult(picked.move.type, defender.types, defender.megaId);
+  const eff = picked.effectiveness * primalRes.mult;
   const wMult = weatherDamageMult(picked.move.type, weather);
   const rand = 0.85 + rng() * 0.15;
 
@@ -349,14 +419,17 @@ export function calculateDamage(
     attackType: picked.move.type,
     isCrit,
     drainPct: picked.move.drainPct ?? 0,
+    blockedText: eff === 0 ? primalRes.blockedText : undefined,
   };
 }
 
 /** Suggests the optimal 6-Pokémon party from the player's collection to counter a target Gym/Raid team! */
 export function buildCounterParty(
   collection: OwnedPokemon[],
-  enemyTeams: Array<{ speciesId: number; megaId?: string }>
+  enemyTeams: Array<{ speciesId: number; megaId?: string }>,
+  options?: { maxLegendaries?: number }
 ): string[] {
+  const maxLegendaries = options?.maxLegendaries ?? 1;
   const enemyTypesList = enemyTeams.map((e) => {
     if (e.megaId && MEGA_FORMS[e.megaId]) return MEGA_FORMS[e.megaId].types;
     return POKEDEX[e.speciesId]?.types ?? (['normal'] as PokemonType[]);
@@ -380,19 +453,35 @@ export function buildCounterParty(
 
   scored.sort((a, b) => b.score - a.score);
 
-  // Enforce Poke'Catch 1-Mega-per-party rule when selecting top 6!
+  // Enforce authentic 1-Legendary + 1-Mega-per-party rule when selecting top 6!
   const chosen: string[] = [];
   let hasMega = false;
+  let legCount = 0;
   for (const item of scored) {
     if (chosen.length >= 6) break;
-    if (item.p.megaId) {
-      if (hasMega) continue;
-      hasMega = true;
-    }
+    const sp = POKEDEX[item.p.speciesId];
+    const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
+    const isMega = Boolean(item.p.megaId);
+    if (isMega && hasMega) continue;
+    if (isLeg && legCount >= maxLegendaries) continue;
+    if (isMega) hasMega = true;
+    if (isLeg) legCount += 1;
     chosen.push(item.p.uid);
   }
-  // If we still have <6 (e.g. player had many megas), fill remaining from non-chosen
+  // If we still have <6 after skipping extras, fill remaining ONLY with non-legendary non-mega mons
   if (chosen.length < 6) {
+    for (const item of scored) {
+      if (chosen.length >= 6) break;
+      if (chosen.includes(item.p.uid)) continue;
+      const sp = POKEDEX[item.p.speciesId];
+      const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
+      const isMega = Boolean(item.p.megaId);
+      if (isLeg || isMega) continue;
+      chosen.push(item.p.uid);
+    }
+  }
+  // If still empty (e.g. player only owns legends/megas), allow whatever is owned
+  if (chosen.length === 0) {
     for (const item of scored) {
       if (chosen.length >= 6) break;
       if (!chosen.includes(item.p.uid)) chosen.push(item.p.uid);

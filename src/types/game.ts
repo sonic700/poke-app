@@ -154,6 +154,9 @@ export interface ActiveBattle {
   lastEnemyHitAt?: number;
   rewardSummary?: string;
   pausedForShiny?: boolean;
+  raidTier?: number;
+  bossRage?: number;
+  bossRageMoveName?: string;
 }
 
 export interface LogEntry {
@@ -345,6 +348,8 @@ export interface GameState {
   clearedRegions: RegionId[];
   /** Unlocked Mega Stone IDs */
   ownedMegaStones: string[];
+  /** Highest cleared raid tier per raidId (-1/absent=uncleared, 0=Normal, 1..5=Elite I..V) */
+  raidTierCleared?: Record<string, number>;
 
   /** Inventory */
   balls: Record<BallId, number>;

@@ -156,17 +156,32 @@ public final class AppUpdater {
     private CheckResult checkBlocking(String customSource, String token, int curCode, String curName) {
         List<String> urls = AppUpdateHelper.buildCandidateVersionUrls(customSource, token);
         StringBuilder errs = new StringBuilder();
+        CheckResult bestResult = null;
+        long epochSec = System.currentTimeMillis() / 1000L;
         for (String url : urls) {
             String label = AppUpdateHelper.classifyMirrorLabel(url);
+            String requestUrl = url;
+            if (!AppUpdateHelper.isGithubApiUrl(url)) {
+                requestUrl = url + (url.indexOf('?') >= 0 ? "&ts=" : "?ts=") + epochSec;
+            }
             try {
-                String body = httpGetText(url, token);
+                String body = httpGetText(requestUrl, token);
                 UpdateInfo info = AppUpdateHelper.parseVersionJson(body);
                 boolean hasUpdate = info.isNewerThan(curCode);
-                return new CheckResult(true, hasUpdate, curCode, curName, info, url, label, "");
+                CheckResult res = new CheckResult(true, hasUpdate, curCode, curName, info, url, label, "");
+                if (hasUpdate) {
+                    return res;
+                }
+                if (bestResult == null || bestResult.info == null || info.versionCode > bestResult.info.versionCode) {
+                    bestResult = res;
+                }
             } catch (Exception e) {
                 if (errs.length() > 0) errs.append('\n');
                 errs.append("• ").append(label).append("：").append(e.getMessage());
             }
+        }
+        if (bestResult != null) {
+            return bestResult;
         }
         return new CheckResult(false, false, curCode, curName, null, "", "",
                 "无法连接更新源：\n" + errs.toString());

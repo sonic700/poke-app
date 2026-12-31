@@ -75,6 +75,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     defeatedGymIds: [],
     clearedRegions: [],
     ownedMegaStones: [],
+    raidTierCleared: {},
 
     balls: {
       poke: 35,
@@ -224,6 +225,7 @@ export function loadGameState(): GameState {
       starterChosen: parsed.starterChosen ?? true,
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
+      raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
@@ -330,6 +332,7 @@ export function importSaveCode(code: string): GameState | null {
       starterChosen: parsed.starterChosen ?? true,
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
+      raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },

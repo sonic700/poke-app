@@ -148,10 +148,51 @@ public final class AppUpdateHelper {
         for (String u : allMirrors) {
             if (u.contains("jsdelivr.net") && !out.contains(u)) out.add(u);
         }
+        String[] ghSpec = extractGithubSpec(customSource);
+        if (ghSpec != null && !(relFile.startsWith("https://") || relFile.startsWith("http://"))) {
+            String cleanRel = relFile;
+            while (cleanRel.startsWith("/")) cleanRel = cleanRel.substring(1);
+            String webRawUrl = "https://github.com/" + ghSpec[0] + "/" + ghSpec[1]
+                    + "/raw/" + ghSpec[2] + "/" + cleanRel;
+            if (!out.contains(webRawUrl)) out.add(webRawUrl);
+        }
         for (String u : allMirrors) {
             if (!out.contains(u)) out.add(u);
         }
         return out;
+    }
+
+    private static String[] extractGithubSpec(String customSource) {
+        String trimmed = customSource == null ? "" : customSource.trim();
+        if (trimmed.isEmpty()) {
+            return new String[]{DEFAULT_OWNER, DEFAULT_REPO, DEFAULT_BRANCH};
+        }
+        if (trimmed.startsWith("https://github.com/") || trimmed.startsWith("http://github.com/")) {
+            String rest = trimmed.replaceFirst("^https?://github\\.com/", "");
+            int q = rest.indexOf('?');
+            if (q >= 0) rest = rest.substring(0, q);
+            if (rest.endsWith(".git")) rest = rest.substring(0, rest.length() - 4);
+            while (rest.endsWith("/")) rest = rest.substring(0, rest.length() - 1);
+            String[] parts = rest.split("/");
+            if (parts.length >= 2) {
+                String branch = DEFAULT_BRANCH;
+                if (parts.length >= 4 && ("tree".equals(parts[2]) || "blob".equals(parts[2]))) {
+                    branch = parts[3];
+                }
+                return new String[]{parts[0], parts[1], branch};
+            }
+        }
+        if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+            return null;
+        }
+        String clean = trimmed;
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        String[] segs = clean.split("/");
+        if (segs.length >= 2) {
+            return new String[]{segs[0], segs[1], DEFAULT_BRANCH};
+        }
+        return new String[]{DEFAULT_OWNER, DEFAULT_REPO, DEFAULT_BRANCH};
     }
 
     private static List<String> buildGithubMirrors(String owner, String repo, String branch,
@@ -227,6 +268,7 @@ public final class AppUpdateHelper {
         if (url == null || url.isEmpty()) return "未知源";
         if (url.startsWith("https://api.github.com/")) return "GitHub API";
         if (url.startsWith("https://raw.githubusercontent.com/")) return "GitHub Raw";
+        if (url.startsWith("https://github.com/") && url.contains("/raw/")) return "GitHub Web Raw";
         if (url.startsWith("https://cdn.jsdelivr.net/")) return "jsDelivr CDN";
         if (url.startsWith("https://fastly.jsdelivr.net/")) return "jsDelivr Fastly";
         if (url.contains(".github.io/")) return "GitHub Pages";

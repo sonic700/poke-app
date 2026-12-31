@@ -28,8 +28,9 @@ import {
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
   listAdvisorTargets,
+  scaleAdvisorTargetForTier,
 } from '../engine/advisor';
-import { getCurrentLevelCap } from '../engine/stats';
+import { RAID_TIER_CONFIG, getCurrentLevelCap } from '../engine/stats';
 import {
   findBestFarmingRoutes,
   findBestMissingDexRoutes,
@@ -184,6 +185,7 @@ export function TacticalAdvisorModal({
   );
   const [trainMode, setTrainMode] = useState<'cap' | 'boss'>('cap');
   const [selectedTargetId, setSelectedTargetId] = useState<string>(() => targets[0]?.id ?? '');
+  const [selectedRaidTier, setSelectedRaidTier] = useState<number>(0);
 
   const categoryTargets = useMemo(() => {
     const filtered = targets.filter((t) => t.kind === targetCategory);
@@ -194,6 +196,13 @@ export function TacticalAdvisorModal({
     if (categoryTargets.length === 0) return targets[0] ?? null;
     return categoryTargets.find((t) => t.id === selectedTargetId) ?? categoryTargets[0];
   }, [categoryTargets, targets, selectedTargetId]);
+
+  const effectiveTarget: AdvisorTarget | null = useMemo(() => {
+    if (!selectedTarget) return null;
+    return selectedTarget.kind === 'raid_legendary'
+      ? scaleAdvisorTargetForTier(selectedTarget, selectedRaidTier)
+      : selectedTarget;
+  }, [selectedTarget, selectedRaidTier]);
 
   const levelCap = getCurrentLevelCap(state);
 
@@ -206,24 +215,24 @@ export function TacticalAdvisorModal({
   }, [state.collection]);
 
   const optimalReport: OptimalPartyReport | null = useMemo(() => {
-    if (activeTab !== 'party' || !selectedTarget) return null;
-    return findOptimalPartyForTarget(state, selectedTarget);
-  }, [activeTab, state, selectedTarget]);
+    if (activeTab !== 'party' || !effectiveTarget) return null;
+    return findOptimalPartyForTarget(state, effectiveTarget);
+  }, [activeTab, state, effectiveTarget]);
 
   const trainingRecs: {
     trainTop: TrainRecommendation[];
     catchTop: CatchRecommendation[];
   } = useMemo(() => {
-    if (activeTab !== 'train' || !selectedTarget) {
+    if (activeTab !== 'train' || !effectiveTarget) {
       return { trainTop: [], catchTop: [] };
     }
-    return buildTrainingRecommendations(state, selectedTarget);
-  }, [activeTab, state, selectedTarget]);
+    return buildTrainingRecommendations(state, effectiveTarget);
+  }, [activeTab, state, effectiveTarget]);
 
   const trainedPlans: TrainedTeamPlan[] = useMemo(() => {
-    if (activeTab !== 'train' || !selectedTarget) return [];
-    return buildTrainedTeamPlans(state, selectedTarget, trainMode);
-  }, [activeTab, state, selectedTarget, trainMode]);
+    if (activeTab !== 'train' || !effectiveTarget) return [];
+    return buildTrainedTeamPlans(state, effectiveTarget, trainMode);
+  }, [activeTab, state, effectiveTarget, trainMode]);
 
   const weatherAlerts = useMemo(() => findWeatherExclusiveAlerts(state), [state]);
 
@@ -244,21 +253,36 @@ export function TacticalAdvisorModal({
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
 
+  const categoryCounts = useMemo(() => {
+    let gym = 0;
+    let leg = 0;
+    let mega = 0;
+    let elite = 0;
+    for (const t of targets) {
+      if (t.kind === 'gym') gym += 1;
+      else if (t.kind === 'raid_legendary') leg += 1;
+      else if (t.kind === 'raid_mega') mega += 1;
+      else if (t.kind === 'elite') elite += 1;
+    }
+    return { gym, leg, mega, elite };
+  }, [targets]);
+
   const categoryPills: Array<{ kind: AdvisorTarget['kind']; label: string }> = [
-    { kind: 'gym', label: '🏛 道馆' },
-    { kind: 'raid_legendary', label: '👑 传说(25)' },
-    { kind: 'raid_mega', label: '💎 Mega(12)' },
-    { kind: 'elite', label: '🏆 精英(15)' },
+    { kind: 'gym', label: `🏛 道馆(${categoryCounts.gym})` },
+    { kind: 'raid_legendary', label: `👑 传说(${categoryCounts.leg})` },
+    { kind: 'raid_mega', label: `💎 Mega(${categoryCounts.mega})` },
+    { kind: 'elite', label: `🏆 精英(${categoryCounts.elite})` },
   ];
 
   const handleSelectCategory = (kind: AdvisorTarget['kind']) => {
     setTargetCategory(kind);
+    setSelectedRaidTier(0);
     const first = targets.find((t) => t.kind === kind);
     if (first) setSelectedTargetId(first.id);
   };
 
   const targetSelectorBlock =
-    targets.length > 0 && selectedTarget ? (
+    targets.length > 0 && selectedTarget && effectiveTarget ? (
       <div className="poke-card rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <label
@@ -269,7 +293,7 @@ export function TacticalAdvisorModal({
             <span>模拟挑战目标</span>
           </label>
           <span className="px-1.5 py-[0.5px] rounded-md bg-white/8 border border-white/10 text-[9px] font-bold text-slate-300">
-            {renderTargetKindBadge(selectedTarget.kind)}
+            {renderTargetKindBadge(effectiveTarget.kind)}
           </span>
         </div>
 
@@ -281,7 +305,7 @@ export function TacticalAdvisorModal({
                 key={pill.kind}
                 type="button"
                 onClick={() => handleSelectCategory(pill.kind)}
-                className={`py-1 px-1 rounded-lg text-[9.5px] font-black truncate transition active:scale-95 ${
+                className={`py-1 px-0.5 rounded-lg text-[9px] font-black truncate transition active:scale-95 ${
                   active
                     ? 'bg-sky-500/28 border border-sky-400/60 text-sky-100'
                     : 'bg-slate-950/70 border border-white/10 text-slate-400 hover:text-slate-200'
@@ -296,7 +320,10 @@ export function TacticalAdvisorModal({
         <select
           id="advisor-target-select"
           value={selectedTarget.id}
-          onChange={(e) => setSelectedTargetId(e.target.value)}
+          onChange={(e) => {
+            setSelectedTargetId(e.target.value);
+            setSelectedRaidTier(0);
+          }}
           className="w-full rounded-xl bg-slate-950/90 border border-sky-400/35 px-2.5 py-2 text-[11.5px] font-bold text-white outline-none focus:border-amber-400/70"
         >
           {categoryTargets.map((t) => (
@@ -306,11 +333,66 @@ export function TacticalAdvisorModal({
           ))}
         </select>
 
-        {selectedTarget.enemies.length > 0 && (
+        {selectedTarget.kind === 'raid_legendary' && (
+          <div className="mt-1.5">
+            <div className="flex items-center justify-between text-[9px] font-bold text-slate-400 mb-1">
+              <span>难度阶梯</span>
+              <span className="tabular-nums text-amber-200">
+                Lv.{effectiveTarget.bossLevel} · HP×{RAID_TIER_CONFIG[selectedRaidTier]?.hpMult ?? 1}
+              </span>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {([0, 1, 2, 3, 4, 5] as const).map((tier) => {
+                const cfg = RAID_TIER_CONFIG[tier];
+                const active = selectedRaidTier === tier;
+                const labels = ['普通', 'E-I', 'E-II', 'E-III', 'E-IV', 'E-V✨'];
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    title={cfg?.shortLabel}
+                    onClick={() => setSelectedRaidTier(tier)}
+                    className={`py-1 px-0.5 rounded-lg text-[9px] font-black truncate transition active:scale-95 ${
+                      active
+                        ? tier === 5
+                          ? 'bg-gradient-to-r from-fuchsia-500/40 to-amber-400/40 border border-amber-300/75 text-amber-100'
+                          : 'bg-amber-400/28 border border-amber-400/65 text-amber-100'
+                        : 'bg-slate-950/70 border border-white/10 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {labels[tier]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {effectiveTarget.primalAbility && (
+          <div
+            className={`mt-1.5 px-2 py-1 rounded-xl border text-[10px] font-black flex items-center gap-1 ${
+              effectiveTarget.primalAbility === 'desolate_land'
+                ? 'bg-orange-500/18 border-orange-400/55 text-orange-200'
+                : effectiveTarget.primalAbility === 'primordial_sea'
+                  ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
+                  : 'bg-emerald-500/18 border-emerald-400/55 text-emerald-200'
+            }`}
+          >
+            <span>
+              {effectiveTarget.primalAbility === 'desolate_land'
+                ? '🌋 终结之地：水属性招式伤害归零'
+                : effectiveTarget.primalAbility === 'primordial_sea'
+                  ? '🌊 始源之海：火属性招式伤害归零'
+                  : '🌪 德尔塔气流：飞行系弱点减半'}
+            </span>
+          </div>
+        )}
+
+        {effectiveTarget.enemies.length > 0 && (
           <div className="mt-2 flex items-center gap-1.5 overflow-x-auto poke-scroll pb-0.5">
-            {selectedTarget.enemies.slice(0, 6).map((enemy, idx) => (
+            {effectiveTarget.enemies.slice(0, 6).map((enemy, idx) => (
               <div
-                key={`${selectedTarget.id}-e-${idx}`}
+                key={`${effectiveTarget.id}-e-${idx}`}
                 className="shrink-0 flex items-center gap-1 rounded-lg bg-slate-900/80 border border-white/10 px-1.5 py-0.5"
               >
                 <PokemonSprite
@@ -430,7 +512,7 @@ export function TacticalAdvisorModal({
             <>
               {targetSelectorBlock}
 
-              {optimalReport && selectedTarget && (
+              {optimalReport && effectiveTarget && (
                 <>
                   {/* Side-by-Side Win Rate Comparison */}
                   <div className="grid grid-cols-2 gap-2">
@@ -539,20 +621,20 @@ export function TacticalAdvisorModal({
 
                     <button
                       type="button"
-                      disabled={!selectedTarget.unlocked}
+                      disabled={!effectiveTarget.unlocked}
                       onClick={() => {
-                        if (!selectedTarget.unlocked) return;
-                        onChallengeTarget(selectedTarget);
+                        if (!effectiveTarget.unlocked) return;
+                        onChallengeTarget(effectiveTarget);
                         onClose();
                       }}
                       className={`mt-1.5 w-full py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                        selectedTarget.unlocked
+                        effectiveTarget.unlocked
                           ? 'bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 text-white shadow-[0_6px_18px_rgba(244,63,94,0.3)] active:scale-[0.985]'
                           : 'bg-white/6 border border-white/12 text-slate-400 cursor-not-allowed'
                       }`}
                     >
                       <span>
-                        {selectedTarget.unlocked
+                        {effectiveTarget.unlocked
                           ? '⚔️ 立即挑战'
                           : '🔒 尚未解锁（可提前规划队伍与练宠）'}
                       </span>
@@ -593,7 +675,7 @@ export function TacticalAdvisorModal({
             <>
               {targetSelectorBlock}
 
-              {selectedTarget && (
+              {effectiveTarget && (
                 <>
                   {/* Trained Team Plans Section */}
                   <div className="poke-card rounded-2xl p-2.5">
@@ -629,7 +711,7 @@ export function TacticalAdvisorModal({
                               : 'text-slate-400 border border-transparent'
                           }`}
                         >
-                          Boss同级 Lv.{selectedTarget.bossLevel}
+                          Boss同级 Lv.{effectiveTarget.bossLevel}
                         </button>
                       </div>
                     </div>

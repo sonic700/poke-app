@@ -12,12 +12,13 @@ import type { GameState, HeldItemId, NatureId, OwnedPokemon, WonderTradeRecord }
 import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
+import { MegaStudioPanel } from './MegaStudioPanel';
 import { WonderTradePanel } from './WonderTradePanel';
 
 interface TeamTabProps {
   state: GameState;
-  subTab: 'team' | 'daycare' | 'trade';
-  onChangeSubTab: (tab: 'team' | 'daycare' | 'trade') => void;
+  subTab: 'team' | 'mega' | 'daycare' | 'trade';
+  onChangeSubTab: (tab: 'team' | 'mega' | 'daycare' | 'trade') => void;
   onToggleParty: (uid: string) => void;
   onSetBuddy: (uid: string) => void;
   onEquipMega: (uid: string, megaId: string | null) => void;
@@ -25,6 +26,7 @@ interface TeamTabProps {
   onUpgradeSupreme: (uid: string) => void;
   onAutoCounterTeam: () => void;
   onOpenAdvisor?: () => void;
+  onOpenRaids?: () => void;
   onToggleLock: (uid: string) => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
@@ -51,6 +53,7 @@ export function TeamTab({
   onUpgradeSupreme,
   onAutoCounterTeam,
   onOpenAdvisor,
+  onOpenRaids,
   onToggleLock,
   onWonderTrade,
   onToggleDaycareSlot,
@@ -78,6 +81,31 @@ export function TeamTab({
   const selectedStats = selectedMon ? computePokemonStats(selectedMon, eliteTier, shinyDexMult) : null;
   const selectedSp = selectedMon ? POKEDEX[selectedMon.speciesId] : null;
   const availableMegas = selectedMon ? MEGA_BY_SPECIES[selectedMon.speciesId] ?? [] : [];
+  const descendantMegaHints = useMemo(() => {
+    if (!selectedMon || availableMegas.length > 0) return [];
+    const seen = new Set<number>();
+    const results: Array<{ speciesId: number; name: string; count: number }> = [];
+    const visit = (id: number, depth: number) => {
+      if (depth >= 2) return;
+      const sp = POKEDEX[id];
+      if (!sp) return;
+      for (const evo of sp.evolvesTo) {
+        if (seen.has(evo.to)) continue;
+        seen.add(evo.to);
+        const megas = MEGA_BY_SPECIES[evo.to];
+        if (megas?.length) {
+          results.push({
+            speciesId: evo.to,
+            name: POKEDEX[evo.to]?.name ?? `#${evo.to}`,
+            count: megas.length,
+          });
+        }
+        visit(evo.to, depth + 1);
+      }
+    };
+    visit(selectedMon.speciesId, 0);
+    return results;
+  }, [selectedMon, availableMegas.length]);
 
   const filteredBox = useMemo(() => {
     const list = state.collection.filter((p) => {
@@ -98,12 +126,12 @@ export function TeamTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* Sub-tab Switcher: Party/Box vs Daycare/Hatchery vs Wonder Trade */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* Sub-tab Switcher: Party/Box vs Mega Studio vs Daycare vs Wonder Trade */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => onChangeSubTab('team')}
-          className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
             subTab === 'team'
               ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
               : 'text-slate-400'
@@ -113,14 +141,25 @@ export function TeamTab({
         </button>
         <button
           type="button"
+          onClick={() => onChangeSubTab('mega')}
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+            subTab === 'mega'
+              ? 'bg-purple-500/25 border border-purple-400/60 text-purple-100'
+              : 'text-slate-400'
+          }`}
+        >
+          💎 Mega
+        </button>
+        <button
+          type="button"
           onClick={() => onChangeSubTab('daycare')}
-          className={`relative py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+          className={`relative py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
             subTab === 'daycare'
               ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
               : 'text-slate-400'
           }`}
         >
-          🥚 培育孵蛋
+          🥚 孵蛋
           {readyEggs > 0 && (
             <span className="px-1 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black tabular-nums">
               {readyEggs}
@@ -130,14 +169,14 @@ export function TeamTab({
         <button
           type="button"
           onClick={() => onChangeSubTab('trade')}
-          className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
             subTab === 'trade'
               ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
               : 'text-slate-400'
           }`}
         >
           <Globe className="w-3 h-3" />
-          奇迹交换
+          交换
           <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
             {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
           </span>
@@ -146,6 +185,8 @@ export function TeamTab({
 
       {subTab === 'trade' ? (
         <WonderTradePanel state={state} onWonderTrade={onWonderTrade} />
+      ) : subTab === 'mega' ? (
+        <MegaStudioPanel state={state} onEquipMega={onEquipMega} onOpenRaids={onOpenRaids} />
       ) : subTab === 'daycare' ? (
         <DaycarePanel
           state={state}
@@ -477,7 +518,7 @@ export function TeamTab({
           </div>
 
           {/* Mega Stone Equipment Row */}
-          {availableMegas.length > 0 && (
+          {availableMegas.length > 0 ? (
             <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-bold text-purple-300 flex items-center gap-1">
                 <Gem className="w-3 h-3" />
@@ -505,7 +546,18 @@ export function TeamTab({
                 );
               })}
             </div>
-          )}
+          ) : descendantMegaHints.length > 0 ? (
+            <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
+              {descendantMegaHints.map((h) => (
+                <span
+                  key={h.speciesId}
+                  className="px-2 py-1 rounded-full bg-purple-500/18 border border-purple-400/50 text-[10px] font-bold text-purple-200"
+                >
+                  💎 进化为【{h.name}】后可解锁 {h.count} 种 Mega/原始形态！
+                </span>
+              ))}
+            </div>
+          ) : null}
           {/* Authentic Genetics (Nature / IV / EV) Panel */}
           <div className="mt-2 pt-2 border-t border-white/10">
             <PokemonGeneticsPanel

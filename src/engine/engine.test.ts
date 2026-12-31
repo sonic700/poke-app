@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
+import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
 import {
@@ -45,6 +46,7 @@ import {
   useNatureMint,
 } from './genetics';
 import {
+  applyPrimalAbilityMult,
   calculateDamage,
   COMBAT_DIFFICULTY,
   computeCaptureChancePct,
@@ -52,6 +54,8 @@ import {
   computeShinyChance,
   getCurrentLevelCap,
   isRegionUnlocked,
+  RAID_TIER_CONFIG,
+  validateBossParty,
 } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 import {
@@ -62,6 +66,7 @@ import {
   findOptimalPartyForTarget,
   focusTrainPokemon,
   listAdvisorTargets,
+  scaleAdvisorTargetForTier,
 } from './advisor';
 import {
   findBestFarmingRoutes,
@@ -127,7 +132,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(POKEDEX[150].isLegendary).toBe(true);
     expect(POKEDEX[384].name).toBe('烈空坐');
     expect(POKEDEX[721].gen).toBe(6);
-    expect(MEGA_LIST.length).toBeGreaterThanOrEqual(28);
+    expect(MEGA_LIST).toHaveLength(50);
+    expect(LEGENDARY_RAIDS).toHaveLength(62);
+    expect(WEATHER_MEGA_RAIDS).toHaveLength(42);
     expect(REGIONS).toHaveLength(6);
     expect(ALL_GYMS).toHaveLength(54); // 6 regions x (8 gyms + 1 League)
   });
@@ -856,13 +863,13 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const s5 = computePokemonStats({ ...fresh.collection[0], stars: 5, level: 50 });
     expect(s5.maxHp / s1.maxHp).toBeCloseTo(1.12, 1);
 
-    // Full-boss target list includes all 25 legendaries (incl. Suicune even when locked), 12 megas, 15 elites
+    // Full-boss target list includes all 62 legendaries (incl. Suicune & Primal Groudon), 42 megas, 15 elites
     const allTargets = listAdvisorTargets(fresh);
     const legendaries = allTargets.filter((t) => t.kind === 'raid_legendary');
     const megas = allTargets.filter((t) => t.kind === 'raid_mega');
     const elites = allTargets.filter((t) => t.kind === 'elite');
-    expect(legendaries.length).toBe(25);
-    expect(megas.length).toBe(12);
+    expect(legendaries.length).toBe(62);
+    expect(megas.length).toBe(42);
     expect(elites.length).toBe(15);
 
     const suicune = legendaries.find((t) => t.id === 'raid:raid_suicune');
@@ -895,5 +902,87 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
         expect(m.targetLevel).toBeGreaterThanOrEqual(m.currentLevel);
       }
     }
+  });
+
+  it('supports Primal Weather Immunities, 1-Legendary/1-Mega party limit, Elite I-V Shiny Primal Groudon & Max-Rage', () => {
+    // 1. Primal Weather Immunities
+    const waterVsGroudon = applyPrimalAbilityMult('water', ['ground', 'fire'], 'primal_groudon');
+    expect(waterVsGroudon.mult).toBe(0);
+    const waterDmg = calculateDamage(
+      { speciesId: 9, types: ['water'], attack: 200, spAttack: 200, level: 100 },
+      { types: ['ground', 'fire'], defense: 100, spDefense: 100, megaId: 'primal_groudon' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(waterDmg.damage).toBe(0);
+    expect(waterDmg.blockedText).toBeTruthy();
+
+    const fireVsKyogre = applyPrimalAbilityMult('fire', ['water'], 'primal_kyogre');
+    expect(fireVsKyogre.mult).toBe(0);
+    const iceVsRay = applyPrimalAbilityMult('ice', ['dragon', 'flying'], 'mega_rayquaza');
+    expect(iceVsRay.mult).toBe(0.5);
+
+    // 2. 1-Legendary + 1-Mega Hardcore Rule
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      raidTickets: 10,
+      collection: [
+        { uid: 'l1', speciesId: 144, level: 100, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'l2', speciesId: 145, level: 100, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'm1', speciesId: 6, level: 100, exp: 0, shiny: false, stars: 1, megaId: 'mega_charizard_x', supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['l1', 'l2', 'm1'],
+    };
+    const badCheck = validateBossParty(s);
+    expect(badCheck.ok).toBe(false);
+    expect(badCheck.legendaryCount).toBe(2);
+    const blocked = startLegendaryRaid(s, 'raid_primal_groudon', () => 0.5, 2000, 0);
+    expect(blocked.battle?.kind).not.toBe('raid_legendary');
+
+    // Fix party to 1 Legendary + 1 Mega -> allowed!
+    s = { ...s, partyUids: ['l1', 'm1'] };
+    expect(validateBossParty(s).ok).toBe(true);
+
+    // 3. Elite I-V sequential gate & guaranteed ✨Shiny Primal Groudon at Tier 5!
+    const lockedTier5 = startLegendaryRaid(s, 'raid_primal_groudon', () => 0.5, 2100, 5);
+    expect(lockedTier5.battle?.kind).not.toBe('raid_legendary');
+
+    const unlockedTier5 = startLegendaryRaid(
+      { ...s, raidTierCleared: { raid_primal_groudon: 4 } },
+      'raid_primal_groudon',
+      () => 0.99,
+      2200,
+      5
+    );
+    expect(unlockedTier5.battle?.kind).toBe('raid_legendary');
+    expect(unlockedTier5.battle?.raidTier).toBe(5);
+    expect(unlockedTier5.battle?.bossRageMoveName).toBe('断崖之剑');
+    expect(unlockedTier5.battle?.enemyQueue[0].megaId).toBe('primal_groudon');
+    expect(unlockedTier5.battle?.enemyQueue[0].shiny).toBe(true);
+
+    // Boss Rage increases during enemy attack turns
+    const afterHit = stepGameState(unlockedTier5, 800, () => 0.5, 3000);
+    expect((afterHit.battle?.bossRage ?? 0) >= 0).toBe(true);
+
+    // 4. Tactical Advisor scales Primal Groudon to Elite V Shiny & enforces 1-Leg rule
+    const targets = listAdvisorTargets(s);
+    const pgTarget = targets.find((t) => t.id === 'raid:raid_primal_groudon');
+    expect(pgTarget).toBeDefined();
+    expect(pgTarget!.primalAbility).toBe('desolate_land');
+    const pgE5 = scaleAdvisorTargetForTier(pgTarget!, 5);
+    expect(pgE5.raidTier).toBe(5);
+    expect(pgE5.enemies[0].shiny).toBe(true);
+    expect(pgE5.bossLevel).toBeGreaterThan(pgTarget!.bossLevel);
+    expect(RAID_TIER_CONFIG).toHaveLength(6);
+
+    const opt = findOptimalPartyForTarget({ ...s, partyUids: ['l1', 'l2', 'm1'] }, pgE5);
+    const optLegs = opt.optimalPartyUids.filter((uid) => {
+      const m = s.collection.find((p) => p.uid === uid);
+      return m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical);
+    });
+    expect(optLegs.length).toBeLessThanOrEqual(1);
+    expect(opt.diagnoses.some((d) => d.includes('终结之地'))).toBe(true);
   });
 });

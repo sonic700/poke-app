@@ -6,7 +6,13 @@ import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { getDailyFeaturedRaids } from '../engine/missions';
-import { computeCaptureChancePct, getRegionBadges, isRegionUnlocked } from '../engine/stats';
+import {
+  computeCaptureChancePct,
+  getRegionBadges,
+  isRegionUnlocked,
+  RAID_TIER_CONFIG,
+  validateBossParty,
+} from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
 import { BattleTowerPanel } from './BattleTowerPanel';
 import { EliteTiersPanel } from './EliteTiersPanel';
@@ -14,7 +20,7 @@ import { PokemonSprite } from './PokemonSprite';
 
 interface RaidsTabProps {
   state: GameState;
-  onStartLegendaryRaid: (raidId: string) => void;
+  onStartLegendaryRaid: (raidId: string, tier?: number) => void;
   onStartMegaRaid: (raidId: string) => void;
   onBuyRaidTicket: () => void;
   onSummonWeather: (regionId: RegionId) => void;
@@ -25,6 +31,30 @@ interface RaidsTabProps {
   onBuyBpItem: (itemId: string) => void;
   onStartEliteChallenge: (challengeId: string) => void;
 }
+
+const PRIMAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
+  desolate_land: {
+    label: '终结之地·水无效',
+    cls: 'bg-orange-500/22 border-orange-400/55 text-orange-200',
+  },
+  primordial_sea: {
+    label: '始源之海·火无效',
+    cls: 'bg-sky-500/22 border-sky-400/55 text-sky-200',
+  },
+  delta_stream: {
+    label: '德尔塔气流·消飞弱',
+    cls: 'bg-emerald-500/22 border-emerald-400/55 text-emerald-200',
+  },
+};
+
+const REGION_FILTERS: Array<{ id: RegionId; label: string }> = [
+  { id: 'kanto', label: '关都' },
+  { id: 'johto', label: '城都' },
+  { id: 'hoenn', label: '丰缘' },
+  { id: 'sinnoh', label: '神奥' },
+  { id: 'unova', label: '合众' },
+  { id: 'kalos', label: '卡洛斯' },
+];
 
 export function RaidsTab({
   state,
@@ -40,10 +70,31 @@ export function RaidsTab({
   onStartEliteChallenge,
 }: RaidsTabProps) {
   const [tab, setTab] = useState<'legendary' | 'mega' | 'tower' | 'elite'>('legendary');
+  const [legFilter, setLegFilter] = useState<'leg_mega' | 'all' | RegionId>('all');
+  const [megaFilter, setMegaFilter] = useState<'all' | 'ready' | 'missing'>('all');
+  const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
   const kalosCleared = state.clearedRegions.includes('kalos');
   const dailyFeatured = getDailyFeaturedRaids();
   const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
   const shinyBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.shinyBoostRaidId);
+  const partyRule = validateBossParty(state);
+
+  const legMegaCount = LEGENDARY_RAIDS.filter((r) => r.tier === 'legendary_mega').length;
+  const filteredLegendaryRaids = LEGENDARY_RAIDS.filter((raid) => {
+    if (legFilter === 'leg_mega') return raid.tier === 'legendary_mega';
+    if (legFilter === 'all') return true;
+    return raid.regionId === legFilter;
+  });
+
+  const filteredMegaRaids = WEATHER_MEGA_RAIDS.filter((raid) => {
+    if (megaFilter === 'ready') {
+      return isRegionUnlocked(state, raid.regionId) && state.weatherByRegion[raid.regionId] === raid.weather;
+    }
+    if (megaFilter === 'missing') {
+      return !state.ownedMegaStones.includes(raid.megaId);
+    }
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
@@ -102,58 +153,113 @@ export function RaidsTab({
         </div>
       </section>
 
+      {/* Boss Party Rule Status Bar */}
+      <div
+        className={`px-2.5 py-1.5 rounded-xl border text-[10px] font-bold flex items-center justify-between ${
+          partyRule.ok
+            ? 'bg-emerald-500/14 border-emerald-400/45 text-emerald-200'
+            : 'bg-rose-500/16 border-rose-400/55 text-rose-200'
+        }`}
+      >
+        <span>
+          {partyRule.ok
+            ? `✓ 队伍合规（传说 ${partyRule.legendaryCount}/1 · Mega ${partyRule.megaCount}/1）`
+            : `⚠️ ${partyRule.reason}（请回「队伍」调整）`}
+        </span>
+      </div>
+
       {/* Sub-tab Switcher */}
       <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setTab('legendary')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black whitespace-nowrap transition ${
             tab === 'legendary'
               ? 'bg-gradient-to-r from-purple-500/35 to-amber-500/30 border border-amber-400/50 text-amber-100'
               : 'text-slate-400'
           }`}
         >
-          👑 传说({LEGENDARY_RAIDS.length})
+          传说({LEGENDARY_RAIDS.length})
         </button>
         <button
           type="button"
           onClick={() => setTab('mega')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black whitespace-nowrap transition ${
             tab === 'mega'
               ? 'bg-gradient-to-r from-sky-500/30 to-purple-500/35 border border-sky-400/50 text-sky-100'
               : 'text-slate-400'
           }`}
         >
-          💎 Mega({state.ownedMegaStones.length})
+          Mega({state.ownedMegaStones.length})
         </button>
         <button
           type="button"
           onClick={() => setTab('tower')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black whitespace-nowrap transition ${
             tab === 'tower'
               ? 'bg-gradient-to-r from-emerald-500/30 to-teal-500/30 border border-emerald-400/50 text-emerald-100'
               : 'text-slate-400'
           }`}
         >
-          🗼 对战塔
+          对战塔
         </button>
         <button
           type="button"
           onClick={() => setTab('elite')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-0.5 rounded-xl text-[10px] font-black whitespace-nowrap transition ${
             tab === 'elite'
               ? 'bg-gradient-to-r from-amber-500/35 to-rose-500/30 border border-rose-400/50 text-rose-100'
               : 'text-slate-400'
           }`}
         >
-          🏆 精英({state.elite?.highestTierCleared ?? 0}/5)
+          精英
         </button>
       </div>
 
       {/* LEGENDARY / MYTHICAL / ENDGAME MEGA RAIDS */}
       {tab === 'legendary' && (
         <div className="flex flex-col gap-2">
-          {LEGENDARY_RAIDS.map((raid) => {
+          {/* Region / Tier Filter Pills */}
+          <div className="flex items-center gap-1 overflow-x-auto poke-scroll pb-0.5">
+            <button
+              type="button"
+              onClick={() => setLegFilter('leg_mega')}
+              className={`px-2 py-1 rounded-xl border text-[9.5px] font-black shrink-0 transition active:scale-95 ${
+                legFilter === 'leg_mega'
+                  ? 'bg-gradient-to-r from-orange-500/35 to-purple-500/35 border-amber-400/65 text-amber-100'
+                  : 'bg-black/35 border-white/10 text-slate-300'
+              }`}
+            >
+              🔥原始/Mega({legMegaCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegFilter('all')}
+              className={`px-2 py-1 rounded-xl border text-[9.5px] font-black shrink-0 transition active:scale-95 ${
+                legFilter === 'all'
+                  ? 'bg-amber-400/22 border-amber-400/60 text-amber-100'
+                  : 'bg-black/35 border-white/10 text-slate-400'
+              }`}
+            >
+              全部({LEGENDARY_RAIDS.length})
+            </button>
+            {REGION_FILTERS.map((rf) => (
+              <button
+                key={rf.id}
+                type="button"
+                onClick={() => setLegFilter(rf.id)}
+                className={`px-2 py-1 rounded-xl border text-[9.5px] font-bold shrink-0 transition active:scale-95 ${
+                  legFilter === rf.id
+                    ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
+                    : 'bg-black/35 border-white/10 text-slate-400'
+                }`}
+              >
+                {rf.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredLegendaryRaids.map((raid) => {
             const sp = POKEDEX[raid.speciesId];
             const mega = raid.megaId ? MEGA_FORMS[raid.megaId] : null;
             const reg = REGION_MAP[raid.regionId];
@@ -168,10 +274,14 @@ export function RaidsTab({
               state.autoCatch.rareBall,
               { isRaid: true }
             );
-            const canFight = unlocked && state.raidTickets >= raid.ticketCost;
+            const cleared = state.raidTierCleared?.[raid.id] ?? -1;
+            const selectedTier = selectedTierByRaid[raid.id] ?? 0;
+            const canFight = unlocked && partyRule.ok && state.raidTickets >= raid.ticketCost;
             const types = mega ? mega.types : sp.types;
             const isDailyReward = raid.id === dailyFeatured.legendaryRaidId;
             const isDailyShiny = raid.id === dailyFeatured.shinyBoostRaidId;
+            const primalBadge = raid.primalAbility ? PRIMAL_BADGE_MAP[raid.primalAbility] : null;
+            const displayName = mega ? mega.name : sp.name;
 
             return (
               <div
@@ -189,7 +299,7 @@ export function RaidsTab({
                     <PokemonSprite
                       speciesId={raid.speciesId}
                       megaId={raid.megaId}
-                      shiny={isDailyShiny}
+                      shiny={isDailyShiny || selectedTier === 5}
                       size={56}
                     />
                   </div>
@@ -197,7 +307,7 @@ export function RaidsTab({
                     <div className="flex items-center justify-between gap-1">
                       <div className="flex items-center gap-1 min-w-0 flex-wrap">
                         <span className="text-xs font-black text-white truncate">
-                          {mega ? mega.name : sp.name}
+                          {displayName}
                         </span>
                         <span className="text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
                           Lv.{raid.level}
@@ -231,6 +341,16 @@ export function RaidsTab({
                           {TYPE_META[t].name}
                         </span>
                       ))}
+                      {primalBadge && (
+                        <span className={`px-1.5 py-[0.5px] rounded border text-[8px] font-black ${primalBadge.cls}`}>
+                          {primalBadge.label}
+                        </span>
+                      )}
+                      {raid.rageMoveName && (
+                        <span className="px-1.5 py-[0.5px] rounded bg-rose-500/18 border border-rose-400/45 text-rose-200 text-[8px] font-bold">
+                          狂暴技:{raid.rageMoveName}
+                        </span>
+                      )}
                       <span className="text-[9px] text-purple-300 font-semibold tabular-nums ml-auto">
                         预估捕获 {estCatch}%
                       </span>
@@ -240,6 +360,47 @@ export function RaidsTab({
                       {raid.flavor}
                     </div>
 
+                    {/* 6-Tier Elite I-V Selector */}
+                    <div className="mt-1.5 grid grid-cols-6 gap-0.5">
+                      {RAID_TIER_CONFIG.map((t) => {
+                        const tierLocked = t.tier > 0 && cleared < t.tier - 1;
+                        const tierCleared = t.tier <= cleared;
+                        const isSel = selectedTier === t.tier;
+                        return (
+                          <button
+                            key={t.tier}
+                            type="button"
+                            disabled={tierLocked}
+                            onClick={() =>
+                              setSelectedTierByRaid((prev) => ({ ...prev, [raid.id]: t.tier }))
+                            }
+                            className={`py-1 px-0.5 rounded-lg border text-[8.5px] font-black flex items-center justify-center gap-0.5 transition tabular-nums ${
+                              isSel
+                                ? t.tier === 5
+                                  ? 'bg-amber-400/30 border-amber-300 text-amber-100'
+                                  : 'bg-purple-500/32 border-purple-300 text-purple-100'
+                                : tierCleared
+                                  ? 'bg-emerald-500/14 border-emerald-400/45 text-emerald-200'
+                                  : tierLocked
+                                    ? 'bg-black/25 border-white/6 text-slate-600'
+                                    : 'bg-black/35 border-white/12 text-slate-300'
+                            }`}
+                          >
+                            <span className="truncate">{t.shortLabel}</span>
+                            {tierCleared && !tierLocked && (
+                              <Check className="w-2.5 h-2.5 shrink-0 text-emerald-300" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedTier === 5 && (
+                      <div className="mt-1 text-[9px] font-black text-amber-300">
+                        ✨ E-V 首通必出闪光 {displayName} 捕获！
+                      </div>
+                    )}
+
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <div className="text-[9px] text-amber-200/90 tabular-nums">
                         +{raid.rewardCoins}金 · +{raid.rewardStardust}星尘
@@ -248,14 +409,16 @@ export function RaidsTab({
                       <button
                         type="button"
                         disabled={!canFight}
-                        onClick={() => onStartLegendaryRaid(raid.id)}
+                        onClick={() => onStartLegendaryRaid(raid.id, selectedTier)}
                         className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 shrink-0 active:scale-95 ${
                           canFight
                             ? 'bg-gradient-to-r from-amber-400 to-rose-400 text-slate-950'
                             : 'bg-white/6 text-slate-500'
                         }`}
                       >
-                        {!unlocked ? (
+                        {!partyRule.ok ? (
+                          <>限队超限</>
+                        ) : !unlocked ? (
                           <>
                             <Lock className="w-3 h-3" />
                             {raid.requiresKalosLeague ? '通卡洛斯联盟' : `${raid.requiredBadges}徽章`}
@@ -282,7 +445,33 @@ export function RaidsTab({
           <div className="px-2.5 py-2 rounded-xl bg-sky-950/40 border border-sky-400/35 text-[10px] text-sky-100 leading-snug">
             💎 当对应地区的实时天气与下方要求一致时即可开启 Mega 石团体战！击败直接获得进化石（不消耗精灵球），可给队伍中对应宝可梦激活超级进化！
           </div>
-          {WEATHER_MEGA_RAIDS.map((raid) => {
+          <div className="flex items-center gap-1">
+            {(
+              [
+                ['all', `全部(${WEATHER_MEGA_RAIDS.length})`],
+                ['ready', '当前天气可打'],
+                ['missing', '未拥有石'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setMegaFilter(k)}
+                className={`px-2.5 py-1 rounded-xl border text-[9.5px] font-black transition active:scale-95 ${
+                  megaFilter === k
+                    ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
+                    : 'bg-black/35 border-white/10 text-slate-400'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {filteredMegaRaids.length === 0 ? (
+            <div className="poke-card rounded-2xl p-4 text-center text-[11px] text-slate-400">
+              当前筛选下暂无 Mega 石团体战
+            </div>
+          ) : filteredMegaRaids.map((raid) => {
             const mega = MEGA_FORMS[raid.megaId];
             const reg = REGION_MAP[raid.regionId];
             const regUnlocked = isRegionUnlocked(state, raid.regionId);

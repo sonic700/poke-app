@@ -27,14 +27,43 @@ export function PokemonSprite({
   let cols = 16;
   let rows = 10;
 
-  if (megaId && MEGA_FORMS[megaId]) {
-    const mega = MEGA_FORMS[megaId];
+  let isFallbackMega = false;
+  let fallbackBadge: { text: string; className: string } | null = null;
+  let fallbackGlow: string | null = null;
+
+  const megaDef = megaId ? MEGA_FORMS[megaId] : undefined;
+  if (megaDef && megaDef.spriteIndex >= 0 && megaDef.spriteIndex < SPRITE_SHEETS.mega.count) {
     sheetUrl = shiny ? './sprites/mega_shiny.png' : './sprites/mega_normal.png';
     cols = SPRITE_SHEETS.mega.cols;
     rows = SPRITE_SHEETS.mega.rows;
-    col = mega.spriteIndex % cols;
-    row = Math.floor(mega.spriteIndex / cols);
+    col = megaDef.spriteIndex % cols;
+    row = Math.floor(megaDef.spriteIndex / cols);
   } else {
+    if (megaDef && megaDef.spriteIndex < 0) {
+      isFallbackMega = true;
+      if (megaDef.id === 'primal_groudon') {
+        fallbackGlow =
+          'drop-shadow(0 0 8px rgba(249,115,22,0.95)) drop-shadow(0 0 14px rgba(220,38,38,0.75))';
+        fallbackBadge = {
+          text: 'Ω',
+          className: 'bg-gradient-to-br from-red-600 to-amber-500 text-amber-50 border-amber-200/80',
+        };
+      } else if (megaDef.id === 'primal_kyogre') {
+        fallbackGlow =
+          'drop-shadow(0 0 8px rgba(56,189,248,0.95)) drop-shadow(0 0 14px rgba(37,99,235,0.8))';
+        fallbackBadge = {
+          text: 'α',
+          className: 'bg-gradient-to-br from-sky-500 to-blue-700 text-sky-50 border-sky-200/80',
+        };
+      } else {
+        fallbackGlow =
+          'drop-shadow(0 0 7px rgba(192,132,252,0.9)) drop-shadow(0 0 12px rgba(56,189,248,0.6))';
+        fallbackBadge = {
+          text: 'M',
+          className: 'bg-gradient-to-br from-purple-600 to-cyan-500 text-white border-purple-200/80',
+        };
+      }
+    }
     const regEntries = Object.entries(SPRITE_SHEETS.regions) as Array<
       [string, { startId: number; endId: number; cols: number; rows: number }]
     >;
@@ -49,6 +78,16 @@ export function PokemonSprite({
     row = Math.floor(offset / cols);
   }
 
+  const baseFilter = silhouette
+    ? 'brightness(0) invert(0.18)'
+    : isFallbackMega && fallbackGlow
+      ? shiny
+        ? `${fallbackGlow} drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
+        : fallbackGlow
+      : shiny
+        ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
+        : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))';
+
   return (
     <div
       className={`relative inline-block shrink-0 select-none ${className}`}
@@ -62,13 +101,22 @@ export function PokemonSprite({
           backgroundPosition: `${-col * size}px ${-row * size}px`,
           backgroundRepeat: 'no-repeat',
           transform: flip ? 'scaleX(-1)' : undefined,
-          filter: silhouette
-            ? 'brightness(0) invert(0.18)'
-            : shiny
-              ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
-              : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))',
+          filter: baseFilter,
         }}
       />
+      {isFallbackMega && fallbackBadge && !silhouette && (
+        <span
+          className={`pointer-events-none absolute -bottom-0.5 -left-0.5 inline-flex items-center justify-center rounded-full border font-black leading-none shadow-sm ${fallbackBadge.className}`}
+          style={{
+            minWidth: Math.max(13, Math.round(size * 0.24)),
+            height: Math.max(13, Math.round(size * 0.24)),
+            fontSize: Math.max(8, Math.round(size * 0.16)),
+            padding: '0 2px',
+          }}
+        >
+          {fallbackBadge.text}
+        </span>
+      )}
       {shiny && !silhouette && (
         <span className="pointer-events-none absolute -top-0.5 -right-0.5 text-[10px] leading-none animate-shiny-sparkle">
           ✨

@@ -3,7 +3,7 @@ import { HELD_ITEMS } from '../data/heldItems';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
-import { bestAttackType, typeEffectiveness } from '../data/types';
+import { typeEffectiveness } from '../data/types';
 import type {
   EnemyUnit,
   GameState,
@@ -17,12 +17,15 @@ import { getShinyDexBonus } from './candyFactory';
 import { getDailyFeaturedRaids } from './missions';
 import {
   COMBAT_DIFFICULTY,
+  RAID_TIER_CONFIG,
+  applyPrimalAbilityMult,
   calculateDamage,
   computePokemonStats,
   getCurrentLevelCap,
   getNextUndefeatedGym,
   getRegionBadges,
   isRegionUnlocked,
+  validateBossParty,
 } from './stats';
 
 const MAX_LOGS = 60;
@@ -40,6 +43,9 @@ export interface AdvisorTarget {
   isRaid: boolean;
   unlocked: boolean;
   bossLevel: number;
+  raidTier?: number;
+  primalAbility?: 'desolate_land' | 'primordial_sea' | 'delta_stream';
+  rageMoveName?: string;
 }
 
 export interface SimulationResult {
@@ -244,10 +250,26 @@ function buildEliteEnemyUnitLocal(
   };
 }
 
+function isLegendaryOrMythical(mon: OwnedPokemon): boolean {
+  const sp = POKEDEX[mon.speciesId];
+  return Boolean(sp?.isLegendary || sp?.isMythical);
+}
+
+function bestEffAgainstEnemy(attackerTypes: PokemonType[], enemy: EnemyUnit): number {
+  let best = 0;
+  for (const atkType of attackerTypes) {
+    const raw = typeEffectiveness(atkType, enemy.types);
+    const primal = applyPrimalAbilityMult(atkType, enemy.types, enemy.megaId);
+    const eff = raw * primal.mult;
+    if (eff > best) best = eff;
+  }
+  return best;
+}
+
 function bestEffAgainstEnemies(attackerTypes: PokemonType[], enemies: EnemyUnit[]): number {
   let best = 0;
   for (const enemy of enemies) {
-    const mult = bestAttackType(attackerTypes, enemy.types).mult;
+    const mult = bestEffAgainstEnemy(attackerTypes, enemy);
     if (mult > best) best = mult;
   }
   return best;
@@ -265,7 +287,7 @@ function scorePokemonAgainstTarget(
   let offMultSum = 0;
   let defResistSum = 0;
   for (const enemy of enemies) {
-    offMultSum += bestAttackType(st.types, enemy.types).mult;
+    offMultSum += bestEffAgainstEnemy(st.types, enemy);
     let incoming = 1;
     for (const et of enemy.types) {
       incoming = Math.max(incoming, typeEffectiveness(et, st.types));
@@ -279,6 +301,58 @@ function scorePokemonAgainstTarget(
   const bulk = st.maxHp * 0.55 + (st.defense + st.spDefense) * 0.45;
   const speedFactor = 0.92 + Math.min(0.25, st.speed / 1200);
   return (avgOffMult * offStat * 1.45 + avgDefResist * bulk * 0.65) * speedFactor;
+}
+
+export function scaleAdvisorTargetForTier(target: AdvisorTarget, tier: number): AdvisorTarget {
+  const t = Math.max(0, Math.min(5, Math.floor(tier)));
+  if (target.kind !== 'raid_legendary' || target.enemies.length === 0) {
+    return target;
+  }
+  const prevTier = Math.max(0, Math.min(5, target.raidTier ?? 0));
+  if (prevTier === t) {
+    return target;
+  }
+
+  const prevCfg = RAID_TIER_CONFIG[prevTier];
+  const cfg = RAID_TIER_CONFIG[t];
+  const baseLevel = Math.max(1, target.bossLevel - prevCfg.lvBonus);
+  const newLevel = Math.min(250, baseLevel + cfg.lvBonus);
+  const hpRatio = cfg.hpMult / Math.max(0.01, prevCfg.hpMult);
+
+  const scaledEnemies: EnemyUnit[] = target.enemies.map((e) => {
+    const fresh = buildEnemyUnitLocal(e.speciesId, newLevel, e.tag, {
+      megaId: e.megaId ?? null,
+      shiny: cfg.unlocksShiny,
+    });
+    const scaledMaxHp = Math.max(20, Math.round(e.maxHp * hpRatio));
+    return {
+      ...e,
+      level: newLevel,
+      hp: scaledMaxHp,
+      maxHp: scaledMaxHp,
+      attack: fresh.attack,
+      defense: fresh.defense,
+      spAttack: fresh.spAttack,
+      spDefense: fresh.spDefense,
+      speed: fresh.speed,
+      shiny: cfg.unlocksShiny,
+    };
+  });
+
+  const prevSuffix = ` · ${prevCfg.shortLabel}`;
+  const baseSublabel =
+    prevTier > 0 && target.sublabel.endsWith(prevSuffix)
+      ? target.sublabel.slice(0, -prevSuffix.length)
+      : target.sublabel;
+  const sublabel = t > 0 ? `${baseSublabel} · ${cfg.shortLabel}` : baseSublabel;
+
+  return {
+    ...target,
+    raidTier: t,
+    bossLevel: newLevel,
+    enemies: scaledEnemies,
+    sublabel,
+  };
 }
 
 function projectSpeciesAtLevel(speciesId: number, targetLevel: number): number {
@@ -351,7 +425,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
     });
   }
 
-  // 2. ALL 25 Legendary Raids (unlocked AND locked)
+  // 2. ALL 62 Legendary Raids (unlocked AND locked)
   const kalosCleared = state.clearedRegions.includes('kalos');
   const featured = getDailyFeaturedRaids();
   const featuredIds = new Set([featured.legendaryRaidId, featured.shinyBoostRaidId]);
@@ -366,9 +440,11 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
   legendaryWithMeta.sort((a, b) => {
     if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
 
-    const aFeat = featuredIds.has(a.r.id) ? 1 : 0;
-    const bFeat = featuredIds.has(b.r.id) ? 1 : 0;
-    if (aFeat !== bFeat) return bFeat - aFeat;
+    const aPriority =
+      a.r.tier === 'legendary_mega' || Boolean(a.r.primalAbility) || featuredIds.has(a.r.id) ? 1 : 0;
+    const bPriority =
+      b.r.tier === 'legendary_mega' || Boolean(b.r.primalAbility) || featuredIds.has(b.r.id) ? 1 : 0;
+    if (aPriority !== bPriority) return bPriority - aPriority;
 
     const aUncaught = !state.pokedex[a.r.speciesId]?.caught ? 1 : 0;
     const bUncaught = !state.pokedex[b.r.speciesId]?.caught ? 1 : 0;
@@ -403,10 +479,13 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
       isRaid: true,
       unlocked,
       bossLevel: raid.level,
+      raidTier: 0,
+      primalAbility: raid.primalAbility,
+      rageMoveName: raid.rageMoveName,
     });
   }
 
-  // 3. ALL 12 Weather Mega Raids (unlocked AND locked)
+  // 3. ALL 42 Weather Mega Raids (unlocked AND locked)
   const ownedStones = new Set(state.ownedMegaStones ?? []);
   const weatherMegaWithMeta = WEATHER_MEGA_RAIDS.map((r) => {
     const regionUnlocked = isRegionUnlocked(state, r.regionId);
@@ -504,14 +583,21 @@ export function simulateMatchupWinRate(
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const weather = state.weatherByRegion[target.regionId] ?? 'clear';
   const raidPowerMult = target.isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
+  const raidTierIdx = Math.max(0, Math.min(5, target.raidTier ?? 0));
+  const raidTierDmgMult =
+    target.kind === 'raid_legendary' ? RAID_TIER_CONFIG[raidTierIdx].dmgMult : 1.0;
+  const hasBossRage =
+    target.kind === 'raid_legendary' || target.kind === 'raid_mega' || target.kind === 'elite';
+  const rageGainPerHit = raidTierIdx >= 3 ? 26 : 22;
+
   const enemyDmgScale =
-    target.kind === 'elite'
+    (target.kind === 'elite'
       ? COMBAT_DIFFICULTY.eliteEnemyDmg
       : target.isRaid
         ? COMBAT_DIFFICULTY.raidEnemyDmg
         : target.id.includes('_league')
           ? COMBAT_DIFFICULTY.leagueEnemyDmg
-          : COMBAT_DIFFICULTY.gymEnemyDmg;
+          : COMBAT_DIFFICULTY.gymEnemyDmg) * raidTierDmgMult;
 
   const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
   const partyMaxHp = partyStats.map((s) => s.maxHp);
@@ -523,7 +609,7 @@ export function simulateMatchupWinRate(
         `${p.uid}:${p.speciesId}:${p.level}:${p.megaId ?? ''}:${p.heldItem ?? ''}:${p.stars}:${p.supremeRank ?? 0}`
     )
     .join('|');
-  const baseKey = `${target.id}::${weather}::${eliteTier}::${state.upgrades.raid_power ?? 0}::${partyKey}`;
+  const baseKey = `${target.id}::t${raidTierIdx}::${weather}::${eliteTier}::${state.upgrades.raid_power ?? 0}::${partyKey}`;
 
   let wins = 0;
   let totalSurviving = 0;
@@ -540,6 +626,7 @@ export function simulateMatchupWinRate(
     let elapsedMs = 0;
     let nextPlayerAttackMs = 420;
     let nextEnemyAttackMs = 880;
+    let bossRage = 0;
     let won = false;
 
     let guard = 0;
@@ -589,6 +676,7 @@ export function simulateMatchupWinRate(
             types: activeEnemy.types,
             defense: activeEnemy.defense,
             spDefense: activeEnemy.spDefense,
+            megaId: activeEnemy.megaId,
           },
           weather,
           raidPowerMult * teamAssistMult * lifeOrbMult,
@@ -621,6 +709,7 @@ export function simulateMatchupWinRate(
         if (enemyHp[enemyIndex] <= 0) {
           if (enemyIndex + 1 < target.enemies.length) {
             enemyIndex += 1;
+            bossRage = 0;
             nextEnemyAttackMs = 750;
             continue;
           }
@@ -633,6 +722,14 @@ export function simulateMatchupWinRate(
       if (nextEnemyAttackMs <= 0 && enemyHp[enemyIndex] > 0) {
         const activeMon = party[activeSlot];
         const pStats = partyStats[activeSlot];
+        let rageMult = 1.0;
+        if (hasBossRage) {
+          bossRage += rageGainPerHit;
+          if (bossRage >= 100) {
+            bossRage = 0;
+            rageMult = 1.95;
+          }
+        }
         const hit = calculateDamage(
           {
             speciesId: activeEnemy.speciesId,
@@ -641,9 +738,14 @@ export function simulateMatchupWinRate(
             spAttack: activeEnemy.spAttack,
             level: activeEnemy.level,
           },
-          { types: pStats.types, defense: pStats.defense, spDefense: pStats.spDefense },
+          {
+            types: pStats.types,
+            defense: pStats.defense,
+            spDefense: pStats.spDefense,
+            megaId: activeMon.megaId,
+          },
           weather,
-          enemyDmgScale,
+          enemyDmgScale * rageMult,
           rng
         );
 
@@ -704,14 +806,16 @@ export function findOptimalPartyForTarget(
     }))
     .sort((a, b) => b.score - a.score);
 
+  const isBossTarget = target.isRaid || target.kind === 'elite';
   const optimalParty: OwnedPokemon[] = [];
   let hasMega = false;
+  let legendaryCount = 0;
   for (const item of scored) {
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
-    if (item.p.megaId) {
-      if (hasMega) continue;
-      hasMega = true;
-    }
+    if (item.p.megaId && hasMega) continue;
+    if (isBossTarget && isLegendaryOrMythical(item.p) && legendaryCount >= 1) continue;
+    if (item.p.megaId) hasMega = true;
+    if (isLegendaryOrMythical(item.p)) legendaryCount += 1;
     optimalParty.push(item.p);
   }
   const optimalPartyUids = optimalParty.map((p) => p.uid);
@@ -724,6 +828,21 @@ export function findOptimalPartyForTarget(
   const isAlreadyOptimal = sameMembers && optimalSim.winRatePct <= currentSim.winRatePct;
 
   const diagnoses: string[] = [];
+
+  if (target.primalAbility === 'desolate_land') {
+    diagnoses.push('🌋 原始固拉多「终结之地」蒸发水招（水系伤害归零）！请改用地面系主力！');
+  } else if (target.primalAbility === 'primordial_sea') {
+    diagnoses.push('🌊 原始盖欧卡「始源之海」熄灭火招（火系伤害归零）！请改用草/电系主力！');
+  } else if (target.primalAbility === 'delta_stream') {
+    diagnoses.push('🌪 超级烈空坐「德尔塔气流」消除飞行弱点！优先龙/妖精/冰系！');
+  }
+
+  if (isBossTarget) {
+    const bossPartyCheck = validateBossParty(state);
+    if (!bossPartyCheck.ok && bossPartyCheck.reason) {
+      diagnoses.push(`⚠️ ${bossPartyCheck.reason}`);
+    }
+  }
 
   if (optimalSim.winRatePct > currentSim.winRatePct) {
     diagnoses.push(
@@ -776,7 +895,7 @@ export function findOptimalPartyForTarget(
     optimalPartyUids,
     optimalSim,
     isAlreadyOptimal,
-    diagnoses: diagnoses.slice(0, 3),
+    diagnoses: diagnoses.slice(0, 4),
   };
 }
 
@@ -1008,15 +1127,17 @@ export function buildTrainedTeamPlans(
     };
   });
 
+  const isBossTarget = target.isRaid || target.kind === 'elite';
   const pickTeam = (ranked: ProjectedCandidate[]): ProjectedCandidate[] => {
     const picked: ProjectedCandidate[] = [];
     let hasMega = false;
+    let legendaryCount = 0;
     for (const item of ranked) {
       if (picked.length >= MAX_PARTY_SIZE) break;
-      if (item.mon.megaId) {
-        if (hasMega) continue;
-        hasMega = true;
-      }
+      if (item.mon.megaId && hasMega) continue;
+      if (isBossTarget && isLegendaryOrMythical(item.mon) && legendaryCount >= 1) continue;
+      if (item.mon.megaId) hasMega = true;
+      if (isLegendaryOrMythical(item.mon)) legendaryCount += 1;
       picked.push(item);
     }
     return picked;
@@ -1118,21 +1239,33 @@ export function buildTrainedTeamPlans(
   return plans;
 }
 
-export function applyOptimalParty(state: GameState, partyUids: string[]): GameState {
+export function applyOptimalParty(
+  state: GameState,
+  partyUids: string[],
+  options?: { maxLegendaries?: number }
+): GameState {
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
   const seen = new Set<string>();
   const valid: string[] = [];
   let hasMega = false;
+  let legendaryCount = 0;
+  const maxLegendaries = options?.maxLegendaries;
 
   for (const uid of partyUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
     if (seen.has(uid)) continue;
     const mon = byUid.get(uid);
     if (!mon) continue;
-    if (mon.megaId) {
-      if (hasMega) continue;
-      hasMega = true;
+    if (mon.megaId && hasMega) continue;
+    if (
+      typeof maxLegendaries === 'number' &&
+      isLegendaryOrMythical(mon) &&
+      legendaryCount >= maxLegendaries
+    ) {
+      continue;
     }
+    if (mon.megaId) hasMega = true;
+    if (isLegendaryOrMythical(mon)) legendaryCount += 1;
     seen.add(uid);
     valid.push(uid);
   }

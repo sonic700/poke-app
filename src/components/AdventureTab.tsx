@@ -12,6 +12,7 @@ import {
   expForLevel,
   getCurrentLevelCap,
   getNextUndefeatedGym,
+  RAID_TIER_CONFIG,
 } from '../engine/stats';
 import type { BallId, BerryId, GameState } from '../types/game';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
@@ -207,13 +208,26 @@ export function AdventureTab({
         <div className="relative z-10">
         {/* Stage Header */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
-          <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 font-bold text-slate-200 truncate">
-            {battle?.kind === 'wild'
-              ? `🌿 野外自动巡逻`
-              : battle?.kind === 'gym' || battle?.kind === 'league'
-                ? `🏆 ${battle.title} (${(battle.enemyIndex ?? 0) + 1}/${battle.enemyQueue.length})`
-                : `🔥 ${battle?.title}`}
-          </span>
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 font-bold text-slate-200 truncate">
+              {battle?.kind === 'wild'
+                ? `🌿 野外自动巡逻`
+                : battle?.kind === 'gym' || battle?.kind === 'league'
+                  ? `🏆 ${battle.title} (${(battle.enemyIndex ?? 0) + 1}/${battle.enemyQueue.length})`
+                  : `🔥 ${battle?.title}`}
+            </span>
+            {battle?.kind === 'raid_legendary' && (battle.raidTier ?? 0) > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full border text-[9px] font-black shrink-0 ${
+                  (battle.raidTier ?? 0) === 5
+                    ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                    : 'bg-purple-500/25 border-purple-300/70 text-purple-100'
+                }`}
+              >
+                {RAID_TIER_CONFIG[battle.raidTier ?? 0]?.shortLabel}
+              </span>
+            )}
+          </div>
           {berryLabel && (
             <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold shrink-0">
               {berryLabel}
@@ -273,6 +287,31 @@ export function AdventureTab({
                 </span>
                 {battle?.kind === 'wild' && <span>预估捕获 {estCatchPct}%</span>}
               </div>
+              {battle &&
+                (battle.kind === 'raid_legendary' ||
+                  battle.kind === 'raid_mega' ||
+                  battle.kind === 'elite') && (() => {
+                  const ragePct = Math.max(0, Math.min(100, battle.bossRage ?? 0));
+                  return (
+                    <div className="mt-1.5">
+                      <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-orange-400/30">
+                        <div
+                          className="h-full transition-all duration-200"
+                          style={{
+                            width: `${ragePct}%`,
+                            background:
+                              ragePct >= 80
+                                ? 'linear-gradient(90deg,#ef4444,#f97316,#facc15)'
+                                : 'linear-gradient(90deg,#f97316,#fb923c)',
+                          }}
+                        />
+                      </div>
+                      <div className="mt-0.5 text-[8.5px] font-bold text-orange-200 tabular-nums truncate">
+                        🔥 狂暴 {ragePct}%{battle.bossRageMoveName ? ` · ${battle.bossRageMoveName}` : ''}
+                      </div>
+                    </div>
+                  );
+                })()}
             </div>
 
             {/* Enemy Sprite or Wobbling Pokéball Capture Animation */}
