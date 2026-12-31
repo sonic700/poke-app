@@ -337,6 +337,8 @@ export interface GameState {
   collection: OwnedPokemon[];
   /** Up to 6 UIDs forming the active party */
   partyUids: string[];
+  /** Pinned active-party UIDs preserved by auto-team / tactical advisor */
+  pinnedPartyUids?: string[];
   /** Optional Buddy UID (+30% EXP boost, iconic Poke'Catch mechanic!) */
   buddyUid: string | null;
 

@@ -161,12 +161,16 @@ export function DaycarePanel({
 
   const boxList = useMemo(() => {
     return [...state.collection].sort((a, b) => {
+      const slotDiff = Number(slotSet.has(b.uid)) - Number(slotSet.has(a.uid));
+      if (slotDiff !== 0) return slotDiff;
+      const lockDiff = Number(Boolean(b.locked)) - Number(Boolean(a.locked));
+      if (lockDiff !== 0) return lockDiff;
       if (sortBy === 'dex') {
         return a.speciesId - b.speciesId || a.level - b.level;
       }
       return a.level - b.level || a.speciesId - b.speciesId;
     });
-  }, [state.collection, sortBy]);
+  }, [state.collection, slotSet, sortBy]);
 
   const handleHatch = (egg: EggItem) => {
     if (egg.steps < egg.stepsRequired) return;
@@ -350,7 +354,7 @@ export function DaycarePanel({
                   <Plus className="w-4 h-4" />
                 </div>
                 <span className="text-[10px] font-bold">+ 放入寄养</span>
-                <span className="text-[8.5px] text-slate-500">支持队伍 / 锁定宠</span>
+                <span className="text-[8.5px] text-slate-500">放入自动离队 · 满级自动进化</span>
               </button>
             );
           })}

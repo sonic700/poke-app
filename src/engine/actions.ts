@@ -53,7 +53,16 @@ export function togglePartyMember(state: GameState, uid: string): GameState {
     return {
       ...state,
       partyUids: state.partyUids.filter((id) => id !== uid),
+      pinnedPartyUids: (state.pinnedPartyUids ?? []).filter((id) => id !== uid),
       buddyUid: state.buddyUid === uid ? state.partyUids.find((id) => id !== uid) ?? null : state.buddyUid,
+    };
+  }
+
+  if (state.daycare?.slotUids?.includes(uid)) {
+    const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养中，请先从培育屋接回再上阵！`),
     };
   }
 
@@ -78,6 +87,113 @@ export function togglePartyMember(state: GameState, uid: string): GameState {
     nextParty.push(uid);
   }
   return { ...state, partyUids: nextParty, logs: nextLogs };
+}
+
+export function togglePartyPin(state: GameState, uid: string): GameState {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+
+  if (state.daycare?.slotUids?.includes(uid)) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养中，请先接回再锁定出战位！`),
+    };
+  }
+
+  const pinned = state.pinnedPartyUids ?? [];
+  if (pinned.includes(uid)) {
+    return {
+      ...state,
+      pinnedPartyUids: pinned.filter((id) => id !== uid),
+      logs: pushLog(state.logs, 'system', `已取消【${name}】的出战位锁定。`),
+    };
+  }
+
+  const nextParty = [...state.partyUids];
+  if (!nextParty.includes(uid)) {
+    if (nextParty.length >= 6) {
+      const unpinnedMegaIdx = mon.megaId
+        ? nextParty.findIndex((pid) => {
+            if (pinned.includes(pid)) return false;
+            const m = state.collection.find((c) => c.uid === pid);
+            return Boolean(m?.megaId);
+          })
+        : -1;
+      let replaceIdx = unpinnedMegaIdx;
+      if (replaceIdx < 0 && mon.megaId) {
+        const pinnedMega = nextParty.find((pid) => {
+          if (!pinned.includes(pid)) return false;
+          const m = state.collection.find((c) => c.uid === pid);
+          return Boolean(m?.megaId);
+        });
+        if (pinnedMega) {
+          return {
+            ...state,
+            logs: pushLog(
+              state.logs,
+              'system',
+              '⚠️ 出战队伍已锁定另一只 Mega 宝可梦，请先解锁它或卸下进化石！'
+            ),
+          };
+        }
+      }
+      if (replaceIdx < 0) {
+        for (let i = nextParty.length - 1; i >= 0; i -= 1) {
+          if (!pinned.includes(nextParty[i])) {
+            replaceIdx = i;
+            break;
+          }
+        }
+      }
+      if (replaceIdx < 0) {
+        return {
+          ...state,
+          logs: pushLog(state.logs, 'system', '⚠️ 出战队伍 6 个位置已全部锁定，请先解锁一个出战位！'),
+        };
+      }
+      nextParty[replaceIdx] = uid;
+    } else {
+      if (mon.megaId) {
+        const existingMegaIdx = nextParty.findIndex((pid) => {
+          const m = state.collection.find((c) => c.uid === pid);
+          return Boolean(m?.megaId);
+        });
+        if (existingMegaIdx >= 0) {
+          const existingMegaUid = nextParty[existingMegaIdx];
+          if (pinned.includes(existingMegaUid)) {
+            return {
+              ...state,
+              logs: pushLog(
+                state.logs,
+                'system',
+                '⚠️ 出战队伍已锁定另一只 Mega 宝可梦，请先解锁它或卸下进化石！'
+              ),
+            };
+          }
+          nextParty[existingMegaIdx] = uid;
+        } else {
+          nextParty.push(uid);
+        }
+      } else {
+        nextParty.push(uid);
+      }
+    }
+  }
+
+  const nextBuddyUid =
+    state.buddyUid && nextParty.includes(state.buddyUid) ? state.buddyUid : nextParty[0] ?? null;
+  return {
+    ...state,
+    partyUids: nextParty,
+    pinnedPartyUids: [...pinned, uid],
+    buddyUid: nextBuddyUid,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `📌 已锁定【${name}】在出战队伍！自动配队与战术助手将始终保留它出战。`
+    ),
+  };
 }
 
 export function setBuddyPokemon(state: GameState, uid: string): GameState {
@@ -170,10 +286,59 @@ export function manualEvolvePokemon(state: GameState, uid: string, targetSpecies
   };
 }
 
+export function evolveAllReadyPokemon(state: GameState): GameState {
+  let count = 0;
+  const names: string[] = [];
+  const nextPokedex = { ...state.pokedex };
+
+  const nextCollection = state.collection.map((mon) => {
+    let speciesId = mon.speciesId;
+    const startSpeciesId = speciesId;
+    const visited = new Set<number>([speciesId]);
+    while (true) {
+      const sp = POKEDEX[speciesId];
+      if (!sp || sp.evolvesTo.length !== 1) break;
+      const evo = sp.evolvesTo[0];
+      if (mon.level < evo.level || visited.has(evo.to) || !POKEDEX[evo.to]) break;
+      visited.add(evo.to);
+      speciesId = evo.to;
+      const prevDex = nextPokedex[speciesId];
+      nextPokedex[speciesId] = {
+        seen: true,
+        caught: true,
+        shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+        count: (prevDex?.count ?? 0) + 1,
+      };
+    }
+    if (speciesId === startSpeciesId) return mon;
+    count += 1;
+    const oldName = POKEDEX[startSpeciesId]?.name ?? `#${startSpeciesId}`;
+    const newName = POKEDEX[speciesId]?.name ?? `#${speciesId}`;
+    names.push(`${oldName}→${newName}`);
+    return { ...mon, speciesId };
+  });
+
+  if (count === 0) return state;
+  return {
+    ...state,
+    collection: nextCollection,
+    pokedex: nextPokedex,
+    logs: pushLog(
+      state.logs,
+      'evolve',
+      `🌟 一键进化完成：共进化 ${count} 只宝可梦（${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}）！`
+    ),
+  };
+}
+
 export function autoBuildPartyForNextGym(state: GameState, gymId?: string): GameState {
   const targetGym = gymId ? GYM_MAP[gymId] : getNextUndefeatedGym(state);
   if (!targetGym) return state;
-  const nextParty = buildCounterParty(state.collection, targetGym.team);
+  const nextParty = buildCounterParty(state.collection, targetGym.team, {
+    maxLegendaries: 1,
+    pinnedUids: state.pinnedPartyUids ?? [],
+    excludedUids: state.daycare?.slotUids ?? [],
+  });
   if (nextParty.length === 0) return state;
   return {
     ...state,

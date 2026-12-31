@@ -798,8 +798,16 @@ export function findOptimalPartyForTarget(
 
   const currentParty = getActivePartyMons(state);
   const currentSim = simulateMatchupWinRate(state, currentParty, target, DEFAULT_SIM_RUNS);
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const pinnedUids = (state.pinnedPartyUids ?? []).filter(
+    (id) => state.partyUids.includes(id) && !daycareSet.has(id)
+  );
+  const pinnedSet = new Set(pinnedUids);
 
-  const scored = state.collection
+  const eligibleCollection = state.collection.filter((p) => !daycareSet.has(p.uid));
+  const byUid = new Map(eligibleCollection.map((p) => [p.uid, p]));
+
+  const scored = eligibleCollection
     .map((p) => ({
       p,
       score: scorePokemonAgainstTarget(p, target.enemies, eliteTier, shinyDexMult),
@@ -808,15 +816,30 @@ export function findOptimalPartyForTarget(
 
   const isBossTarget = target.isRaid || target.kind === 'elite';
   const optimalParty: OwnedPokemon[] = [];
+  const chosenSet = new Set<string>();
   let hasMega = false;
   let legendaryCount = 0;
+
+  for (const uid of pinnedUids) {
+    if (optimalParty.length >= MAX_PARTY_SIZE) break;
+    if (chosenSet.has(uid)) continue;
+    const pinnedMon = byUid.get(uid);
+    if (!pinnedMon) continue;
+    if (pinnedMon.megaId) hasMega = true;
+    if (isLegendaryOrMythical(pinnedMon)) legendaryCount += 1;
+    optimalParty.push(pinnedMon);
+    chosenSet.add(uid);
+  }
+
   for (const item of scored) {
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
+    if (chosenSet.has(item.p.uid) || pinnedSet.has(item.p.uid)) continue;
     if (item.p.megaId && hasMega) continue;
     if (isBossTarget && isLegendaryOrMythical(item.p) && legendaryCount >= 1) continue;
     if (item.p.megaId) hasMega = true;
     if (isLegendaryOrMythical(item.p)) legendaryCount += 1;
     optimalParty.push(item.p);
+    chosenSet.add(item.p.uid);
   }
   const optimalPartyUids = optimalParty.map((p) => p.uid);
   const optimalSim = simulateMatchupWinRate(state, optimalParty, target, DEFAULT_SIM_RUNS);
@@ -910,9 +933,15 @@ export function buildTrainingRecommendations(
   const shinyDexMult = getShinyDexBonus(state).statMult;
 
   const baseSim = simulateMatchupWinRate(state, currentParty, target, DEFAULT_SIM_RUNS);
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const pinnedSet = new Set(
+    (state.pinnedPartyUids ?? []).filter(
+      (id) => state.partyUids.includes(id) && !daycareSet.has(id)
+    )
+  );
 
   const candidates = state.collection
-    .filter((p) => p.level < levelCap)
+    .filter((p) => p.level < levelCap && !daycareSet.has(p.uid))
     .map((p) => {
       const projectedSpeciesId = projectSpeciesAtLevel(p.speciesId, levelCap);
       const projTypes: PokemonType[] =
@@ -949,12 +978,13 @@ export function buildTrainingRecommendations(
     } else {
       testParty = [...currentParty];
       const existingMegaIdx = projectedMon.megaId
-        ? testParty.findIndex((m) => Boolean(m.megaId))
+        ? testParty.findIndex((m) => Boolean(m.megaId) && !pinnedSet.has(m.uid))
         : -1;
       let replaceIdx = existingMegaIdx;
       if (replaceIdx < 0) {
         let lowestScore = Infinity;
         for (let i = 0; i < testParty.length; i += 1) {
+          if (pinnedSet.has(testParty[i].uid)) continue;
           const s = scorePokemonAgainstTarget(testParty[i], target.enemies, eliteTier, shinyDexMult);
           if (s < lowestScore) {
             lowestScore = s;
@@ -1082,6 +1112,11 @@ export function buildTrainedTeamPlans(
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const levelCap = getCurrentLevelCap(state);
   const currentPartyUidSet = new Set(state.partyUids);
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const pinnedUids = (state.pinnedPartyUids ?? []).filter(
+    (id) => state.partyUids.includes(id) && !daycareSet.has(id)
+  );
+  const pinnedSet = new Set(pinnedUids);
 
   const targetLevelFor = (mon: OwnedPokemon): number => {
     if (mode === 'boss') {
@@ -1101,7 +1136,9 @@ export function buildTrainedTeamPlans(
     inCurrentParty: boolean;
   }
 
-  const candidates: ProjectedCandidate[] = state.collection.map((mon) => {
+  const candidates: ProjectedCandidate[] = state.collection
+    .filter((mon) => !daycareSet.has(mon.uid))
+    .map((mon) => {
     const targetLevel = targetLevelFor(mon);
     const projectedSpeciesId = projectSpeciesAtLevel(mon.speciesId, targetLevel);
     const projMon: OwnedPokemon = {
@@ -1127,18 +1164,34 @@ export function buildTrainedTeamPlans(
     };
   });
 
+  const candidateByUid = new Map(candidates.map((c) => [c.mon.uid, c]));
   const isBossTarget = target.isRaid || target.kind === 'elite';
   const pickTeam = (ranked: ProjectedCandidate[]): ProjectedCandidate[] => {
     const picked: ProjectedCandidate[] = [];
+    const pickedSet = new Set<string>();
     let hasMega = false;
     let legendaryCount = 0;
+
+    for (const uid of pinnedUids) {
+      if (picked.length >= MAX_PARTY_SIZE) break;
+      if (pickedSet.has(uid)) continue;
+      const pinnedCand = candidateByUid.get(uid);
+      if (!pinnedCand) continue;
+      if (pinnedCand.mon.megaId) hasMega = true;
+      if (isLegendaryOrMythical(pinnedCand.mon)) legendaryCount += 1;
+      picked.push(pinnedCand);
+      pickedSet.add(uid);
+    }
+
     for (const item of ranked) {
       if (picked.length >= MAX_PARTY_SIZE) break;
+      if (pickedSet.has(item.mon.uid) || pinnedSet.has(item.mon.uid)) continue;
       if (item.mon.megaId && hasMega) continue;
       if (isBossTarget && isLegendaryOrMythical(item.mon) && legendaryCount >= 1) continue;
       if (item.mon.megaId) hasMega = true;
       if (isLegendaryOrMythical(item.mon)) legendaryCount += 1;
       picked.push(item);
+      pickedSet.add(item.mon.uid);
     }
     return picked;
   };
@@ -1245,15 +1298,30 @@ export function applyOptimalParty(
   options?: { maxLegendaries?: number }
 ): GameState {
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const pinnedUids = (state.pinnedPartyUids ?? []).filter(
+    (id) => state.partyUids.includes(id) && !daycareSet.has(id)
+  );
   const seen = new Set<string>();
   const valid: string[] = [];
   let hasMega = false;
   let legendaryCount = 0;
   const maxLegendaries = options?.maxLegendaries;
 
+  for (const uid of pinnedUids) {
+    if (valid.length >= MAX_PARTY_SIZE) break;
+    if (seen.has(uid) || daycareSet.has(uid)) continue;
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    if (mon.megaId) hasMega = true;
+    if (isLegendaryOrMythical(mon)) legendaryCount += 1;
+    seen.add(uid);
+    valid.push(uid);
+  }
+
   for (const uid of partyUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
-    if (seen.has(uid)) continue;
+    if (seen.has(uid) || daycareSet.has(uid)) continue;
     const mon = byUid.get(uid);
     if (!mon) continue;
     if (mon.megaId && hasMega) continue;
@@ -1297,12 +1365,25 @@ export function focusTrainPokemon(state: GameState, uid: string): GameState {
   const targetMon = state.collection.find((p) => p.uid === uid);
   if (!targetMon) return state;
 
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  if (daycareSet.has(uid)) {
+    return {
+      ...state,
+      logs: appendLog(
+        state.logs,
+        'system',
+        `🥚 【${getDisplayName(targetMon)}】正在培育屋寄养中，请先从培育屋接回再重点培养！`
+      ),
+    };
+  }
+
+  const pinnedSet = new Set(state.pinnedPartyUids ?? []);
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
   const nextParty = state.partyUids.filter((id) => byUid.has(id)).slice(0, MAX_PARTY_SIZE);
 
   if (!nextParty.includes(uid)) {
     const existingMegaIdx = targetMon.megaId
-      ? nextParty.findIndex((id) => Boolean(byUid.get(id)?.megaId))
+      ? nextParty.findIndex((id) => Boolean(byUid.get(id)?.megaId) && !pinnedSet.has(id))
       : -1;
 
     if (existingMegaIdx >= 0) {
@@ -1314,7 +1395,7 @@ export function focusTrainPokemon(state: GameState, uid: string): GameState {
       let lowestLv = Infinity;
       for (let i = 0; i < nextParty.length; i += 1) {
         const id = nextParty[i];
-        if (id === state.buddyUid) continue;
+        if (id === state.buddyUid || pinnedSet.has(id)) continue;
         const lv = byUid.get(id)?.level ?? 999;
         if (lv < lowestLv) {
           lowestLv = lv;
@@ -1323,14 +1404,26 @@ export function focusTrainPokemon(state: GameState, uid: string): GameState {
       }
       if (replaceIdx < 0) {
         for (let i = 0; i < nextParty.length; i += 1) {
-          const lv = byUid.get(nextParty[i])?.level ?? 999;
+          const id = nextParty[i];
+          if (pinnedSet.has(id)) continue;
+          const lv = byUid.get(id)?.level ?? 999;
           if (lv < lowestLv) {
             lowestLv = lv;
             replaceIdx = i;
           }
         }
       }
-      if (replaceIdx >= 0) nextParty[replaceIdx] = uid;
+      if (replaceIdx < 0) {
+        return {
+          ...state,
+          logs: appendLog(
+            state.logs,
+            'system',
+            '⚠️ 出战队伍 6 个位置已全部锁定，请先解锁一个出战位！'
+          ),
+        };
+      }
+      nextParty[replaceIdx] = uid;
     }
   }
 

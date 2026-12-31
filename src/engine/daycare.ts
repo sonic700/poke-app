@@ -185,8 +185,29 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
   if (daycare.slotUids.length >= DAYCARE_MAX_SLOTS) return state;
 
   const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  const inParty = state.partyUids.includes(uid);
+  if (inParty && state.partyUids.length <= 1) {
+    return {
+      ...state,
+      logs: appendLog(
+        state.logs,
+        'system',
+        '⚠️ 队伍中至少需保留 1 只出战宝可梦，无法放入培育屋！',
+        now
+      ),
+    };
+  }
+
+  const nextPartyUids = inParty ? state.partyUids.filter((id) => id !== uid) : state.partyUids;
+  const nextPinnedPartyUids = (state.pinnedPartyUids ?? []).filter((id) => id !== uid);
+  const nextBuddyUid =
+    state.buddyUid === uid ? (nextPartyUids[0] ?? null) : state.buddyUid;
+
   return {
     ...state,
+    partyUids: nextPartyUids,
+    pinnedPartyUids: nextPinnedPartyUids,
+    buddyUid: nextBuddyUid,
     daycare: {
       ...daycare,
       slotUids: [...daycare.slotUids, uid],
@@ -194,7 +215,9 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
     logs: appendLog(
       state.logs,
       'system',
-      `🥚 已将【${mon.shiny ? '✨' : ''}${monName}】Lv.${mon.level} 放入培育屋寄养！`,
+      inParty
+        ? `🥚 已将【${mon.shiny ? '✨' : ''}${monName}】Lv.${mon.level} 从出战队伍移入培育屋寄养！`
+        : `🥚 已将【${mon.shiny ? '✨' : ''}${monName}】Lv.${mon.level} 放入培育屋寄养！`,
       now
     ),
   };
@@ -310,27 +333,65 @@ export function advanceDaycareProgress(
   const levelCap = getCurrentLevelCap(state);
   const expGain = Math.round(battlesWon * DAYCARE_EXP_PER_BATTLE);
 
-  // 1. Award bonus EXP to slotted Pokémon up to current level cap.
+  // 1. Award bonus EXP to slotted Pokémon up to current level cap (and auto-evolve when enabled).
   let nextCollection = state.collection;
-  if (slottedMons.length > 0 && expGain > 0) {
+  let nextPokedex = state.pokedex;
+  let nextLogs = state.logs;
+  if (slottedMons.length > 0 && (expGain > 0 || state.autoCatch.autoEvolve)) {
+    const pokedexDraft = { ...state.pokedex };
+    let pokedexChanged = false;
     nextCollection = state.collection.map((mon) => {
-      if (!slotSet.has(mon.uid) || mon.level >= levelCap) return mon;
+      if (!slotSet.has(mon.uid)) return mon;
       let level = mon.level;
-      let exp = mon.exp + expGain;
-      while (level < levelCap) {
-        const needed = expForLevel(level);
-        if (exp >= needed) {
-          exp -= needed;
-          level += 1;
-        } else {
-          break;
+      let exp = mon.exp;
+      let speciesId = mon.speciesId;
+
+      if (expGain > 0 && level < levelCap) {
+        exp += expGain;
+        while (level < levelCap) {
+          const needed = expForLevel(level);
+          if (exp >= needed) {
+            exp -= needed;
+            level += 1;
+          } else {
+            break;
+          }
+        }
+        if (level >= levelCap) {
+          exp = Math.min(exp, expForLevel(levelCap));
         }
       }
-      if (level >= levelCap) {
-        exp = Math.min(exp, expForLevel(levelCap));
+
+      if (state.autoCatch.autoEvolve) {
+        const visited = new Set<number>([speciesId]);
+        while (true) {
+          const sp = POKEDEX[speciesId];
+          const evo = sp?.evolvesTo?.find((e) => level >= e.level && !visited.has(e.to));
+          if (!evo || !POKEDEX[evo.to]) break;
+          const oldName = sp.name;
+          speciesId = evo.to;
+          visited.add(speciesId);
+          const newSp = POKEDEX[speciesId];
+          const prevDex = pokedexDraft[speciesId];
+          pokedexDraft[speciesId] = {
+            seen: true,
+            caught: true,
+            shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+            count: (prevDex?.count ?? 0) + 1,
+          };
+          pokedexChanged = true;
+          nextLogs = appendLog(
+            nextLogs,
+            'evolve',
+            `🌟 培育屋进化！【${mon.shiny ? '✨' : ''}${oldName}】进化为了【${newSp.name}】(Lv.${level})！`,
+            now
+          );
+        }
       }
-      return { ...mon, level, exp };
+
+      return { ...mon, level, exp, speciesId };
     });
+    if (pokedexChanged) nextPokedex = pokedexDraft;
   }
 
   // 2. Increment steps on all eggs (capped at stepsRequired).
@@ -341,7 +402,6 @@ export function advanceDaycareProgress(
 
   // 3. Advance egg breeding counter when at least 1 Pokémon is in daycare.
   let nextEggProgress = daycare.eggProgressBattles;
-  let nextLogs = state.logs;
 
   if (slottedMons.length >= 1) {
     nextEggProgress += battlesWon;
@@ -367,6 +427,7 @@ export function advanceDaycareProgress(
   return {
     ...state,
     collection: nextCollection,
+    pokedex: nextPokedex,
     daycare: {
       ...daycare,
       eggProgressBattles: nextEggProgress,

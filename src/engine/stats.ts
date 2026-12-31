@@ -427,15 +427,19 @@ export function calculateDamage(
 export function buildCounterParty(
   collection: OwnedPokemon[],
   enemyTeams: Array<{ speciesId: number; megaId?: string }>,
-  options?: { maxLegendaries?: number }
+  options?: { maxLegendaries?: number; pinnedUids?: string[]; excludedUids?: string[] }
 ): string[] {
   const maxLegendaries = options?.maxLegendaries ?? 1;
+  const excludedSet = new Set(options?.excludedUids ?? []);
+  const byUid = new Map(collection.map((p) => [p.uid, p]));
+
   const enemyTypesList = enemyTeams.map((e) => {
     if (e.megaId && MEGA_FORMS[e.megaId]) return MEGA_FORMS[e.megaId].types;
     return POKEDEX[e.speciesId]?.types ?? (['normal'] as PokemonType[]);
   });
 
-  const scored = collection.map((p) => {
+  const eligibleCollection = collection.filter((p) => !excludedSet.has(p.uid));
+  const scored = eligibleCollection.map((p) => {
     const st = computePokemonStats(p);
     let matchupScore = 0;
     for (const defTypes of enemyTypesList) {
@@ -453,12 +457,28 @@ export function buildCounterParty(
 
   scored.sort((a, b) => b.score - a.score);
 
-  // Enforce authentic 1-Legendary + 1-Mega-per-party rule when selecting top 6!
+  // Enforce authentic 1-Legendary + 1-Mega-per-party rule when selecting top 6,
+  // while always preserving valid pinned party members FIRST!
   const chosen: string[] = [];
+  const chosenSet = new Set<string>();
   let hasMega = false;
   let legCount = 0;
+
+  for (const uid of options?.pinnedUids ?? []) {
+    if (chosen.length >= 6) break;
+    if (chosenSet.has(uid) || excludedSet.has(uid)) continue;
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    const sp = POKEDEX[mon.speciesId];
+    if (mon.megaId) hasMega = true;
+    if (sp?.isLegendary || sp?.isMythical) legCount += 1;
+    chosen.push(uid);
+    chosenSet.add(uid);
+  }
+
   for (const item of scored) {
     if (chosen.length >= 6) break;
+    if (chosenSet.has(item.p.uid)) continue;
     const sp = POKEDEX[item.p.speciesId];
     const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
     const isMega = Boolean(item.p.megaId);
@@ -467,24 +487,29 @@ export function buildCounterParty(
     if (isMega) hasMega = true;
     if (isLeg) legCount += 1;
     chosen.push(item.p.uid);
+    chosenSet.add(item.p.uid);
   }
   // If we still have <6 after skipping extras, fill remaining ONLY with non-legendary non-mega mons
   if (chosen.length < 6) {
     for (const item of scored) {
       if (chosen.length >= 6) break;
-      if (chosen.includes(item.p.uid)) continue;
+      if (chosenSet.has(item.p.uid)) continue;
       const sp = POKEDEX[item.p.speciesId];
       const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
       const isMega = Boolean(item.p.megaId);
       if (isLeg || isMega) continue;
       chosen.push(item.p.uid);
+      chosenSet.add(item.p.uid);
     }
   }
   // If still empty (e.g. player only owns legends/megas), allow whatever is owned
   if (chosen.length === 0) {
     for (const item of scored) {
       if (chosen.length >= 6) break;
-      if (!chosen.includes(item.p.uid)) chosen.push(item.p.uid);
+      if (!chosenSet.has(item.p.uid)) {
+        chosen.push(item.p.uid);
+        chosenSet.add(item.p.uid);
+      }
     }
   }
   return chosen;

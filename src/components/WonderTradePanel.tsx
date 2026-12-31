@@ -41,12 +41,26 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
   }, []);
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
+  const daycareSet = useMemo(
+    () => new Set(state.daycare?.slotUids ?? []),
+    [state.daycare?.slotUids]
+  );
 
   const eligibleBox = useMemo(() => {
     return state.collection
-      .filter((p) => !partySet.has(p.uid) && !p.locked)
-      .sort((a, b) => computePokemonStats(a).power - computePokemonStats(b).power);
-  }, [state.collection, partySet]);
+      .filter(
+        (p) =>
+          !partySet.has(p.uid) &&
+          !daycareSet.has(p.uid) &&
+          !p.locked &&
+          (p.stars ?? 1) >= 2
+      )
+      .sort(
+        (a, b) =>
+          (b.stars ?? 1) - (a.stars ?? 1) ||
+          computePokemonStats(a).power - computePokemonStats(b).power
+      );
+  }, [state.collection, partySet, daycareSet]);
 
   const selectedMon = useMemo(
     () => eligibleBox.find((p) => p.uid === selectedUid) ?? eligibleBox[0] ?? null,
@@ -140,6 +154,11 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
         </div>
       </section>
 
+      {/* Anti-Loss Star Protection Banner */}
+      <section className="rounded-2xl p-2.5 bg-emerald-500/12 border border-emerald-400/45 text-[10px] text-emerald-100 leading-snug font-bold">
+        🛡️ 防丢保护：奇迹交换仅消耗重复融合星（需 ★2+，每次消耗 1★ 并完整保留本体等级/闪光/道具，绝不用回去重抓！）
+      </section>
+
       {/* Trade Stage */}
       <section className="poke-card rounded-2xl p-3">
         <div className="flex items-center justify-between mb-2">
@@ -152,7 +171,7 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
               className="px-2 py-1 rounded-lg bg-amber-400/18 border border-amber-400/45 disabled:opacity-40 text-[9.5px] font-black text-amber-200 flex items-center gap-1 active:scale-95"
             >
               <Zap className="w-3 h-3" />
-              选最低战力闲置宠
+              选最多多余星宠
             </button>
           )}
         </div>
@@ -162,7 +181,7 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
           <div className="p-2 rounded-2xl bg-black/40 border border-white/10 min-h-[118px] flex flex-col items-center justify-center text-center">
             {selectedMon && sentStats ? (
               <>
-                <span className="text-[8.5px] text-slate-400 font-bold mb-0.5">即将送出</span>
+                <span className="text-[8.5px] text-emerald-300 font-bold mb-0.5">仅扣 1★（保留本体）</span>
                 <PokemonSprite
                   speciesId={selectedMon.speciesId}
                   megaId={selectedMon.megaId}
@@ -174,12 +193,12 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
                   {sentStats.name}
                 </div>
                 <div className="text-[9px] text-slate-300 tabular-nums">
-                  Lv.{selectedMon.level} · ★{selectedMon.stars}
+                  Lv.{selectedMon.level} · ★{selectedMon.stars}→★{Math.max(1, selectedMon.stars - 1)}
                 </div>
               </>
             ) : (
               <div className="text-[10px] text-slate-500 leading-relaxed px-1">
-                暂无可交换闲置宝可梦
+                暂无 ★2+ 多余星宠
               </div>
             )}
           </div>
@@ -292,12 +311,12 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
           </span>
         </div>
         <p className="text-[9.5px] text-slate-400 mb-2 leading-snug">
-          仅显示不在出战队伍且未锁定的宝可梦（可在「队伍与箱子」中解锁/移出队伍）
+          仅显示 ★2+、不在出战队伍、不在培育屋且未锁定的宝可梦（每次仅扣 1★，保留本体）
         </p>
 
         {eligibleBox.length === 0 ? (
-          <div className="py-6 text-center text-[11px] text-slate-500 rounded-xl bg-black/30 border border-dashed border-white/10">
-            箱子里暂无可交换的闲置宝可梦，去野外抓几只或先解锁吧！
+          <div className="py-6 px-3 text-center text-[10.5px] text-slate-400 rounded-xl bg-black/30 border border-dashed border-white/10 leading-relaxed">
+            暂无 ★2+ 多余重复星可交换（挂机自动抓到重复宠会自动升至 ★2+，★1 唯一本体已自动保护不被送走）
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-1.5 max-h-[220px] overflow-y-auto poke-scroll">
@@ -327,6 +346,9 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
                   </span>
                   <span className="text-[8px] text-slate-400 tabular-nums">
                     Lv.{mon.level} ★{mon.stars}
+                  </span>
+                  <span className="text-[7.5px] text-emerald-300 font-bold tabular-nums">
+                    可换 {Math.max(1, mon.stars - 1)} 次
                   </span>
                 </button>
               );

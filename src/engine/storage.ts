@@ -65,6 +65,7 @@ export function createInitialGameState(now = Date.now()): GameState {
 
     collection: [starter1, starter2],
     partyUids: [starter1.uid, starter2.uid],
+    pinnedPartyUids: [],
     buddyUid: starter1.uid,
 
     pokedex: {
@@ -223,6 +224,9 @@ export function loadGameState(): GameState {
       ...fresh,
       ...parsed,
       starterChosen: parsed.starterChosen ?? true,
+      pinnedPartyUids: Array.isArray(parsed.pinnedPartyUids)
+        ? parsed.pinnedPartyUids.filter((id): id is string => typeof id === 'string')
+        : [],
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
       raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },
@@ -330,6 +334,9 @@ export function importSaveCode(code: string): GameState | null {
       ...fresh,
       ...parsed,
       starterChosen: parsed.starterChosen ?? true,
+      pinnedPartyUids: Array.isArray(parsed.pinnedPartyUids)
+        ? parsed.pinnedPartyUids.filter((id): id is string => typeof id === 'string')
+        : [],
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
       raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },

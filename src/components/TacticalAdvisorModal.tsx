@@ -253,6 +253,23 @@ export function TacticalAdvisorModal({
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
 
+  const pinnedNames = useMemo(() => {
+    return (state.pinnedPartyUids ?? [])
+      .map((uid) => {
+        const mon = monByUid.get(uid);
+        if (!mon) return null;
+        return POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+      })
+      .filter((n): n is string => Boolean(n));
+  }, [state.pinnedPartyUids, monByUid]);
+
+  const pinnedBanner =
+    (state.pinnedPartyUids ?? []).length > 0 && pinnedNames.length > 0 ? (
+      <div className="rounded-xl border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[10px] font-bold text-amber-200 leading-snug">
+        📌 已固定出战：{pinnedNames.join('、')}（自动配队与方案将始终保留）
+      </div>
+    ) : null;
+
   const categoryCounts = useMemo(() => {
     let gym = 0;
     let leg = 0;
@@ -511,6 +528,7 @@ export function TacticalAdvisorModal({
           {activeTab === 'party' && (
             <>
               {targetSelectorBlock}
+              {pinnedBanner}
 
               {optimalReport && effectiveTarget && (
                 <>
@@ -674,6 +692,7 @@ export function TacticalAdvisorModal({
           {activeTab === 'train' && (
             <>
               {targetSelectorBlock}
+              {pinnedBanner}
 
               {effectiveTarget && (
                 <>

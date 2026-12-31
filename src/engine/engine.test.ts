@@ -12,10 +12,12 @@ import {
   claimAllMissionRewards,
   claimMissionReward,
   equipMegaStone,
+  evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
   setBuddyPokemon,
   togglePartyMember,
+  togglePartyPin,
   togglePokemonLock,
 } from './actions';
 import {
@@ -359,13 +361,23 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
     s = togglePokemonLock(s, 'box_locked');
+    // ★1 unique base copy is protected from being lost!
+    expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
+
+    // Upgrade to ★2 (excess fusion star) -> eligible, and keeps base copy at ★1!
+    s = {
+      ...s,
+      collection: s.collection.map((p) => (p.uid === 'box_locked' ? { ...p, stars: 2 } : p)),
+    };
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(true);
 
-    // Standard Wonder Trade consumes 1 charge, removes sent mon, records history & updates dex
+    // Standard Wonder Trade consumes 1 charge & 1 excess star, KEEPS sent mon at ★1, records history & updates dex
     const wt1 = performWonderTrade(s, 'box_locked', 'normal', () => 0.4, 2000)!;
     expect(wt1).not.toBeNull();
     expect(wt1.state.wonderTradeCharges).toBe(WONDER_TRADE_MAX_CHARGES - 1);
-    expect(wt1.state.collection.some((p) => p.uid === 'box_locked')).toBe(false);
+    const retainedMon = wt1.state.collection.find((p) => p.uid === 'box_locked');
+    expect(retainedMon).toBeDefined();
+    expect(retainedMon?.stars).toBe(1);
     expect(wt1.state.wonderTradeHistory).toHaveLength(1);
     expect(wt1.state.pokedex[wt1.record.receivedSpeciesId]?.caught).toBe(true);
     expect(wt1.state.wonderTradePity).toBe(1);
@@ -388,7 +400,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
           level: 12,
           exp: 0,
           shiny: false,
-          stars: 1,
+          stars: 3,
           megaId: null,
           supremeRank: 0,
           caughtAt: 2100,
@@ -984,5 +996,66 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     });
     expect(optLegs.length).toBeLessThanOrEqual(1);
     expect(opt.diagnoses.some((d) => d.includes('终结之地'))).toBe(true);
+  });
+
+  it('auto-evolves in Daycare & at Level Cap, isolates Daycare Pokémon, and honors pinned party slots', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'cat_dc', speciesId: 10, level: 11, exp: 0, shiny: false, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'cat_box', speciesId: 10, level: 12, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'ditto_dc', speciesId: 132, level: 5, exp: 0, shiny: false, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'garde_pin', speciesId: 282, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+        { uid: 'b_squirtle', speciesId: 7, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'b_bulba', speciesId: 1, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'b_mankey', speciesId: 56, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'b_nidoran', speciesId: 32, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'b_machop', speciesId: 66, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'b_poliwag', speciesId: 60, level: 14, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+
+    // 1. Put Ditto & Caterpie in Daycare -> isolated from party, Wonder Trade, and auto-team
+    s = toggleDaycareSlot(s, 'ditto_dc');
+    s = toggleDaycareSlot(s, 'cat_dc');
+    expect(s.daycare.slotUids).toContain('ditto_dc');
+    expect(s.partyUids).not.toContain('ditto_dc');
+    expect(canWonderTradePokemon(s, 'ditto_dc').ok).toBe(false);
+    const tryAddDaycare = togglePartyMember(s, 'ditto_dc');
+    expect(tryAddDaycare.partyUids).not.toContain('ditto_dc');
+
+    // Daycare battle advances EXP & auto-evolves Caterpie Lv.11 -> Metapod -> Butterfree (#12)
+    s = advanceDaycareProgress(s, 1, () => 0.5, 2000);
+    expect(s.collection.find((p) => p.uid === 'cat_dc')?.speciesId).toBe(12);
+
+    // 2. One-tap evolveAllReadyPokemon evolves boxed Caterpie Lv.12 -> Butterfree (#12)
+    s = evolveAllReadyPokemon(s);
+    expect(s.collection.find((p) => p.uid === 'cat_box')?.speciesId).toBe(12);
+
+    // 3. Pin Gardevoir in active party -> preserved by autoBuildPartyForNextGym, Tactical Advisor & applyOptimalParty!
+    s = togglePartyPin(s, 'garde_pin');
+    expect(s.pinnedPartyUids).toContain('garde_pin');
+    expect(s.partyUids).toContain('garde_pin');
+
+    s = autoBuildPartyForNextGym(s, 'kanto_g1');
+    expect(s.partyUids).toContain('garde_pin');
+    expect(s.partyUids).not.toContain('ditto_dc');
+
+    const brock = listAdvisorTargets(s)[0];
+    const opt = findOptimalPartyForTarget(s, brock);
+    expect(opt.optimalPartyUids).toContain('garde_pin');
+    expect(opt.optimalPartyUids).not.toContain('ditto_dc');
+
+    const plans = buildTrainedTeamPlans(s, brock, 'cap');
+    expect(plans.length).toBeGreaterThan(0);
+    for (const plan of plans) {
+      expect(plan.partyUids).toContain('garde_pin');
+      expect(plan.partyUids).not.toContain('ditto_dc');
+    }
+
+    s = applyOptimalParty(s, ['b_squirtle', 'b_bulba', 'b_mankey', 'b_nidoran', 'b_machop', 'b_poliwag']);
+    expect(s.partyUids).toContain('garde_pin');
   });
 });

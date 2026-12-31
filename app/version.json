@@ -1,9 +1,9 @@
 {
-    "versionCode":  11,
-    "versionName":  "3.0.0",
-    "apkFile":  "app/PokeCatchIdle-v3.0.0.apk",
-    "sizeBytes":  2688886,
-    "sha256":  "256ea744e6311f71ee2a3f932287e7609a3976d1af632269d324be3d81cba237",
-    "updatedAt":  "2026-12-31T17:18:23+08:00",
-    "changelog":  "v3.0.0: 完整50种Mega/原始回归工坊、全部54神兽+8传说Mega/原始团战、单Boss普通~Elite V必闪阶梯、狂暴大招、终极天气免疫、1传说+1Mega硬核限队与多源防缓存OTA修复。"
+    "versionCode":  12,
+    "versionName":  "3.0.1",
+    "apkFile":  "app/PokeCatchIdle-v3.0.1.apk",
+    "sizeBytes":  2692982,
+    "sha256":  "90ee0084e97a583ed349d7782e7ac9eebe38dcf709120cf4760c1b6e692cf67c",
+    "updatedAt":  "2026-12-31T17:45:06+08:00",
+    "changelog":  "v3.0.1: 奇迹交换改用多余融合星(★2+消耗1★保留本体绝不丢宠)；修复培育屋/满级不进化并增一键进化；锁定宝可梦在箱子与培育屋置顶；培育屋寄养自动离队禁止误选；新增出战位锁定📌(固定主力不被自动配队替换)。"
 }

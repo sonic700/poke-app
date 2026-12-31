@@ -20,12 +20,14 @@ import {
   claimAllMissionRewards,
   claimMissionReward,
   equipMegaStone,
+  evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
   renameTrainer,
   setBuddyPokemon,
   summonRegionWeather,
   togglePartyMember,
+  togglePartyPin,
   togglePokemonLock,
   travelToRoute,
   updateAutoCatch,
@@ -632,6 +634,8 @@ export default function App() {
               onOpenAdvisor={() => setAdvisorOpen(true)}
               onOpenRaids={() => setActiveTab('raids')}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
+              onTogglePartyPin={(uid) => setState((prev) => togglePartyPin(prev, uid))}
+              onEvolveAllReady={() => setState((prev) => evolveAllReadyPokemon(prev))}
               onWonderTrade={handleWonderTrade}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}

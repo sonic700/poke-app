@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Crown, Gem, Globe, Lock, Shield, Sparkles, Star, Unlock } from 'lucide-react';
+import { ArrowUpCircle, Crown, Gem, Globe, Shield, Sparkles, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
@@ -28,6 +28,8 @@ interface TeamTabProps {
   onOpenAdvisor?: () => void;
   onOpenRaids?: () => void;
   onToggleLock: (uid: string) => void;
+  onTogglePartyPin?: (uid: string) => void;
+  onEvolveAllReady?: () => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
@@ -39,7 +41,7 @@ interface TeamTabProps {
   onResetEvs: (uid: string) => void;
 }
 
-type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
+type BoxFilter = 'all' | 'locked' | 'evolve' | 'shiny' | 'legendary' | 'mega';
 type BoxSort = 'power' | 'level' | 'dex';
 
 export function TeamTab({
@@ -55,6 +57,8 @@ export function TeamTab({
   onOpenAdvisor,
   onOpenRaids,
   onToggleLock,
+  onTogglePartyPin,
+  onEvolveAllReady,
   onWonderTrade,
   onToggleDaycareSlot,
   onBuyEgg,
@@ -71,6 +75,12 @@ export function TeamTab({
 
   const party = getPartyPokemon(state);
   const partySet = new Set(state.partyUids);
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const pinnedSet = new Set(state.pinnedPartyUids ?? []);
+  const readySingleEvoCount = state.collection.filter((p) => {
+    const evos = POKEDEX[p.speciesId]?.evolvesTo;
+    return evos && evos.length === 1 && p.level >= evos[0].level;
+  }).length;
   const levelCap = getCurrentLevelCap(state);
   const nextGym = getNextUndefeatedGym(state);
 
@@ -110,12 +120,16 @@ export function TeamTab({
   const filteredBox = useMemo(() => {
     const list = state.collection.filter((p) => {
       const sp = POKEDEX[p.speciesId];
+      if (filter === 'locked') return Boolean(p.locked);
+      if (filter === 'evolve') return Boolean(sp?.evolvesTo.some((e) => p.level >= e.level));
       if (filter === 'shiny') return p.shiny;
       if (filter === 'legendary') return Boolean(sp?.isLegendary || sp?.isMythical);
       if (filter === 'mega') return Boolean(MEGA_BY_SPECIES[p.speciesId]?.length);
       return true;
     });
     return [...list].sort((a, b) => {
+      const lockDiff = Number(Boolean(b.locked)) - Number(Boolean(a.locked));
+      if (lockDiff !== 0) return lockDiff;
       if (sortBy === 'level') return b.level - a.level || computePokemonStats(b).power - computePokemonStats(a).power;
       if (sortBy === 'dex') return a.speciesId - b.speciesId;
       return computePokemonStats(b).power - computePokemonStats(a).power;
@@ -205,7 +219,7 @@ export function TeamTab({
               出战主力小队 ({party.length}/6)
             </div>
             <div className="text-[9.5px] text-slate-400">
-              当前等级上限 Lv.{levelCap} · 全队限带 1 只 Mega 核心
+              等级上限 Lv.{levelCap} · 📌可锁定固定出战位（防自动配队替换）
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -246,6 +260,7 @@ export function TeamTab({
             }
             const st = computePokemonStats(mon);
             const active = selectedMon?.uid === mon.uid;
+            const pinned = pinnedSet.has(mon.uid);
             return (
               <button
                 key={mon.uid}
@@ -254,16 +269,27 @@ export function TeamTab({
                 className={`relative p-1.5 rounded-xl border text-left transition active:scale-95 flex flex-col items-center ${
                   active
                     ? 'bg-amber-400/20 border-amber-400'
-                    : 'bg-black/40 border-white/10'
+                    : pinned
+                      ? 'border-amber-300/90 bg-amber-400/20'
+                      : 'bg-black/40 border-white/10'
                 }`}
               >
-                {state.buddyUid === mon.uid && (
-                  <span className="absolute top-1 left-1 text-[9px]" title="搭档 +30% EXP">
-                    ⭐
+                {(state.buddyUid === mon.uid || pinned) && (
+                  <span className="absolute top-1 left-1 flex items-center gap-0.5 leading-none pointer-events-none">
+                    {state.buddyUid === mon.uid && (
+                      <span className="text-[9px]" title="搭档 +30% EXP">
+                        ⭐
+                      </span>
+                    )}
+                    {pinned && (
+                      <span className="text-[9px]" title="已锁定固定出战位">
+                        📌
+                      </span>
+                    )}
                   </span>
                 )}
                 {mon.megaId && (
-                  <span className="absolute top-1 right-1 text-[9px]" title="Mega 激活">
+                  <span className="absolute top-1 right-1 text-[9px] leading-none pointer-events-none" title="Mega 激活">
                     💎
                   </span>
                 )}
@@ -403,17 +429,47 @@ export function TeamTab({
 
           {/* Action Buttons */}
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => onToggleParty(selectedMon.uid)}
-              className={`px-3 py-1.5 rounded-xl text-[10.5px] font-black active:scale-95 ${
-                partySet.has(selectedMon.uid)
-                  ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
-                  : 'bg-emerald-500 text-slate-950'
-              }`}
-            >
-              {partySet.has(selectedMon.uid) ? '移回宝可梦箱' : '加入出战队伍'}
-            </button>
+            {daycareSet.has(selectedMon.uid) ? (
+              <>
+                <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/18 border border-emerald-400/50 text-[10.5px] font-black text-emerald-200 flex items-center gap-1">
+                  🥚 培育屋寄养中
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleDaycareSlot(selectedMon.uid)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-[10.5px] font-black active:scale-95"
+                >
+                  从培育屋接回
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onToggleParty(selectedMon.uid)}
+                  className={`px-3 py-1.5 rounded-xl text-[10.5px] font-black active:scale-95 ${
+                    partySet.has(selectedMon.uid)
+                      ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
+                      : 'bg-emerald-500 text-slate-950'
+                  }`}
+                >
+                  {partySet.has(selectedMon.uid) ? '移回宝可梦箱' : '加入出战队伍'}
+                </button>
+                {onTogglePartyPin && (
+                  <button
+                    type="button"
+                    onClick={() => onTogglePartyPin(selectedMon.uid)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                      pinnedSet.has(selectedMon.uid)
+                        ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                        : 'bg-slate-800/70 border-amber-400/35 text-amber-200/90'
+                    }`}
+                  >
+                    {pinnedSet.has(selectedMon.uid) ? '📌 已锁出战位' : '📌 锁定出战位'}
+                  </button>
+                )}
+              </>
+            )}
 
             <button
               type="button"
@@ -424,17 +480,7 @@ export function TeamTab({
                   : 'bg-slate-800/70 border-white/15 text-slate-300'
               }`}
             >
-              {selectedMon.locked ? (
-                <>
-                  <Lock className="w-3 h-3" />
-                  已锁定
-                </>
-              ) : (
-                <>
-                  <Unlock className="w-3 h-3" />
-                  未锁定
-                </>
-              )}
+              {selectedMon.locked ? '🔒 已锁置顶' : '🔓 锁宠置顶'}
             </button>
 
             {partySet.has(selectedMon.uid) && (
@@ -457,10 +503,16 @@ export function TeamTab({
                   type="button"
                   disabled={!ready}
                   onClick={() => onManualEvolve(selectedMon.uid, evo.to)}
-                  className="px-2.5 py-1.5 rounded-xl bg-sky-500/22 border border-sky-400/55 disabled:opacity-40 text-[10.5px] font-bold text-sky-200 flex items-center gap-1 active:scale-95"
+                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                    ready
+                      ? 'bg-emerald-500/28 border-emerald-400 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                      : 'bg-sky-500/15 border-sky-400/35 text-sky-200/60 opacity-50'
+                  }`}
                 >
                   <ArrowUpCircle className="w-3 h-3" />
-                  进化→{POKEDEX[evo.to]?.name} (Lv.{evo.level})
+                  {ready
+                    ? `✨ 立即进化→${POKEDEX[evo.to]?.name}`
+                    : `Lv.${evo.level}进化→${POKEDEX[evo.to]?.name}`}
                 </button>
               );
             })}
@@ -575,10 +627,21 @@ export function TeamTab({
 
       {/* 3. Unlimited PC Box */}
       <section className="poke-card rounded-2xl p-2.5">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-xs font-extrabold text-white">
-            📦 宝可梦箱 ({state.collection.length} 只)
-          </span>
+        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-extrabold text-white">
+              📦 宝可梦箱 ({state.collection.length} 只)
+            </span>
+            {readySingleEvoCount > 0 && onEvolveAllReady && (
+              <button
+                type="button"
+                onClick={onEvolveAllReady}
+                className="px-2 py-0.5 rounded-lg bg-emerald-500/28 border border-emerald-400 text-[9.5px] font-black text-emerald-100 active:scale-95 shadow-[0_0_10px_rgba(16,185,129,0.25)]"
+              >
+                🌟 一键进化({readySingleEvoCount})
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-1 text-[9.5px]">
             {(
               [
@@ -603,10 +666,12 @@ export function TeamTab({
           </div>
         </div>
 
-        <div className="flex gap-1 mb-2">
+        <div className="flex flex-wrap gap-1 mb-2">
           {(
             [
               ['all', '全部'],
+              ['locked', '🔒已锁'],
+              ['evolve', '🌟可进化'],
               ['shiny', '✨闪光'],
               ['legendary', '👑传说'],
               ['mega', '💎可Mega'],
@@ -631,6 +696,9 @@ export function TeamTab({
           {filteredBox.map((mon) => {
             const st = computePokemonStats(mon);
             const inParty = partySet.has(mon.uid);
+            const inDaycare = daycareSet.has(mon.uid);
+            const isPinned = pinnedSet.has(mon.uid);
+            const canEvolve = Boolean(POKEDEX[mon.speciesId]?.evolvesTo.some((e) => mon.level >= e.level));
             const selected = selectedMon?.uid === mon.uid;
             return (
               <button
@@ -640,21 +708,42 @@ export function TeamTab({
                 className={`relative p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 ${
                   selected
                     ? 'bg-amber-400/20 border-amber-400'
-                    : inParty
-                      ? 'bg-emerald-500/12 border-emerald-400/45'
-                      : 'bg-black/35 border-white/8'
+                    : inDaycare
+                      ? 'border-emerald-400/50 bg-emerald-500/10'
+                      : inParty
+                        ? 'bg-emerald-500/12 border-emerald-400/45'
+                        : 'bg-black/35 border-white/8'
                 }`}
               >
-                {inParty && (
-                  <span className="absolute top-0.5 left-1 text-[7.5px] font-black text-emerald-300">
-                    队
+                {(inParty || inDaycare || isPinned) && (
+                  <span className="absolute top-0.5 left-1 flex items-center gap-0.5 leading-none pointer-events-none">
+                    {inDaycare && (
+                      <span className="text-[7.5px] font-black text-emerald-300" title="培育屋寄养中">
+                        育
+                      </span>
+                    )}
+                    {!inDaycare && inParty && (
+                      <span className="text-[7.5px] font-black text-emerald-300">
+                        队
+                      </span>
+                    )}
+                    {isPinned && (
+                      <span className="text-[7.5px]" title="已锁定固定出战位">
+                        📌
+                      </span>
+                    )}
                   </span>
                 )}
                 {mon.megaId && (
-                  <span className="absolute top-0.5 right-1 text-[8px]">💎</span>
+                  <span className="absolute top-0.5 right-1 text-[8px] leading-none pointer-events-none">💎</span>
                 )}
-                {!mon.megaId && mon.locked && (
-                  <span className="absolute top-0.5 right-1 text-[8px]" title="已锁定保护">
+                {canEvolve && (
+                  <span className="absolute bottom-0.5 left-0.5 text-[8.5px] font-black text-emerald-300 leading-none pointer-events-none" title="可进化">
+                    ⬆
+                  </span>
+                )}
+                {mon.locked && (
+                  <span className="absolute bottom-0.5 right-0.5 text-[8px] leading-none pointer-events-none" title="已锁定置顶保护">
                     🔒
                   </span>
                 )}

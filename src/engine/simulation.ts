@@ -399,46 +399,53 @@ function awardPartyExp(
 
   const nextCollection = state.collection.map((mon) => {
     if (!partySet.has(mon.uid)) return mon;
-    if (mon.level >= cap) return mon; // Strict Gym Level Cap!
-    const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
-    const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.5 : 1.0;
-    const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
     let level = mon.level;
-    let exp =
-      mon.exp +
-      Math.max(
-        4,
-        Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * heldExpMult * pokerusExpMult)
-      );
+    let exp = mon.exp;
     let speciesId = mon.speciesId;
 
-    while (level < cap && exp >= expForLevel(level)) {
-      exp -= expForLevel(level);
-      level += 1;
-      if (state.autoCatch.autoEvolve) {
-        const sp = POKEDEX[speciesId];
-        const evo = sp?.evolvesTo?.find((e) => level >= e.level);
-        if (evo && POKEDEX[evo.to]) {
-          const oldName = sp.name;
-          speciesId = evo.to;
-          const newSp = POKEDEX[speciesId];
-          const prevDex = nextPokedex[speciesId];
-          nextPokedex[speciesId] = {
-            seen: true,
-            caught: true,
-            shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
-            count: (prevDex?.count ?? 0) + 1,
-          };
-          nextLogs = pushLog(
-            nextLogs,
-            'evolve',
-            `🌟 进化成功！【${mon.shiny ? '✨' : ''}${oldName}】进化为了【${newSp.name}】(Lv.${level})！`,
-            now
-          );
-        }
+    if (level < cap) {
+      const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
+      const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.5 : 1.0;
+      const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
+      exp =
+        mon.exp +
+        Math.max(
+          4,
+          Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * heldExpMult * pokerusExpMult)
+        );
+
+      while (level < cap && exp >= expForLevel(level)) {
+        exp -= expForLevel(level);
+        level += 1;
       }
     }
     if (level >= cap) exp = 0;
+
+    if (state.autoCatch.autoEvolve) {
+      const visited = new Set<number>([speciesId]);
+      while (true) {
+        const sp = POKEDEX[speciesId];
+        const evo = sp?.evolvesTo?.find((e) => level >= e.level && !visited.has(e.to));
+        if (!evo || !POKEDEX[evo.to]) break;
+        const oldName = sp.name;
+        speciesId = evo.to;
+        visited.add(speciesId);
+        const newSp = POKEDEX[speciesId];
+        const prevDex = nextPokedex[speciesId];
+        nextPokedex[speciesId] = {
+          seen: true,
+          caught: true,
+          shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+          count: (prevDex?.count ?? 0) + 1,
+        };
+        nextLogs = pushLog(
+          nextLogs,
+          'evolve',
+          `🌟 进化成功！【${mon.shiny ? '✨' : ''}${oldName}】进化为了【${newSp.name}】(Lv.${level})！`,
+          now
+        );
+      }
+    }
     return { ...mon, level, exp, speciesId };
   });
 
