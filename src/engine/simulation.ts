@@ -2,6 +2,8 @@ import { ALL_WEATHERS, BALLS, BERRIES, WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
+import { advanceDaycareProgress } from './daycare';
+import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
 import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
 import type {
@@ -101,7 +103,8 @@ function makeBattleShell(
   extra: Partial<Pick<ActiveBattle, 'routeId' | 'gymId' | 'raidId' | 'timeLimitMs'>> = {}
 ): ActiveBattle {
   const party = getPartyPokemon(state);
-  const statsList = party.map((p) => computePokemonStats(p));
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const statsList = party.map((p) => computePokemonStats(p, eliteTier));
   const partyMaxHp = statsList.map((s) => s.maxHp);
   return {
     id: nextUid('btl'),
@@ -507,9 +510,10 @@ export function stepGameState(
   }
 
   // Player Attack Turn
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
   if (battle.nextPlayerAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
     const activeMon = party[battle.activeSlot] ?? party[0];
-    const pStats = computePokemonStats(activeMon);
+    const pStats = computePokemonStats(activeMon, eliteTier);
     const isRaid = battle.kind === 'raid_legendary' || battle.kind === 'raid_mega';
     const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
     // In Raids, all alive teammates contribute 28% assist damage alongside the active attacker!
@@ -553,8 +557,15 @@ export function stepGameState(
   // Enemy Attack Turn (if still alive)
   if (battle.nextEnemyAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
     const activeMon = party[battle.activeSlot] ?? party[0];
-    const pStats = computePokemonStats(activeMon);
-    const enemyDmgScale = battle.kind === 'wild' ? 0.52 : battle.kind.startsWith('raid') ? 0.88 : 0.78;
+    const pStats = computePokemonStats(activeMon, eliteTier);
+    const enemyDmgScale =
+      battle.kind === 'wild'
+        ? 0.52
+        : battle.kind === 'elite'
+          ? 0.92
+          : battle.kind.startsWith('raid')
+            ? 0.88
+            : 0.78;
     const hit = calculateDamage(
       { speciesId: activeEnemy.speciesId, types: activeEnemy.types, attack: activeEnemy.attack, level: activeEnemy.level },
       { types: pStats.types, defense: pStats.defense },
@@ -593,6 +604,13 @@ export function stepGameState(
         `💀 【${battle.title}】${timedOut ? '团体战超时' : '全队阵亡'}！建议升级「传说讨伐徽章」或换克制 6 人队再战！`,
         now
       );
+    } else if (battle.kind === 'elite') {
+      state.logs = pushLog(
+        state.logs,
+        'gym',
+        `💀 【二周目精英·${battle.title}】${timedOut ? '挑战超时' : '全队阵亡'}！建议提升星级、至尊突破或刷取对战塔糖果后再战！`,
+        now
+      );
     }
     state.battle = spawnWildBattle(state, rng);
     return state;
@@ -608,13 +626,14 @@ export function stepGameState(
       return state;
     }
 
-    // Whole encounter / Gym / Raid WON!
+    // Whole encounter / Gym / Raid / Elite WON!
     const dailyCur = ensureTodayDailyProgress(state.daily, now);
     state.daily = { ...dailyCur, battlesWon: dailyCur.battlesWon + 1 };
     state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
+    state = advanceDaycareProgress(state, 1, rng, now);
 
     if (battle.kind === 'wild') {
-      const coinGain = Math.round(14 + activeEnemy.level * 3.8);
+      const coinGain = Math.round((14 + activeEnemy.level * 3.8) * getEliteBonuses(state).coinMult);
       const expGain = Math.round(16 + activeEnemy.level * 7.2);
       state.coins += coinGain;
       state = awardPartyExp(state, expGain, now);
@@ -680,6 +699,14 @@ export function stepGameState(
           ),
         };
         state = awardPartyExp(state, Math.round(gym.levelCapBefore * 18), now);
+      }
+      state.battle = spawnWildBattle(state, rng);
+      return state;
+    }
+
+    if (battle.kind === 'elite') {
+      if (battle.eliteChallengeId) {
+        state = completeEliteChallenge(state, battle.eliteChallengeId, now);
       }
       state.battle = spawnWildBattle(state, rng);
       return state;
@@ -797,11 +824,12 @@ export function computeOfflineProgress(
     }
   }
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
-  const coinsGained = Math.round(battlesWon * (14 + avgLv * 3.8));
+  const coinsGained = Math.round(battlesWon * (14 + avgLv * 3.8) * getEliteBonuses(cur).coinMult);
   cur.coins += coinsGained;
 
   const expPerParty = Math.round(battlesWon * (16 + avgLv * 7.2) * 0.85);
   cur = awardPartyExp(cur, expPerParty, now);
+  cur = advanceDaycareProgress(cur, battlesWon, rng, now);
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
   const sampleRolls = Math.min(battlesWon, 160);

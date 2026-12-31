@@ -11,12 +11,15 @@ import {
 } from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
+import { SafariZonePanel } from './SafariZonePanel';
 
 interface MapTabProps {
   state: GameState;
   onTravelRoute: (routeId: string) => void;
   onChallengeGym: (gymId: string) => void;
   onSummonWeather: (regionId: RegionId) => void;
+  onEnterSafari: (regionId: RegionId) => void;
+  onSafariAction: (action: 'ball' | 'bait' | 'mud' | 'next' | 'exit') => void;
 }
 
 export function MapTab({
@@ -24,7 +27,10 @@ export function MapTab({
   onTravelRoute,
   onChallengeGym,
   onSummonWeather,
+  onEnterSafari,
+  onSafariAction,
 }: MapTabProps) {
+  const [subTab, setSubTab] = useState<'routes' | 'safari'>('routes');
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
   const reg = REGION_MAP[viewRegion];
   const unlocked = isRegionUnlocked(state, viewRegion);
@@ -35,6 +41,43 @@ export function MapTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
+      {/* Sub-tab Switcher: Region Routes vs Safari Zone */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setSubTab('routes')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            subTab === 'routes'
+              ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🗺 地区路线与道馆
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('safari')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            subTab === 'safari'
+              ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🌿 野生原野区
+          {state.safari?.activeRun
+            ? ` (球${state.safari.activeRun.ballsLeft})`
+            : ` (券${state.safari?.freePassesLeft ?? 2})`}
+        </button>
+      </div>
+
+      {subTab === 'safari' ? (
+        <SafariZonePanel
+          state={state}
+          onEnterSafari={onEnterSafari}
+          onSafariAction={onSafariAction}
+        />
+      ) : (
+        <>
       {/* 6-Region Selector Strip */}
       <section className="grid grid-cols-3 gap-1.5">
         {REGIONS.map((r) => {
@@ -288,6 +331,8 @@ export function MapTab({
           })}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

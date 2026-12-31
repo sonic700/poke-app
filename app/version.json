@@ -1,9 +1,9 @@
 {
-    "versionCode":  4,
-    "versionName":  "1.2.0",
-    "apkFile":  "app/PokeCatchIdle-v1.2.0.apk",
-    "sizeBytes":  2602870,
-    "sha256":  "1b0d512fc699320ba67d243f5f905debac529e6714a7a0a325c57f269fdd7330",
-    "updatedAt":  "2026-12-31T16:03:13+08:00",
-    "changelog":  "v1.2.0: 新增奇迹交换中心（全721跨地区配对、10次保底稀有/闪光、高级精选交换与宝可梦锁定保护）。"
+    "versionCode":  5,
+    "versionName":  "2.0.0",
+    "apkFile":  "app/PokeCatchIdle-v2.0.0.apk",
+    "sizeBytes":  2631542,
+    "sha256":  "d0bc1b66af015c4fc3701da79a7f7f40d938f53b917c760ec89550c1b4d6bd18",
+    "updatedAt":  "2026-12-31T16:17:22+08:00",
+    "changelog":  "v2.0.0: 完整版里程碑！全量补齐培育屋孵蛋、六大地区野生原野区、200层对战塔BP商店、以及卡洛斯后五阶二周目精英挑战。"
 }

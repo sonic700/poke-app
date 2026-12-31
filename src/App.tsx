@@ -30,7 +30,17 @@ import {
   updateAutoCatch,
   upgradeSupremeRank,
 } from './engine/actions';
+import {
+  buyBpShopItem,
+  climbBattleTowerBatch,
+  fightBattleTowerFloor,
+  startBattleTowerRun,
+  useTowerEmergencyHeal as applyTowerEmergencyHeal,
+} from './engine/battleTower';
+import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
+import { startEliteChallenge } from './engine/eliteTiers';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
+import { enterSafariZone, safariAction } from './engine/safari';
 import {
   computeOfflineProgress,
   startGymBattle,
@@ -268,6 +278,21 @@ export default function App() {
     return res.record;
   };
 
+  const handleHatchEgg = (
+    eggId: string
+  ): { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null => {
+    const res = hatchEgg(stateRef.current, eggId);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return {
+      speciesId: res.speciesId,
+      shiny: res.shiny,
+      wasNewDex: res.wasNewDex,
+      wasFusion: res.wasFusion,
+    };
+  };
+
   const navItems: Array<{ id: TabId; label: string; icon: typeof Swords; badge?: boolean }> = [
     { id: 'adventure', label: '冒险', icon: Swords },
     { id: 'map', label: '地图', icon: Compass },
@@ -496,6 +521,8 @@ export default function App() {
                 setActiveTab('adventure');
               }}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
+              onEnterSafari={(regId) => setState((prev) => enterSafariZone(prev, regId))}
+              onSafariAction={(act) => setState((prev) => safariAction(prev, act))}
             />
           )}
 
@@ -510,6 +537,9 @@ export default function App() {
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
               onWonderTrade={handleWonderTrade}
+              onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
+              onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
+              onHatchEgg={handleHatchEgg}
             />
           )}
 
@@ -526,6 +556,15 @@ export default function App() {
               }}
               onBuyRaidTicket={() => setState((prev) => buyRaidTicket(prev))}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
+              onStartTower={() => setState((prev) => startBattleTowerRun(prev))}
+              onFightTowerFloor={() => setState((prev) => fightBattleTowerFloor(prev).state)}
+              onClimbTowerBatch={() => setState((prev) => climbBattleTowerBatch(prev, 10))}
+              onEmergencyHealTower={() => setState((prev) => applyTowerEmergencyHeal(prev))}
+              onBuyBpItem={(itemId) => setState((prev) => buyBpShopItem(prev, itemId))}
+              onStartEliteChallenge={(cid) => {
+                setState((prev) => startEliteChallenge(prev, cid));
+                setActiveTab('adventure');
+              }}
             />
           )}
 

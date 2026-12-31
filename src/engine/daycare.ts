@@ -1,0 +1,480 @@
+import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
+import type {
+  DaycareState,
+  EggItem,
+  EggKind,
+  GameState,
+  LogEntry,
+  OwnedPokemon,
+  RegionId,
+} from '../types/game';
+import { expForLevel, getCurrentLevelCap } from './stats';
+
+export const DAYCARE_MAX_SLOTS = 2;
+export const HATCHERY_MAX_EGGS = 6;
+export const DAYCARE_EGG_BATTLES = 12;
+
+export const EGG_SHOP_COSTS = {
+  baby: { currency: 'coins' as const, amount: 600 },
+  rare: { currency: 'stardust' as const, amount: 120 },
+  shiny: { currency: 'stardust' as const, amount: 600 },
+};
+
+const MAX_LOGS = 60;
+const DAYCARE_EXP_PER_BATTLE = 18;
+const FULL_HATCHERY_STARDUST_FALLBACK = 60;
+const FUSION_BONUS_STARDUST = 20;
+
+const STEPS_BY_KIND: Record<EggKind, number> = {
+  baby: 10,
+  normal: 12,
+  rare: 18,
+  shiny: 24,
+};
+
+const EGG_KIND_LABEL: Record<EggKind, string> = {
+  normal: '宝可梦蛋',
+  baby: '幼年蛋',
+  rare: '稀有御三家准神蛋',
+  shiny: '✨必闪奇迹蛋',
+};
+
+const BABY_POOL: number[] = [
+  172, 173, 174, 175, 236, 238, 239, 240, 298,
+  360, 406, 433, 438, 439, 440, 446, 447, 458,
+];
+
+const RARE_EGG_POOL: number[] = [
+  // Gen 1–6 starters (base forms)
+  1, 4, 7, 152, 155, 158, 252, 255, 258,
+  387, 390, 393, 495, 498, 501, 650, 653, 656,
+  // Pseudo-legendaries (base forms) & iconic rare egg favorites
+  147, 246, 371, 374, 443, 633, 704,
+  133, 447, 636, 679,
+];
+
+// Build reverse evolution lookup by scanning POKEDEX_LIST (`evolvesTo`).
+const EVOLVES_FROM_MAP = new Map<number, number>();
+for (const sp of POKEDEX_LIST) {
+  for (const evo of sp.evolvesTo) {
+    if (!EVOLVES_FROM_MAP.has(evo.to)) {
+      EVOLVES_FROM_MAP.set(evo.to, sp.id);
+    }
+  }
+}
+
+let uidSeq = 1;
+function localUid(prefix: string, now: number): string {
+  uidSeq += 1;
+  return `${prefix}_${now.toString(36)}_${uidSeq.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+}
+
+function appendLog(
+  logs: LogEntry[],
+  kind: LogEntry['kind'],
+  text: string,
+  now: number
+): LogEntry[] {
+  const next = [{ id: localUid('log', now), ts: now, kind, text }, ...logs];
+  return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
+}
+
+function ensureDaycare(daycare?: DaycareState): DaycareState {
+  return {
+    slotUids: Array.isArray(daycare?.slotUids)
+      ? daycare.slotUids.slice(0, DAYCARE_MAX_SLOTS)
+      : [],
+    eggProgressBattles:
+      typeof daycare?.eggProgressBattles === 'number' && Number.isFinite(daycare.eggProgressBattles)
+        ? Math.max(0, Math.floor(daycare.eggProgressBattles))
+        : 0,
+    eggs: Array.isArray(daycare?.eggs) ? [...daycare.eggs] : [],
+    totalHatched:
+      typeof daycare?.totalHatched === 'number' && Number.isFinite(daycare.totalHatched)
+        ? Math.max(0, Math.floor(daycare.totalHatched))
+        : 0,
+  };
+}
+
+function genToRegion(gen: number): RegionId {
+  switch (gen) {
+    case 1:
+      return 'kanto';
+    case 2:
+      return 'johto';
+    case 3:
+      return 'hoenn';
+    case 4:
+      return 'sinnoh';
+    case 5:
+      return 'unova';
+    default:
+      return 'kalos';
+  }
+}
+
+function pickWeightedSpecies(
+  pool: number[],
+  pokedex: GameState['pokedex'],
+  rng: () => number
+): number {
+  const uniqueValid = Array.from(new Set(pool)).filter((id) => Boolean(POKEDEX[id]));
+  if (uniqueValid.length === 0) return BABY_POOL[0];
+
+  let totalWeight = 0;
+  const weights = uniqueValid.map((id) => {
+    const w = pokedex[id]?.caught ? 1 : 2.2;
+    totalWeight += w;
+    return w;
+  });
+
+  let roll = rng() * totalWeight;
+  for (let i = 0; i < uniqueValid.length; i += 1) {
+    roll -= weights[i];
+    if (roll <= 0) return uniqueValid[i];
+  }
+  return uniqueValid[uniqueValid.length - 1];
+}
+
+function getSlottedPokemon(state: GameState, daycare: DaycareState): OwnedPokemon[] {
+  const byId = new Map(state.collection.map((p) => [p.uid, p]));
+  return daycare.slotUids
+    .map((id) => byId.get(id))
+    .filter((p): p is OwnedPokemon => Boolean(p));
+}
+
+export function findBaseForm(speciesId: number): number {
+  let current = speciesId;
+  const visited = new Set<number>();
+  while (EVOLVES_FROM_MAP.has(current) && !visited.has(current)) {
+    visited.add(current);
+    const parent = EVOLVES_FROM_MAP.get(current);
+    if (parent === undefined) break;
+    current = parent;
+  }
+  return current;
+}
+
+export function toggleDaycareSlot(state: GameState, uid: string): GameState {
+  const now = Date.now();
+  const daycare = ensureDaycare(state.daycare);
+  const existingIdx = daycare.slotUids.indexOf(uid);
+
+  if (existingIdx >= 0) {
+    const nextSlotUids = daycare.slotUids.filter((id) => id !== uid);
+    const mon = state.collection.find((p) => p.uid === uid);
+    const monName = mon ? POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}` : uid;
+    return {
+      ...state,
+      daycare: {
+        ...daycare,
+        slotUids: nextSlotUids,
+      },
+      logs: appendLog(
+        state.logs,
+        'system',
+        `🥚 已将【${monName}】从培育屋接回。`,
+        now
+      ),
+    };
+  }
+
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+  if (daycare.slotUids.length >= DAYCARE_MAX_SLOTS) return state;
+
+  const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      slotUids: [...daycare.slotUids, uid],
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `🥚 已将【${mon.shiny ? '✨' : ''}${monName}】Lv.${mon.level} 放入培育屋寄养！`,
+      now
+    ),
+  };
+}
+
+export function createEggItem(
+  kind: EggKind,
+  speciesId: number,
+  now: number = Date.now()
+): EggItem {
+  return {
+    id: localUid('egg', now),
+    kind,
+    speciesId,
+    steps: 0,
+    stepsRequired: STEPS_BY_KIND[kind],
+    createdAt: now,
+    guaranteedShiny: kind === 'shiny',
+  };
+}
+
+export function grantEggToHatchery(
+  state: GameState,
+  kind: EggKind,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  if (daycare.eggs.length >= HATCHERY_MAX_EGGS) {
+    return {
+      ...state,
+      stardust: state.stardust + FULL_HATCHERY_STARDUST_FALLBACK,
+      daycare,
+      logs: appendLog(
+        state.logs,
+        'system',
+        `🥚 孵蛋槽已满（${HATCHERY_MAX_EGGS}/${HATCHERY_MAX_EGGS}），获得的【${EGG_KIND_LABEL[kind]}】自动折算为 +${FULL_HATCHERY_STARDUST_FALLBACK} 星尘！`,
+        now
+      ),
+    };
+  }
+
+  let pool: number[];
+  if (kind === 'baby') {
+    pool = BABY_POOL;
+  } else if (kind === 'rare' || kind === 'shiny') {
+    pool = RARE_EGG_POOL;
+  } else {
+    const slotted = getSlottedPokemon(state, daycare);
+    const parentBases = slotted.map((p) => findBaseForm(p.speciesId));
+    pool = parentBases.length > 0 ? parentBases : BABY_POOL;
+  }
+
+  const speciesId = pickWeightedSpecies(pool, state.pokedex, rng);
+  const egg = createEggItem(kind, speciesId, now);
+  const nextEggs = [...daycare.eggs, egg];
+
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      eggs: nextEggs,
+    },
+    logs: appendLog(
+      state.logs,
+      kind === 'shiny' ? 'shiny' : 'system',
+      `🥚 获得了【${EGG_KIND_LABEL[kind]}】（${nextEggs.length}/${HATCHERY_MAX_EGGS}），需 ${egg.stepsRequired} 场战斗胜利即可破壳！`,
+      now
+    ),
+  };
+}
+
+export function buyHatcheryEgg(
+  state: GameState,
+  kind: 'baby' | 'rare' | 'shiny',
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  if (daycare.eggs.length >= HATCHERY_MAX_EGGS) return state;
+
+  const cost = EGG_SHOP_COSTS[kind];
+  if (cost.currency === 'coins') {
+    if (state.coins < cost.amount) return state;
+    return grantEggToHatchery(
+      { ...state, coins: state.coins - cost.amount, daycare },
+      kind,
+      rng,
+      now
+    );
+  }
+
+  if (state.stardust < cost.amount) return state;
+  return grantEggToHatchery(
+    { ...state, stardust: state.stardust - cost.amount, daycare },
+    kind,
+    rng,
+    now
+  );
+}
+
+export function advanceDaycareProgress(
+  state: GameState,
+  battlesWon: number,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  if (battlesWon <= 0) return state;
+
+  const daycare = ensureDaycare(state.daycare);
+  const slotSet = new Set(daycare.slotUids);
+  const slottedMons = getSlottedPokemon(state, daycare);
+  const levelCap = getCurrentLevelCap(state);
+  const expGain = Math.round(battlesWon * DAYCARE_EXP_PER_BATTLE);
+
+  // 1. Award bonus EXP to slotted Pokémon up to current level cap.
+  let nextCollection = state.collection;
+  if (slottedMons.length > 0 && expGain > 0) {
+    nextCollection = state.collection.map((mon) => {
+      if (!slotSet.has(mon.uid) || mon.level >= levelCap) return mon;
+      let level = mon.level;
+      let exp = mon.exp + expGain;
+      while (level < levelCap) {
+        const needed = expForLevel(level);
+        if (exp >= needed) {
+          exp -= needed;
+          level += 1;
+        } else {
+          break;
+        }
+      }
+      if (level >= levelCap) {
+        exp = Math.min(exp, expForLevel(levelCap));
+      }
+      return { ...mon, level, exp };
+    });
+  }
+
+  // 2. Increment steps on all eggs (capped at stepsRequired).
+  const nextEggs = daycare.eggs.map((egg) => ({
+    ...egg,
+    steps: Math.min(egg.stepsRequired, egg.steps + battlesWon),
+  }));
+
+  // 3. Advance egg breeding counter when at least 1 Pokémon is in daycare.
+  let nextEggProgress = daycare.eggProgressBattles;
+  let nextLogs = state.logs;
+
+  if (slottedMons.length >= 1) {
+    nextEggProgress += battlesWon;
+    const parentBasePool = slottedMons.map((p) => findBaseForm(p.speciesId));
+
+    while (nextEggProgress >= DAYCARE_EGG_BATTLES) {
+      if (nextEggs.length >= HATCHERY_MAX_EGGS) {
+        nextEggProgress = DAYCARE_EGG_BATTLES;
+        break;
+      }
+      nextEggProgress -= DAYCARE_EGG_BATTLES;
+      const speciesId = pickWeightedSpecies(parentBasePool, state.pokedex, rng);
+      nextEggs.push(createEggItem('normal', speciesId, now));
+      nextLogs = appendLog(
+        nextLogs,
+        'system',
+        `🥚 培育屋传来好消息！寄养的宝可梦产出了一颗新的宝可梦蛋（${nextEggs.length}/${HATCHERY_MAX_EGGS}）！`,
+        now
+      );
+    }
+  }
+
+  return {
+    ...state,
+    collection: nextCollection,
+    daycare: {
+      ...daycare,
+      eggProgressBattles: nextEggProgress,
+      eggs: nextEggs,
+    },
+    logs: nextLogs,
+  };
+}
+
+export function hatchEgg(
+  state: GameState,
+  eggId: string,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null {
+  const daycare = ensureDaycare(state.daycare);
+  const egg = daycare.eggs.find((item) => item.id === eggId);
+  if (!egg || egg.steps < egg.stepsRequired) return null;
+
+  const slotted = getSlottedPokemon(state, daycare);
+  const hasShinyParent = slotted.some((p) => p.shiny);
+  const shinyOdds =
+    egg.kind === 'normal' && hasShinyParent ? 1 / 12 : 1 / 24;
+  const hatchedShiny = egg.guaranteedShiny ? true : rng() < shinyOdds;
+
+  const level = Math.max(5, Math.min(getCurrentLevelCap(state), 5));
+  const speciesId = egg.speciesId;
+  const sp = POKEDEX[speciesId] ?? POKEDEX[25];
+
+  const nextEggs = daycare.eggs.filter((item) => item.id !== eggId);
+  const prevDex = state.pokedex[speciesId];
+  const wasNewDex = !prevDex?.caught;
+
+  const nextPokedex = {
+    ...state.pokedex,
+    [speciesId]: {
+      seen: true,
+      caught: true,
+      shinyCaught: Boolean(prevDex?.shinyCaught || hatchedShiny),
+      count: (prevDex?.count ?? 0) + 1,
+    },
+  };
+
+  const existingIdx = state.collection.findIndex((p) => p.speciesId === speciesId);
+  let wasFusion = false;
+  let bonusStardust = 0;
+  const nextCollection = [...state.collection];
+
+  if (existingIdx >= 0) {
+    const existing = nextCollection[existingIdx];
+    nextCollection[existingIdx] = {
+      ...existing,
+      stars: Math.min(10, existing.stars + 1),
+      shiny: existing.shiny || hatchedShiny,
+      locked: existing.locked || hatchedShiny,
+    };
+    wasFusion = true;
+    bonusStardust = FUSION_BONUS_STARDUST;
+  } else {
+    const mon: OwnedPokemon = {
+      uid: localUid('eggpk', now),
+      speciesId,
+      level,
+      exp: 0,
+      shiny: hatchedShiny,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      caughtAt: now,
+      caughtRegion: genToRegion(sp.gen),
+      locked: hatchedShiny || Boolean(sp.isLegendary || sp.isMythical),
+    };
+    nextCollection.push(mon);
+  }
+
+  const tagParts: string[] = [];
+  if (hatchedShiny) tagParts.push('✨闪光');
+  if (wasNewDex) tagParts.push('新图鉴');
+  if (wasFusion) tagParts.push(`融合升★+${FUSION_BONUS_STARDUST}星尘`);
+  const tagText = tagParts.length > 0 ? `（${tagParts.join('·')}）` : '';
+
+  const nextState: GameState = {
+    ...state,
+    stardust: state.stardust + bonusStardust,
+    collection: nextCollection,
+    pokedex: nextPokedex,
+    daycare: {
+      ...daycare,
+      eggs: nextEggs,
+      totalHatched: daycare.totalHatched + 1,
+    },
+    stats: {
+      ...state.stats,
+      totalCaught: state.stats.totalCaught + 1,
+      totalShinies: state.stats.totalShinies + (hatchedShiny ? 1 : 0),
+    },
+    logs: appendLog(
+      state.logs,
+      hatchedShiny ? 'shiny' : 'catch',
+      `🐣 破壳孵化！【${EGG_KIND_LABEL[egg.kind]}】孵出了【${hatchedShiny ? '✨' : ''}${sp.name}】Lv.${level}${tagText}！`,
+      now
+    ),
+  };
+
+  return {
+    state: nextState,
+    speciesId,
+    shiny: hatchedShiny,
+    wasNewDex,
+    wasFusion,
+  };
+}

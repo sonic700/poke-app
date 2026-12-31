@@ -8,6 +8,7 @@ import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '.
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
 import type { GameState, OwnedPokemon, WonderTradeRecord } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
+import { DaycarePanel } from './DaycarePanel';
 import { WonderTradePanel } from './WonderTradePanel';
 
 interface TeamTabProps {
@@ -20,6 +21,9 @@ interface TeamTabProps {
   onAutoCounterTeam: () => void;
   onToggleLock: (uid: string) => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
+  onToggleDaycareSlot: (uid: string) => void;
+  onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
+  onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
 }
 
 type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
@@ -35,8 +39,11 @@ export function TeamTab({
   onAutoCounterTeam,
   onToggleLock,
   onWonderTrade,
+  onToggleDaycareSlot,
+  onBuyEgg,
+  onHatchEgg,
 }: TeamTabProps) {
-  const [subTab, setSubTab] = useState<'team' | 'trade'>('team');
+  const [subTab, setSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
   const [filter, setFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
@@ -67,37 +74,62 @@ export function TeamTab({
     });
   }, [state.collection, filter, sortBy]);
 
+  const readyEggs = (state.daycare?.eggs ?? []).filter((e) => e.steps >= e.stepsRequired).length;
+
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* Sub-tab Switcher: Party/Box vs Wonder Trade */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* Sub-tab Switcher: Party/Box vs Daycare/Hatchery vs Wonder Trade */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setSubTab('team')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
             subTab === 'team'
               ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
               : 'text-slate-400'
           }`}
         >
-          ⚔️ 队伍与箱子
+          ⚔️ 队伍
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('daycare')}
+          className={`relative py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+            subTab === 'daycare'
+              ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🥚 培育孵蛋
+          {readyEggs > 0 && (
+            <span className="px-1 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black tabular-nums">
+              {readyEggs}
+            </span>
+          )}
         </button>
         <button
           type="button"
           onClick={() => setSubTab('trade')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
             subTab === 'trade'
               ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
               : 'text-slate-400'
           }`}
         >
-          <Globe className="w-3.5 h-3.5" />
-          奇迹交换 ({state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}/{WONDER_TRADE_MAX_CHARGES})
+          <Globe className="w-3 h-3" />
+          交换 {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
         </button>
       </div>
 
       {subTab === 'trade' ? (
         <WonderTradePanel state={state} onWonderTrade={onWonderTrade} />
+      ) : subTab === 'daycare' ? (
+        <DaycarePanel
+          state={state}
+          onToggleDaycareSlot={onToggleDaycareSlot}
+          onBuyEgg={onBuyEgg}
+          onHatchEgg={onHatchEgg}
+        />
       ) : (
         <>
           {/* 1. Active 6-Pokémon Party Showcase */}

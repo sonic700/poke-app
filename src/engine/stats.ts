@@ -3,6 +3,7 @@ import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
+import { getEliteBonuses } from './eliteTiers';
 import type {
   BallId,
   GameState,
@@ -27,18 +28,19 @@ export function expForLevel(level: number): number {
   return Math.max(20, Math.round(18 * Math.pow(level, 2.05)));
 }
 
-export function computePokemonStats(p: OwnedPokemon): ComputedPokemonStats {
+export function computePokemonStats(p: OwnedPokemon, eliteTier = 0): ComputedPokemonStats {
   const sp = POKEDEX[p.speciesId] ?? POKEDEX[25];
   const mega = p.megaId ? MEGA_FORMS[p.megaId] : null;
   const base = mega ? mega.stats : sp.stats;
   const types = mega ? mega.types : sp.types;
   const name = mega ? mega.name : sp.name;
 
-  // Shiny +25% retained through Evolution & Mega! Fusion stars +8% each, Supreme Gem +10% each!
+  // Shiny +25% retained through Evolution & Mega! Fusion stars +8% each, Supreme Gem +10% each, Elite Tier +8% each!
   const shinyMult = p.shiny ? 1.25 : 1.0;
   const starMult = 1 + Math.max(0, p.stars - 1) * 0.08;
   const supremeMult = 1 + (p.supremeRank ?? 0) * 0.1;
-  const totalMult = shinyMult * starMult * supremeMult;
+  const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
+  const totalMult = shinyMult * starMult * supremeMult * eliteMult;
 
   const lv = Math.max(1, p.level);
   const offBase = Math.max(base[1], base[3]) * 0.72 + Math.min(base[1], base[3]) * 0.28;
@@ -125,7 +127,8 @@ export function computeShinyChance(state: GameState, regionId: RegionId): number
   if (countRegionDex(state, regionId).complete) {
     chance *= 2.0;
   }
-  return Math.min(0.22, chance);
+  chance *= getEliteBonuses(state).shinyMult;
+  return Math.min(0.32, chance);
 }
 
 export function weatherDamageMult(attackType: PokemonType, weather: WeatherType): number {

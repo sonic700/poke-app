@@ -34,6 +34,25 @@ import {
 import { calculateDamage, computePokemonStats, getCurrentLevelCap, isRegionUnlocked } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 import {
+  buyBpShopItem,
+  climbBattleTowerBatch,
+  startBattleTowerRun,
+} from './battleTower';
+import {
+  advanceDaycareProgress,
+  buyHatcheryEgg,
+  DAYCARE_EGG_BATTLES,
+  hatchEgg,
+  toggleDaycareSlot,
+} from './daycare';
+import {
+  completeEliteChallenge,
+  getEliteBonuses,
+  isEliteUnlocked,
+  startEliteChallenge,
+} from './eliteTiers';
+import { enterSafariZone, safariAction } from './safari';
+import {
   canWonderTradePokemon,
   performWonderTrade,
   WONDER_TRADE_MAX_CHARGES,
@@ -320,5 +339,109 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     regenState = stepGameState(regenState, 400, () => 0.5, 3000);
     expect(regenState.wonderTradeCharges).toBe(3);
     expect(regenState.wonderTradeCooldownMs).toBe(WONDER_TRADE_REGEN_MS);
+  });
+
+  it('supports Daycare & Hatchery egg generation, guaranteed shiny eggs, and hatching', () => {
+    let s = createInitialGameState(1000);
+    s = { ...s, stardust: 1000, coins: 2000 };
+    s = toggleDaycareSlot(s, s.partyUids[0]);
+    expect(s.daycare.slotUids).toHaveLength(1);
+
+    // 12 battles generate 1 normal egg
+    s = advanceDaycareProgress(s, DAYCARE_EGG_BATTLES, () => 0.2, 2000);
+    expect(s.daycare.eggs).toHaveLength(1);
+
+    // Buy guaranteed shiny egg & finish steps
+    s = buyHatcheryEgg(s, 'shiny', () => 0.3, 2100);
+    expect(s.daycare.eggs).toHaveLength(2);
+    const shinyEgg = s.daycare.eggs[1];
+    s = advanceDaycareProgress(s, shinyEgg.stepsRequired, () => 0.5, 2200);
+    const hatched = hatchEgg(s, shinyEgg.id, () => 0.99, 2300)!;
+    expect(hatched).not.toBeNull();
+    expect(hatched.shiny).toBe(true);
+    expect(hatched.state.daycare.totalHatched).toBe(1);
+    expect(hatched.state.pokedex[hatched.speciesId]?.shinyCaught).toBe(true);
+  });
+
+  it('supports Safari Zone daily free pass, bait/mud mechanics, catch, and exit', () => {
+    let s = createInitialGameState(1000);
+    s = enterSafariZone(s, 'kanto', () => 0.4, 2000);
+    expect(s.safari.activeRun).not.toBeNull();
+    expect(s.safari.freePassesLeft).toBe(1);
+    expect(s.safari.activeRun!.ballsLeft).toBe(15);
+
+    const fleeBefore = s.safari.activeRun!.encounter.fleePct;
+    s = safariAction(s, 'bait', () => 0.5, 2100);
+    expect(s.safari.activeRun!.encounter.fleePct).toBeLessThanOrEqual(fleeBefore);
+
+    const catchBefore = s.safari.activeRun!.encounter.catchPct;
+    s = safariAction(s, 'mud', () => 0.5, 2200);
+    expect(s.safari.activeRun!.encounter.catchPct).toBeGreaterThan(catchBefore);
+
+    // rng=0.01 guarantees catch!
+    s = safariAction(s, 'ball', () => 0.01, 2300);
+    expect(s.safari.totalSafariCatches).toBe(1);
+    expect(s.safari.activeRun!.ballsLeft).toBe(14);
+
+    s = safariAction(s, 'exit', () => 0.5, 2400);
+    expect(s.safari.activeRun).toBeNull();
+  });
+
+  it('supports Battle Tower climb with persistent HP, BP earning, and BP shop purchases', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection.map((m) => ({ ...m, level: 80, stars: 5 })),
+        {
+          uid: 'bt_extra',
+          speciesId: 150,
+          level: 80,
+          exp: 0,
+          shiny: true,
+          stars: 5,
+          megaId: null,
+          supremeRank: 2,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: true,
+        },
+      ],
+    };
+    s = startBattleTowerRun(s, 2000);
+    expect(s.battleTower.activeRun?.floor).toBe(1);
+    s = climbBattleTowerBatch(s, 10, () => 0.3, 2100);
+    expect(s.battleTower.bestFloor).toBeGreaterThanOrEqual(10);
+    expect(s.battleTower.bp).toBeGreaterThan(0);
+    expect(s.battleTower.claimedMilestones).toContain(10);
+
+    const bpBefore = s.battleTower.bp;
+    s = buyBpShopItem(s, 'golden_razz_3', () => 0.3, 2200);
+    expect(s.battleTower.bp).toBe(bpBefore - 40);
+  });
+
+  it('supports Post-Kalos Elite Tiers unlock, global buffs, battle launch, and completion', () => {
+    let s = createInitialGameState(1000);
+    expect(isEliteUnlocked(s)).toBe(false);
+    expect(getEliteBonuses(s).statMult).toBe(1);
+
+    s = {
+      ...s,
+      clearedRegions: ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos'],
+    };
+    expect(isEliteUnlocked(s)).toBe(true);
+
+    s = startEliteChallenge(s, 'elite_t1_1');
+    expect(s.battle?.kind).toBe('elite');
+    expect(s.battle?.eliteChallengeId).toBe('elite_t1_1');
+
+    // Completing all 3 Tier 1 challenges lifts highestTierCleared to 1 and activates global buffs
+    s = completeEliteChallenge(s, 'elite_t1_1', 2000);
+    s = completeEliteChallenge(s, 'elite_t1_2', 2100);
+    s = completeEliteChallenge(s, 'elite_t1_3', 2200);
+    expect(s.elite.highestTierCleared).toBe(1);
+    expect(getEliteBonuses(s).statMult).toBeCloseTo(1.08);
+    expect(getEliteBonuses(s).coinMult).toBeCloseTo(1.2);
+    expect(getEliteBonuses(s).shinyMult).toBeCloseTo(1.15);
   });
 });

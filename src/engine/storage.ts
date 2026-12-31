@@ -115,6 +115,29 @@ export function createInitialGameState(now = Date.now()): GameState {
     wonderTradePity: 0,
     wonderTradeHistory: [],
 
+    daycare: {
+      slotUids: [],
+      eggProgressBattles: 0,
+      eggs: [],
+      totalHatched: 0,
+    },
+    safari: {
+      freePassesDateKey: '',
+      freePassesLeft: 2,
+      activeRun: null,
+      totalSafariCatches: 0,
+    },
+    battleTower: {
+      bp: 0,
+      bestFloor: 0,
+      claimedMilestones: [],
+      activeRun: null,
+    },
+    elite: {
+      clearedChallengeIds: [],
+      highestTierCleared: 0,
+    },
+
     stats: {
       totalBattles: 0,
       totalCaught: 2,
@@ -184,6 +207,30 @@ export function loadGameState(): GameState {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
+      daycare: {
+        ...fresh.daycare,
+        ...(parsed.daycare ?? {}),
+        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 2) : [],
+        eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
+      },
+      safari: {
+        ...fresh.safari,
+        ...(parsed.safari ?? {}),
+      },
+      battleTower: {
+        ...fresh.battleTower,
+        ...(parsed.battleTower ?? {}),
+        claimedMilestones: Array.isArray(parsed.battleTower?.claimedMilestones)
+          ? parsed.battleTower.claimedMilestones
+          : [],
+      },
+      elite: {
+        ...fresh.elite,
+        ...(parsed.elite ?? {}),
+        clearedChallengeIds: Array.isArray(parsed.elite?.clearedChallengeIds)
+          ? parsed.elite.clearedChallengeIds
+          : [],
+      },
       stats: {
         ...fresh.stats,
         ...(parsed.stats ?? {}),
@@ -242,6 +289,30 @@ export function importSaveCode(code: string): GameState | null {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
+      daycare: {
+        ...fresh.daycare,
+        ...(parsed.daycare ?? {}),
+        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 2) : [],
+        eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
+      },
+      safari: {
+        ...fresh.safari,
+        ...(parsed.safari ?? {}),
+      },
+      battleTower: {
+        ...fresh.battleTower,
+        ...(parsed.battleTower ?? {}),
+        claimedMilestones: Array.isArray(parsed.battleTower?.claimedMilestones)
+          ? parsed.battleTower.claimedMilestones
+          : [],
+      },
+      elite: {
+        ...fresh.elite,
+        ...(parsed.elite ?? {}),
+        clearedChallengeIds: Array.isArray(parsed.elite?.clearedChallengeIds)
+          ? parsed.elite.clearedChallengeIds
+          : [],
+      },
       stats: {
         ...fresh.stats,
         ...(parsed.stats ?? {}),

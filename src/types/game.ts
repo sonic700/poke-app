@@ -70,7 +70,7 @@ export interface EnemyUnit {
   tag: string;
 }
 
-export type BattleKind = 'wild' | 'gym' | 'league' | 'raid_legendary' | 'raid_mega';
+export type BattleKind = 'wild' | 'gym' | 'league' | 'raid_legendary' | 'raid_mega' | 'elite';
 
 export interface ActiveBattle {
   id: string;
@@ -79,6 +79,7 @@ export interface ActiveBattle {
   routeId?: string;
   gymId?: string;
   raidId?: string;
+  eliteChallengeId?: string;
   /** Multi-Pokémon queue for Gym / League battles */
   enemyQueue: EnemyUnit[];
   enemyIndex: number;
@@ -162,6 +163,70 @@ export interface WonderTradeRecord {
   tier: 'normal' | 'premium';
 }
 
+export type EggKind = 'normal' | 'baby' | 'rare' | 'shiny';
+
+export interface EggItem {
+  id: string;
+  kind: EggKind;
+  speciesId: number;
+  steps: number;
+  stepsRequired: number;
+  createdAt: number;
+  guaranteedShiny: boolean;
+}
+
+export interface DaycareState {
+  slotUids: string[];
+  eggProgressBattles: number;
+  eggs: EggItem[];
+  totalHatched: number;
+}
+
+export interface SafariEncounter {
+  speciesId: number;
+  level: number;
+  shiny: boolean;
+  catchPct: number;
+  fleePct: number;
+  baitCount: number;
+  mudCount: number;
+}
+
+export interface SafariRunState {
+  regionId: RegionId;
+  ballsLeft: number;
+  encounter: SafariEncounter;
+  caughtList: Array<{ speciesId: number; shiny: boolean; level: number; wasNewDex: boolean }>;
+  lastMessage: string;
+}
+
+export interface SafariState {
+  freePassesDateKey: string;
+  freePassesLeft: number;
+  activeRun: SafariRunState | null;
+  totalSafariCatches: number;
+}
+
+export interface BattleTowerRunState {
+  floor: number;
+  rosterUids: string[];
+  rosterHp: Record<string, number>;
+  emergencyHealUsed: boolean;
+  lastLog: string;
+}
+
+export interface BattleTowerState {
+  bp: number;
+  bestFloor: number;
+  claimedMilestones: number[];
+  activeRun: BattleTowerRunState | null;
+}
+
+export interface EliteState {
+  clearedChallengeIds: string[];
+  highestTierCleared: number;
+}
+
 export interface GameState {
   version: number;
   trainerName: string;
@@ -211,6 +276,11 @@ export interface GameState {
   wonderTradeCooldownMs: number;
   wonderTradePity: number;
   wonderTradeHistory: WonderTradeRecord[];
+
+  daycare: DaycareState;
+  safari: SafariState;
+  battleTower: BattleTowerState;
+  elite: EliteState;
 
   stats: {
     totalBattles: number;

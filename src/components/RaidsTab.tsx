@@ -8,6 +8,8 @@ import { TYPE_META } from '../data/types';
 import { getDailyFeaturedRaids } from '../engine/missions';
 import { computeCaptureChancePct, getRegionBadges, isRegionUnlocked } from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
+import { BattleTowerPanel } from './BattleTowerPanel';
+import { EliteTiersPanel } from './EliteTiersPanel';
 import { PokemonSprite } from './PokemonSprite';
 
 interface RaidsTabProps {
@@ -16,6 +18,12 @@ interface RaidsTabProps {
   onStartMegaRaid: (raidId: string) => void;
   onBuyRaidTicket: () => void;
   onSummonWeather: (regionId: RegionId) => void;
+  onStartTower: () => void;
+  onFightTowerFloor: () => void;
+  onClimbTowerBatch: () => void;
+  onEmergencyHealTower: () => void;
+  onBuyBpItem: (itemId: string) => void;
+  onStartEliteChallenge: (challengeId: string) => void;
 }
 
 export function RaidsTab({
@@ -24,8 +32,14 @@ export function RaidsTab({
   onStartMegaRaid,
   onBuyRaidTicket,
   onSummonWeather,
+  onStartTower,
+  onFightTowerFloor,
+  onClimbTowerBatch,
+  onEmergencyHealTower,
+  onBuyBpItem,
+  onStartEliteChallenge,
 }: RaidsTabProps) {
-  const [tab, setTab] = useState<'legendary' | 'mega'>('legendary');
+  const [tab, setTab] = useState<'legendary' | 'mega' | 'tower' | 'elite'>('legendary');
   const kalosCleared = state.clearedRegions.includes('kalos');
   const dailyFeatured = getDailyFeaturedRaids();
   const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
@@ -89,28 +103,50 @@ export function RaidsTab({
       </section>
 
       {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setTab('legendary')}
-          className={`py-2 rounded-xl text-xs font-black transition ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
             tab === 'legendary'
               ? 'bg-gradient-to-r from-purple-500/35 to-amber-500/30 border border-amber-400/50 text-amber-100'
               : 'text-slate-400'
           }`}
         >
-          👑 传说 & 幻兽团体战 ({LEGENDARY_RAIDS.length})
+          👑 传说({LEGENDARY_RAIDS.length})
         </button>
         <button
           type="button"
           onClick={() => setTab('mega')}
-          className={`py-2 rounded-xl text-xs font-black transition ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
             tab === 'mega'
               ? 'bg-gradient-to-r from-sky-500/30 to-purple-500/35 border border-sky-400/50 text-sky-100'
               : 'text-slate-400'
           }`}
         >
-          💎 天气 Mega 石战 ({state.ownedMegaStones.length}/{WEATHER_MEGA_RAIDS.length})
+          💎 Mega({state.ownedMegaStones.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('tower')}
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+            tab === 'tower'
+              ? 'bg-gradient-to-r from-emerald-500/30 to-teal-500/30 border border-emerald-400/50 text-emerald-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🗼 对战塔
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('elite')}
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+            tab === 'elite'
+              ? 'bg-gradient-to-r from-amber-500/35 to-rose-500/30 border border-rose-400/50 text-rose-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🏆 精英({state.elite?.highestTierCleared ?? 0}/5)
         </button>
       </div>
 
@@ -322,6 +358,26 @@ export function RaidsTab({
             );
           })}
         </div>
+      )}
+
+      {/* BATTLE TOWER */}
+      {tab === 'tower' && (
+        <BattleTowerPanel
+          state={state}
+          onStartTower={onStartTower}
+          onFightFloor={onFightTowerFloor}
+          onClimbBatch={onClimbTowerBatch}
+          onEmergencyHeal={onEmergencyHealTower}
+          onBuyBpItem={onBuyBpItem}
+        />
+      )}
+
+      {/* POST-KALOS ELITE TIERS */}
+      {tab === 'elite' && (
+        <EliteTiersPanel
+          state={state}
+          onStartEliteChallenge={onStartEliteChallenge}
+        />
       )}
     </div>
   );
