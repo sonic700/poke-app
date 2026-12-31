@@ -3,6 +3,7 @@ import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
+import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
 import type {
   ActiveBattle,
   BallId,
@@ -404,6 +405,21 @@ export function stepGameState(
     state.raidCooldownMs = RAID_TICKET_REGEN_MS;
   }
 
+  // 2b. Wonder Trade passive charge regeneration (up to 5 charges)
+  const curWtCharges = state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES;
+  if (curWtCharges < WONDER_TRADE_MAX_CHARGES) {
+    const nextWtCooldown = (state.wonderTradeCooldownMs ?? WONDER_TRADE_REGEN_MS) - rawDeltaMs;
+    if (nextWtCooldown <= 0) {
+      state.wonderTradeCharges = Math.min(WONDER_TRADE_MAX_CHARGES, curWtCharges + 1);
+      state.wonderTradeCooldownMs = WONDER_TRADE_REGEN_MS;
+    } else {
+      state.wonderTradeCooldownMs = nextWtCooldown;
+    }
+  } else {
+    state.wonderTradeCharges = curWtCharges;
+    state.wonderTradeCooldownMs = WONDER_TRADE_REGEN_MS;
+  }
+
   // Ensure an active battle exists
   const party = getPartyPokemon(state);
   if (party.length === 0) return state;
@@ -770,6 +786,16 @@ export function computeOfflineProgress(
   const battlesWon = Math.min(4500, Math.max(1, Math.floor((cappedSec / 3.4) * speedMult)));
 
   let cur = { ...state, lastTickAt: now };
+  const wtRecover = Math.floor((cappedSec * 1000) / WONDER_TRADE_REGEN_MS);
+  if (wtRecover > 0) {
+    cur.wonderTradeCharges = Math.min(
+      WONDER_TRADE_MAX_CHARGES,
+      (cur.wonderTradeCharges ?? 0) + wtRecover
+    );
+    if (cur.wonderTradeCharges >= WONDER_TRADE_MAX_CHARGES) {
+      cur.wonderTradeCooldownMs = WONDER_TRADE_REGEN_MS;
+    }
+  }
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
   const coinsGained = Math.round(battlesWon * (14 + avgLv * 3.8));
   cur.coins += coinsGained;

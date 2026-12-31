@@ -110,12 +110,17 @@ export function createInitialGameState(now = Date.now()): GameState {
     battle: null,
     raidCooldownMs: 90_000,
     raidRotationSeed: 1,
+    wonderTradeCharges: 5,
+    wonderTradeCooldownMs: 120_000,
+    wonderTradePity: 0,
+    wonderTradeHistory: [],
 
     stats: {
       totalBattles: 0,
       totalCaught: 2,
       totalShinies: 0,
       totalRaidsWon: 0,
+      totalWonderTrades: 0,
     },
     daily: createEmptyDailyProgress(now),
     claimedMissions: [],
@@ -166,7 +171,24 @@ export function loadGameState(): GameState {
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
-      stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      wonderTradeCharges:
+        typeof parsed.wonderTradeCharges === 'number'
+          ? Math.max(0, Math.min(5, parsed.wonderTradeCharges))
+          : 5,
+      wonderTradeCooldownMs:
+        typeof parsed.wonderTradeCooldownMs === 'number'
+          ? Math.max(0, parsed.wonderTradeCooldownMs)
+          : 120_000,
+      wonderTradePity:
+        typeof parsed.wonderTradePity === 'number' ? Math.max(0, parsed.wonderTradePity) : 0,
+      wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
+        ? parsed.wonderTradeHistory.slice(0, 15)
+        : [],
+      stats: {
+        ...fresh.stats,
+        ...(parsed.stats ?? {}),
+        totalWonderTrades: parsed.stats?.totalWonderTrades ?? 0,
+      },
       soundVolume:
         typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
           ? Math.max(0, Math.min(1, parsed.soundVolume))
@@ -207,7 +229,24 @@ export function importSaveCode(code: string): GameState | null {
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
-      stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      wonderTradeCharges:
+        typeof parsed.wonderTradeCharges === 'number'
+          ? Math.max(0, Math.min(5, parsed.wonderTradeCharges))
+          : 5,
+      wonderTradeCooldownMs:
+        typeof parsed.wonderTradeCooldownMs === 'number'
+          ? Math.max(0, parsed.wonderTradeCooldownMs)
+          : 120_000,
+      wonderTradePity:
+        typeof parsed.wonderTradePity === 'number' ? Math.max(0, parsed.wonderTradePity) : 0,
+      wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
+        ? parsed.wonderTradeHistory.slice(0, 15)
+        : [],
+      stats: {
+        ...fresh.stats,
+        ...(parsed.stats ?? {}),
+        totalWonderTrades: parsed.stats?.totalWonderTrades ?? 0,
+      },
       soundVolume:
         typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
           ? Math.max(0, Math.min(1, parsed.soundVolume))

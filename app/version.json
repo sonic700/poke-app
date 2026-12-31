@@ -1,9 +1,9 @@
 {
-    "versionCode":  3,
-    "versionName":  "1.1.1",
-    "apkFile":  "app/PokeCatchIdle-v1.1.1.apk",
-    "sizeBytes":  2598774,
-    "sha256":  "b108ac695799c2cde99f878a0c84042f1010cbd4990524bda4102240ecfdd072",
-    "updatedAt":  "2026-12-31T15:52:08+08:00",
-    "changelog":  "v1.1.1: 新增游戏内音量滑块与顶部快捷音量调节弹窗（支持试听与一键静音）。"
+    "versionCode":  4,
+    "versionName":  "1.2.0",
+    "apkFile":  "app/PokeCatchIdle-v1.2.0.apk",
+    "sizeBytes":  2602870,
+    "sha256":  "1b0d512fc699320ba67d243f5f905debac529e6714a7a0a325c57f269fdd7330",
+    "updatedAt":  "2026-12-31T16:03:13+08:00",
+    "changelog":  "v1.2.0: 新增奇迹交换中心（全721跨地区配对、10次保底稀有/闪光、高级精选交换与宝可梦锁定保护）。"
 }

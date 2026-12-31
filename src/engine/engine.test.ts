@@ -15,6 +15,7 @@ import {
   manualEvolvePokemon,
   setBuddyPokemon,
   togglePartyMember,
+  togglePokemonLock,
 } from './actions';
 import {
   getDailyFeaturedRaids,
@@ -32,6 +33,13 @@ import {
 } from './simulation';
 import { calculateDamage, computePokemonStats, getCurrentLevelCap, isRegionUnlocked } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
+import {
+  canWonderTradePokemon,
+  performWonderTrade,
+  WONDER_TRADE_MAX_CHARGES,
+  WONDER_TRADE_PITY_TARGET,
+  WONDER_TRADE_REGEN_MS,
+} from './wonderTrade';
 
 describe('PokéCatch Idle Gen 1-6 Engine', () => {
   it('loads all 721 Gen 1-6 species + 30 Mega Evolutions + 6 regions with 54 gyms/leagues', () => {
@@ -236,5 +244,81 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const allClaimed = claimAllMissionRewards(singleClaimed, now);
     expect(allClaimed.coins).toBeGreaterThan(coinsAfterFirst);
     expect(allClaimed.claimedMissions!.length).toBeGreaterThan(singleClaimed.claimedMissions!.length);
+  });
+
+  it('supports Wonder Trade validation, lock toggle, pity reset, fusion/dex registration, and passive charge regen', () => {
+    let s = createInitialGameState(1000);
+    // Party members cannot be traded
+    expect(canWonderTradePokemon(s, s.partyUids[0]).ok).toBe(false);
+
+    // Add a locked box Pokémon and verify rejection until unlocked
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        {
+          uid: 'box_locked',
+          speciesId: 10,
+          level: 10,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto',
+          locked: true,
+        },
+      ],
+    };
+    expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
+    s = togglePokemonLock(s, 'box_locked');
+    expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(true);
+
+    // Standard Wonder Trade consumes 1 charge, removes sent mon, records history & updates dex
+    const wt1 = performWonderTrade(s, 'box_locked', 'normal', () => 0.4, 2000)!;
+    expect(wt1).not.toBeNull();
+    expect(wt1.state.wonderTradeCharges).toBe(WONDER_TRADE_MAX_CHARGES - 1);
+    expect(wt1.state.collection.some((p) => p.uid === 'box_locked')).toBe(false);
+    expect(wt1.state.wonderTradeHistory).toHaveLength(1);
+    expect(wt1.state.pokedex[wt1.record.receivedSpeciesId]?.caught).toBe(true);
+    expect(wt1.state.wonderTradePity).toBe(1);
+
+    // Premium trade consumes 1 raid ticket & resets pity on the 10th trade
+    let cur = {
+      ...wt1.state,
+      wonderTradePity: WONDER_TRADE_PITY_TARGET - 1,
+      collection: [
+        ...wt1.state.collection,
+        {
+          uid: 'box_pity',
+          speciesId: 16,
+          level: 12,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 2100,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+    };
+    const ticketsBefore = cur.raidTickets;
+    const wtPity = performWonderTrade(cur, 'box_pity', 'premium', () => 0.2, 2200)!;
+    expect(wtPity.state.raidTickets).toBe(ticketsBefore - 1);
+    expect(wtPity.state.wonderTradePity).toBe(0);
+    expect(wtPity.record.tier).toBe('premium');
+
+    // Passive charge regen restores charge after WONDER_TRADE_REGEN_MS
+    let regenState = {
+      ...wtPity.state,
+      wonderTradeCharges: 2,
+      wonderTradeCooldownMs: 200,
+    };
+    regenState = stepGameState(regenState, 400, () => 0.5, 3000);
+    expect(regenState.wonderTradeCharges).toBe(3);
+    expect(regenState.wonderTradeCooldownMs).toBe(WONDER_TRADE_REGEN_MS);
   });
 });

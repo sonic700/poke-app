@@ -146,6 +146,22 @@ export interface DailyProgress {
   gymsWon: number;
 }
 
+export interface WonderTradeRecord {
+  id: string;
+  ts: number;
+  sentSpeciesId: number;
+  sentShiny: boolean;
+  sentLevel: number;
+  receivedSpeciesId: number;
+  receivedShiny: boolean;
+  receivedLevel: number;
+  partnerName: string;
+  partnerRegion: string;
+  wasNewDex: boolean;
+  wasFusion: boolean;
+  tier: 'normal' | 'premium';
+}
+
 export interface GameState {
   version: number;
   trainerName: string;
@@ -191,12 +207,17 @@ export interface GameState {
   battle: ActiveBattle | null;
   raidCooldownMs: number;
   raidRotationSeed: number;
+  wonderTradeCharges: number;
+  wonderTradeCooldownMs: number;
+  wonderTradePity: number;
+  wonderTradeHistory: WonderTradeRecord[];
 
   stats: {
     totalBattles: number;
     totalCaught: number;
     totalShinies: number;
     totalRaidsWon: number;
+    totalWonderTrades?: number;
   };
   daily?: DailyProgress;
   claimedMissions?: string[];

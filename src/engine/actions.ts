@@ -417,3 +417,19 @@ export function renameTrainer(state: GameState, rawName: string): GameState {
     logs: pushLog(state.logs, 'system', `🏷 训练家名称已更改为【${clean}】！`),
   };
 }
+
+export function togglePokemonLock(state: GameState, uid: string): GameState {
+  const target = state.collection.find((p) => p.uid === uid);
+  if (!target) return state;
+  const nextLocked = !target.locked;
+  const name = POKEDEX[target.speciesId]?.name ?? `#${target.speciesId}`;
+  return {
+    ...state,
+    collection: state.collection.map((p) => (p.uid === uid ? { ...p, locked: nextLocked } : p)),
+    logs: pushLog(
+      state.logs,
+      'system',
+      nextLocked ? `🔒 已锁定【${name}】（受保护，不会被奇迹交换送出）。` : `🔓 已解锁【${name}】。`
+    ),
+  };
+}

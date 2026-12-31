@@ -1,12 +1,14 @@
-import { ArrowUpCircle, Crown, Gem, Shield, Sparkles, Star } from 'lucide-react';
+import { ArrowUpCircle, Crown, Gem, Globe, Lock, Shield, Sparkles, Star, Unlock } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
-import type { GameState, OwnedPokemon } from '../types/game';
+import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
+import type { GameState, OwnedPokemon, WonderTradeRecord } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
+import { WonderTradePanel } from './WonderTradePanel';
 
 interface TeamTabProps {
   state: GameState;
@@ -16,6 +18,8 @@ interface TeamTabProps {
   onManualEvolve: (uid: string, targetId?: number) => void;
   onUpgradeSupreme: (uid: string) => void;
   onAutoCounterTeam: () => void;
+  onToggleLock: (uid: string) => void;
+  onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
 }
 
 type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
@@ -29,7 +33,10 @@ export function TeamTab({
   onManualEvolve,
   onUpgradeSupreme,
   onAutoCounterTeam,
+  onToggleLock,
+  onWonderTrade,
 }: TeamTabProps) {
+  const [subTab, setSubTab] = useState<'team' | 'trade'>('team');
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
   const [filter, setFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
@@ -62,7 +69,38 @@ export function TeamTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* 1. Active 6-Pokémon Party Showcase */}
+      {/* Sub-tab Switcher: Party/Box vs Wonder Trade */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setSubTab('team')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            subTab === 'team'
+              ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
+              : 'text-slate-400'
+          }`}
+        >
+          ⚔️ 队伍与箱子
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('trade')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            subTab === 'trade'
+              ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
+              : 'text-slate-400'
+          }`}
+        >
+          <Globe className="w-3.5 h-3.5" />
+          奇迹交换 ({state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}/{WONDER_TRADE_MAX_CHARGES})
+        </button>
+      </div>
+
+      {subTab === 'trade' ? (
+        <WonderTradePanel state={state} onWonderTrade={onWonderTrade} />
+      ) : (
+        <>
+          {/* 1. Active 6-Pokémon Party Showcase */}
       <section className="poke-card-active rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div>
@@ -252,6 +290,28 @@ export function TeamTab({
               {partySet.has(selectedMon.uid) ? '移回宝可梦箱' : '加入出战队伍'}
             </button>
 
+            <button
+              type="button"
+              onClick={() => onToggleLock(selectedMon.uid)}
+              className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                selectedMon.locked
+                  ? 'bg-amber-400/20 border-amber-400/55 text-amber-200'
+                  : 'bg-slate-800/70 border-white/15 text-slate-300'
+              }`}
+            >
+              {selectedMon.locked ? (
+                <>
+                  <Lock className="w-3 h-3" />
+                  已锁定
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3 h-3" />
+                  未锁定
+                </>
+              )}
+            </button>
+
             {partySet.has(selectedMon.uid) && (
               <button
                 type="button"
@@ -406,6 +466,11 @@ export function TeamTab({
                 {mon.megaId && (
                   <span className="absolute top-0.5 right-1 text-[8px]">💎</span>
                 )}
+                {!mon.megaId && mon.locked && (
+                  <span className="absolute top-0.5 right-1 text-[8px]" title="已锁定保护">
+                    🔒
+                  </span>
+                )}
                 <PokemonSprite
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
@@ -423,6 +488,8 @@ export function TeamTab({
           })}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

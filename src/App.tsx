@@ -25,6 +25,7 @@ import {
   setBuddyPokemon,
   summonRegionWeather,
   togglePartyMember,
+  togglePokemonLock,
   travelToRoute,
   updateAutoCatch,
   upgradeSupremeRank,
@@ -60,7 +61,8 @@ import {
   triggerDownloadAndInstall,
   type UpdateCheckResult,
 } from './engine/updater';
-import type { GameState } from './types/game';
+import { performWonderTrade } from './engine/wonderTrade';
+import type { GameState, WonderTradeRecord } from './types/game';
 
 type TabId = 'adventure' | 'map' | 'team' | 'raids' | 'shop';
 
@@ -257,6 +259,14 @@ export default function App() {
   const claimableMissionsCount = missionItems.filter(
     (m) => !m.claimed && m.current >= m.target
   ).length;
+
+  const handleWonderTrade = (uid: string, tier: 'normal' | 'premium'): WonderTradeRecord | null => {
+    const res = performWonderTrade(stateRef.current, uid, tier);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return res.record;
+  };
 
   const navItems: Array<{ id: TabId; label: string; icon: typeof Swords; badge?: boolean }> = [
     { id: 'adventure', label: '冒险', icon: Swords },
@@ -498,6 +508,8 @@ export default function App() {
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
+              onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
+              onWonderTrade={handleWonderTrade}
             />
           )}
 

@@ -1,0 +1,300 @@
+import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
+import type { GameState, OwnedPokemon, RegionId, WonderTradeRecord } from '../types/game';
+import { nextUid, pushLog } from './simulation';
+import { getCurrentLevelCap } from './stats';
+
+export const WONDER_TRADE_MAX_CHARGES = 5;
+export const WONDER_TRADE_REGEN_MS = 120_000;
+export const WONDER_TRADE_COIN_COST = 350;
+export const WONDER_TRADE_PREMIUM_COIN_COST = 1200;
+export const WONDER_TRADE_PITY_TARGET = 10;
+
+interface TradePartner {
+  name: string;
+  region: string;
+}
+
+const TRADE_PARTNERS: TradePartner[] = [
+  { name: '赤红', region: '关都·真新镇' },
+  { name: '青绿', region: '关都·常磐市' },
+  { name: '小霞', region: '关都·华蓝市' },
+  { name: '小刚', region: '关都·深灰市' },
+  { name: '阿响', region: '城都·若叶镇' },
+  { name: '小茜', region: '城都·满金市' },
+  { name: '阿渡', region: '城都·烟墨市' },
+  { name: '琴音', region: '城都·桧皮镇' },
+  { name: '大吾', region: '丰缘·绿岭市' },
+  { name: '米可利', region: '丰缘·琉璃市' },
+  { name: '小遥', region: '丰缘·未白镇' },
+  { name: '佑树', region: '丰缘·橙华市' },
+  { name: '竹兰', region: '神奥·神和镇' },
+  { name: '小光', region: '神奥·双叶镇' },
+  { name: '真司', region: '神奥·帷幕市' },
+  { name: '电次', region: '神奥·滨海市' },
+  { name: 'N', region: '合众·鹿子镇' },
+  { name: '透子', region: '合众·三曜市' },
+  { name: '艾莉丝', region: '合众·双龙市' },
+  { name: '嘉德丽雅', region: '合众·涟漪镇' },
+  { name: '卡露乃', region: '卡洛斯·密阿雷市' },
+  { name: '莎莉娜', region: '卡洛斯·朝香镇' },
+  { name: '艾岚', region: '卡洛斯·密阿雷市' },
+  { name: '得抚', region: '卡洛斯·映雪市' },
+];
+
+const STARTER_AND_PSEUDO_IDS = new Set<number>([
+  // Gen 1–6 starter lines
+  1, 2, 3, 4, 5, 6, 7, 8, 9,
+  152, 153, 154, 155, 156, 157, 158, 159, 160,
+  252, 253, 254, 255, 256, 257, 258, 259, 260,
+  387, 388, 389, 390, 391, 392, 393, 394, 395,
+  495, 496, 497, 498, 499, 500, 501, 502, 503,
+  650, 651, 652, 653, 654, 655, 656, 657, 658,
+  // Pseudo-legendary lines
+  147, 148, 149,
+  246, 247, 248,
+  371, 372, 373, 374, 375, 376,
+  443, 444, 445,
+  633, 634, 635,
+  704, 705, 706,
+  // Iconic trade / rare favorites
+  65, 68, 76, 94, 131, 132, 133, 142, 143, 175,
+  212, 230, 350, 447, 448, 479, 570, 636, 679,
+]);
+
+function pickWeightedSpecies(
+  pool: number[],
+  pokedex: GameState['pokedex'],
+  rng: () => number
+): number {
+  let totalWeight = 0;
+  const weights = pool.map((id) => {
+    const w = pokedex[id]?.caught ? 1 : 2.4;
+    totalWeight += w;
+    return w;
+  });
+  let roll = rng() * totalWeight;
+  for (let i = 0; i < pool.length; i += 1) {
+    roll -= weights[i];
+    if (roll <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+
+function genToRegion(gen: number): RegionId {
+  switch (gen) {
+    case 1:
+      return 'kanto';
+    case 2:
+      return 'johto';
+    case 3:
+      return 'hoenn';
+    case 4:
+      return 'sinnoh';
+    case 5:
+      return 'unova';
+    default:
+      return 'kalos';
+  }
+}
+
+export function canWonderTradePokemon(
+  state: GameState,
+  uid: string
+): { ok: boolean; reason?: string } {
+  if (state.collection.length <= 1) {
+    return { ok: false, reason: '至少需要保留 1 只宝可梦' };
+  }
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) {
+    return { ok: false, reason: '未找到该宝可梦' };
+  }
+  if (state.partyUids.includes(uid)) {
+    return { ok: false, reason: '出战队伍中的宝可梦不能交换，请先移回箱子' };
+  }
+  if (mon.locked) {
+    return { ok: false, reason: '已锁定的宝可梦受保护，请先解锁' };
+  }
+  return { ok: true };
+}
+
+export function performWonderTrade(
+  state: GameState,
+  uid: string,
+  tier: 'normal' | 'premium',
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; record: WonderTradeRecord } | null {
+  const check = canWonderTradePokemon(state, uid);
+  if (!check.ok) return null;
+
+  const sentMon = state.collection.find((p) => p.uid === uid);
+  if (!sentMon) return null;
+  const sentSp = POKEDEX[sentMon.speciesId];
+  if (!sentSp) return null;
+
+  // Handle payment
+  let nextCharges = state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES;
+  let nextRaidTickets = state.raidTickets;
+  let nextCoins = state.coins;
+  if (tier === 'normal') {
+    if (nextCharges > 0) {
+      nextCharges -= 1;
+    } else if (nextCoins >= WONDER_TRADE_COIN_COST) {
+      nextCoins -= WONDER_TRADE_COIN_COST;
+    } else {
+      return null;
+    }
+  } else {
+    if (nextRaidTickets > 0) {
+      nextRaidTickets -= 1;
+    } else if (nextCoins >= WONDER_TRADE_PREMIUM_COIN_COST) {
+      nextCoins -= WONDER_TRADE_PREMIUM_COIN_COST;
+    } else {
+      return null;
+    }
+  }
+
+  // Build Gen 1-6 pools (exclude exact sent species so you always receive something different)
+  const legendaryPool: number[] = [];
+  const rarePool: number[] = [];
+  const normalPool: number[] = [];
+  for (const sp of POKEDEX_LIST) {
+    if (sp.id === sentMon.speciesId) continue;
+    if (sp.isLegendary || sp.isMythical) {
+      legendaryPool.push(sp.id);
+    } else {
+      normalPool.push(sp.id);
+      if (STARTER_AND_PSEUDO_IDS.has(sp.id)) {
+        rarePool.push(sp.id);
+      }
+    }
+  }
+
+  const nextPity = (state.wonderTradePity ?? 0) + 1;
+  const isPity = nextPity >= WONDER_TRADE_PITY_TARGET;
+  const sentIsLegendary = Boolean(sentSp.isLegendary || sentSp.isMythical);
+
+  const legendaryChance =
+    (sentIsLegendary ? 0.25 : tier === 'premium' ? 0.08 : 0.015) + (isPity ? 0.03 : 0);
+  const rareChance =
+    isPity || sentMon.shiny || sentIsLegendary ? 1.0 : tier === 'premium' ? 0.55 : 0.2;
+  const baseShiny = tier === 'premium' ? 0.075 : 0.025;
+  const shinyChance = Math.min(
+    0.65,
+    baseShiny * (isPity ? 3 : 1) + (sentMon.shiny ? 0.28 : 0)
+  );
+
+  const tierRoll = rng();
+  let chosenPool = normalPool;
+  if (tierRoll < legendaryChance && legendaryPool.length > 0) {
+    chosenPool = legendaryPool;
+  } else if (tierRoll < legendaryChance + rareChance && rarePool.length > 0) {
+    chosenPool = rarePool;
+  }
+
+  const receivedSpeciesId = pickWeightedSpecies(chosenPool, state.pokedex, rng);
+  const receivedSp = POKEDEX[receivedSpeciesId];
+  const receivedShiny = rng() < shinyChance;
+
+  const cap = getCurrentLevelCap(state);
+  const rawLv = Math.round(sentMon.level * (0.85 + rng() * 0.35));
+  const receivedLevel = Math.max(5, Math.min(cap, rawLv));
+
+  const partner = TRADE_PARTNERS[Math.floor(rng() * TRADE_PARTNERS.length)] ?? TRADE_PARTNERS[0];
+
+  // Remove sent Pokémon, then fuse or insert received Pokémon
+  const remaining = state.collection.filter((p) => p.uid !== uid);
+  const existingIdx = remaining.findIndex((p) => p.speciesId === receivedSpeciesId);
+  const wasNewDex = !state.pokedex[receivedSpeciesId]?.caught;
+  let wasFusion = false;
+  let bonusStardust = tier === 'premium' ? 30 : 12;
+
+  const nextCollection = [...remaining];
+  if (existingIdx >= 0) {
+    const existing = nextCollection[existingIdx];
+    nextCollection[existingIdx] = {
+      ...existing,
+      stars: Math.min(10, existing.stars + 1),
+      shiny: existing.shiny || receivedShiny,
+      level: Math.max(existing.level, receivedLevel),
+      locked: existing.locked || receivedShiny,
+    };
+    wasFusion = true;
+    bonusStardust += 18;
+  } else {
+    const receivedMon: OwnedPokemon = {
+      uid: nextUid('wt'),
+      speciesId: receivedSpeciesId,
+      level: receivedLevel,
+      exp: 0,
+      shiny: receivedShiny,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      caughtAt: now,
+      caughtRegion: genToRegion(receivedSp.gen),
+      locked: receivedShiny || Boolean(receivedSp.isLegendary || receivedSp.isMythical),
+    };
+    nextCollection.push(receivedMon);
+  }
+
+  const prevDex = state.pokedex[receivedSpeciesId];
+  const nextPokedex = {
+    ...state.pokedex,
+    [receivedSpeciesId]: {
+      seen: true,
+      caught: true,
+      shinyCaught: Boolean(prevDex?.shinyCaught || receivedShiny),
+      count: (prevDex?.count ?? 0) + 1,
+    },
+  };
+
+  const record: WonderTradeRecord = {
+    id: nextUid('wtr'),
+    ts: now,
+    sentSpeciesId: sentMon.speciesId,
+    sentShiny: sentMon.shiny,
+    sentLevel: sentMon.level,
+    receivedSpeciesId,
+    receivedShiny,
+    receivedLevel,
+    partnerName: partner.name,
+    partnerRegion: partner.region,
+    wasNewDex,
+    wasFusion,
+    tier,
+  };
+
+  const nextHistory = [record, ...(state.wonderTradeHistory ?? [])].slice(0, 15);
+  const tagText = [
+    receivedShiny ? '✨闪光' : '',
+    wasNewDex ? '新图鉴' : wasFusion ? '融合升★' : '',
+  ]
+    .filter(Boolean)
+    .join('·');
+  const logKind = receivedShiny ? 'shiny' : 'system';
+  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：送出【${sentSp.name}】换回【${
+    receivedShiny ? '✨' : ''
+  }${receivedSp.name}】Lv.${receivedLevel}${tagText ? `（${tagText}）` : ''} +${bonusStardust}星尘！`;
+
+  return {
+    record,
+    state: {
+      ...state,
+      coins: nextCoins,
+      raidTickets: nextRaidTickets,
+      stardust: state.stardust + bonusStardust,
+      wonderTradeCharges: nextCharges,
+      wonderTradePity: isPity ? 0 : nextPity,
+      wonderTradeHistory: nextHistory,
+      collection: nextCollection,
+      pokedex: nextPokedex,
+      stats: {
+        ...state.stats,
+        totalShinies: state.stats.totalShinies + (receivedShiny ? 1 : 0),
+        totalWonderTrades: (state.stats.totalWonderTrades ?? 0) + 1,
+      },
+      logs: pushLog(state.logs, logKind, logText, now),
+    },
+  };
+}
