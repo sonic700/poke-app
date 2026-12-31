@@ -22,6 +22,7 @@ import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
 import type {
   ActiveBattle,
   BallId,
+  BattleKind,
   BattleTelemetryState,
   EnemyUnit,
   GameState,
@@ -55,6 +56,69 @@ const RAID_TICKET_REGEN_MS = 90_000; // 1 ticket every 90s up to 5 max
 
 export const RAID_MASTER_GAUGE_MAX = 100;
 export const RAID_MASTER_GAUGE_PER_MISS = 5;
+export const RAID_TICKET_COST = 450;
+
+/**
+ * Automatically buy missing raid tickets using coins when `autoBuyRaidTickets` is enabled.
+ * Returns the original state unchanged if already stocked, disabled, or coins are insufficient.
+ */
+export function ensureRaidTickets(
+  state: GameState,
+  needed: number,
+  now: number = Date.now()
+): GameState {
+  if (state.raidTickets >= needed) return state;
+  if (!state.autoBuyRaidTickets) return state;
+  const missing = needed - state.raidTickets;
+  const cost = missing * RAID_TICKET_COST;
+  if (state.coins < cost) return state;
+  return {
+    ...state,
+    coins: state.coins - cost,
+    raidTickets: state.raidTickets + missing,
+    logs: pushLog(
+      state.logs,
+      'raid',
+      `🎫 自动补购 ${missing} 张团战入场券（-${cost}金币）`,
+      now
+    ),
+  };
+}
+
+function tryContinueRaidLoop(
+  state: GameState,
+  finishedKind: BattleKind,
+  rng: () => number,
+  now: number
+): GameState {
+  const loop = state.farmLoopRaid;
+  if (!loop || loop.kind !== finishedKind) {
+    return { ...state, battle: spawnWildBattle(state, rng, now) };
+  }
+  const prevBattleId = state.battle?.id;
+  let next: GameState = state;
+  if (loop.kind === 'raid_legendary') {
+    next = startLegendaryRaid(state, loop.raidId, rng, now, loop.tier ?? 0);
+  } else if (loop.kind === 'raid_mega') {
+    next = startWeatherMegaRaid(state, loop.raidId);
+  } else if (loop.kind === 'raid_shiny') {
+    next = startShinyRaid(state, loop.raidId, rng, now);
+  }
+  if (next.battle && next.battle.kind === loop.kind && next.battle.id !== prevBattleId) {
+    return next;
+  }
+  const stopped: GameState = {
+    ...state,
+    farmLoopRaid: null,
+    logs: pushLog(
+      state.logs,
+      'raid',
+      '⏹ 团战连刷已自动停止（入场券/金币不足或条件变更），已返回野外路线。',
+      now
+    ),
+  };
+  return { ...stopped, battle: spawnWildBattle(stopped, rng, now) };
+}
 
 export function getHuntingChainBonus(chain: number): {
   shinyMult: number;
@@ -976,16 +1040,20 @@ export function stepGameState(
         }
         battle.capturePhase = cp;
       } else {
-        // Done with capture celebration/escape -> immediately spawn next wild encounter!
-        state.battle = spawnWildBattle(state, rng, now);
-        const nextEnemy = state.battle.enemyQueue[0];
-        if (nextEnemy && !state.pokedex[nextEnemy.speciesId]?.seen) {
-          state.pokedex = {
-            ...state.pokedex,
+        // Done with capture celebration/escape -> continue raid loop if active, otherwise spawn next wild encounter!
+        const nextState =
+          battle.kind === 'raid_legendary' || battle.kind === 'raid_shiny'
+            ? tryContinueRaidLoop({ ...state, battle }, battle.kind, rng, now)
+            : { ...state, battle: spawnWildBattle(state, rng, now) };
+        const nextEnemy =
+          nextState.battle?.kind === 'wild' ? nextState.battle.enemyQueue[0] : undefined;
+        if (nextEnemy && !nextState.pokedex[nextEnemy.speciesId]?.seen) {
+          nextState.pokedex = {
+            ...nextState.pokedex,
             [nextEnemy.speciesId]: { seen: true, caught: false, shinyCaught: false, count: 0 },
           };
         }
-        return state;
+        return nextState;
       }
     }
     state.battle = battle;
@@ -1141,6 +1209,19 @@ export function stepGameState(
         battle.lastEffectColor = hit.isCrit ? '#fde047' : '#f8fafc';
       }
 
+      if (finalDmg > 0) {
+        battle.zeroDamageStreak = 0;
+      } else {
+        battle.zeroDamageStreak = (battle.zeroDamageStreak ?? 0) + 1;
+        if (battle.zeroDamageStreak >= 6) {
+          const struggleDmg = Math.max(10, Math.round(activeEnemy.maxHp * 0.12));
+          activeEnemy.hp = Math.max(0, activeEnemy.hp - struggleDmg);
+          battle.zeroDamageStreak = 0;
+          battle.lastEffectText = `💥 挣扎破局 -${struggleDmg}`;
+          battle.lastEffectColor = '#fde047';
+        }
+      }
+
       if (finalDmg > 0 && activeEnemy.hp > 0 && !battle.enemyStatus) {
         const inflicted = rollInflictStatus(hit.attackType, activeEnemy.types, rng);
         if (inflicted) {
@@ -1280,6 +1361,22 @@ export function stepGameState(
       battle.lastEnemyHitAt = now;
       battle.nextEnemyAttackMs = nextEnemyCd;
 
+      if (finalEnemyDmg > 0) {
+        battle.zeroDamageStreak = 0;
+      } else {
+        battle.zeroDamageStreak = (battle.zeroDamageStreak ?? 0) + 1;
+        if (battle.zeroDamageStreak >= 6) {
+          const struggleDmg = Math.max(10, Math.round(maxHpCur * 0.12));
+          battle.partyHp[battle.activeSlot] = Math.max(
+            0,
+            (battle.partyHp[battle.activeSlot] ?? 0) - struggleDmg
+          );
+          battle.zeroDamageStreak = 0;
+          battle.lastEffectText = `💥 挣扎破局 -${struggleDmg}`;
+          battle.lastEffectColor = '#fde047';
+        }
+      }
+
       if (finalEnemyDmg > 0 && battle.partyHp[battle.activeSlot] > 0 && !battle.playerStatus) {
         const inflicted = rollInflictStatus(hit.attackType, pStats.types, rng);
         if (inflicted) {
@@ -1334,12 +1431,22 @@ export function stepGameState(
         );
       }
     } else if (battle.kind.startsWith('raid')) {
-      state.logs = pushLog(
-        state.logs,
-        'raid',
-        `💀 【${battle.title}】${timedOut ? '团体战超时' : '全队阵亡'}！建议升级「传说讨伐徽章」或换克制 6 人队再战！`,
-        now
-      );
+      if (state.farmLoopRaid?.kind === battle.kind) {
+        state.farmLoopRaid = null;
+        state.logs = pushLog(
+          state.logs,
+          'raid',
+          '⚠️ 团战挑战失利，已自动停止连刷并回到野外路线。',
+          now
+        );
+      } else {
+        state.logs = pushLog(
+          state.logs,
+          'raid',
+          `💀 【${battle.title}】${timedOut ? '团体战超时' : '全队阵亡'}！建议升级「传说讨伐徽章」或换克制 6 人队再战！`,
+          now
+        );
+      }
     } else if (battle.kind === 'elite') {
       state.logs = pushLog(
         state.logs,
@@ -1608,8 +1715,7 @@ export function stepGameState(
         };
         state = awardPartyExp(state, raidExpGain, now);
       }
-      state.battle = spawnWildBattle(state, rng, now);
-      return state;
+      return tryContinueRaidLoop({ ...state, battle }, 'raid_mega', rng, now);
     }
 
     if (battle.kind === 'raid_shiny') {
@@ -1676,8 +1782,7 @@ export function stepGameState(
         state.battle = battle;
         return state;
       }
-      state.battle = spawnWildBattle(state, rng, now);
-      return state;
+      return tryContinueRaidLoop({ ...state, battle }, 'raid_shiny', rng, now);
     }
 
     if (battle.kind === 'raid_legendary') {
@@ -1772,8 +1877,7 @@ export function stepGameState(
         state.battle = battle;
         return state;
       }
-      state.battle = spawnWildBattle(state, rng, now);
-      return state;
+      return tryContinueRaidLoop({ ...state, battle }, 'raid_legendary', rng, now);
     }
   }
 
@@ -1982,7 +2086,8 @@ export function startLegendaryRaid(
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
     };
   }
-  if (state.raidTickets < raid.ticketCost) return state;
+  const prepared = ensureRaidTickets(state, raid.ticketCost, now);
+  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const cfg = RAID_TIER_CONFIG[tier];
   const dailyBonus = getRaidDailyBonuses(raid.id, now);
   const level = Math.min(250, raid.level + cfg.lvBonus);
@@ -1990,7 +2095,7 @@ export function startLegendaryRaid(
   const shiny = cfg.unlocksShiny
     ? true
     : rng() <
-      computeShinyChance(state, raid.regionId, { moonNow: now }) * 2.5 * dailyBonus.shinyMult;
+      computeShinyChance(prepared, raid.regionId, { moonNow: now }) * 2.5 * dailyBonus.shinyMult;
   const enemy = buildEnemyUnit(
     raid.speciesId,
     level,
@@ -1999,10 +2104,11 @@ export function startLegendaryRaid(
   );
   const displayName = (raid.formId && SPECIAL_FORMS[raid.formId]?.name) || enemy.name;
   return {
-    ...state,
-    raidTickets: state.raidTickets - raid.ticketCost,
+    ...prepared,
+    farmLoopGymId: null,
+    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      state,
+      prepared,
       'raid_legendary',
       `${displayName} 团体战 · ${cfg.label}`,
       [enemy],
@@ -2015,7 +2121,7 @@ export function startLegendaryRaid(
       }
     ),
     logs: pushLog(
-      state.logs,
+      prepared.logs,
       'raid',
       `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
       now
@@ -2033,16 +2139,18 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`),
     };
   }
-  if (state.raidTickets < raid.ticketCost) return state;
+  const prepared = ensureRaidTickets(state, raid.ticketCost);
+  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const enemy = buildEnemyUnit(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
     megaId: raid.megaId,
     hpMult: Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10,
   });
   return {
-    ...state,
-    raidTickets: state.raidTickets - raid.ticketCost,
+    ...prepared,
+    farmLoopGymId: null,
+    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      state,
+      prepared,
       'raid_mega',
       `${enemy.name} · Mega石战`,
       [enemy],
@@ -2054,7 +2162,7 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
       }
     ),
     logs: pushLog(
-      state.logs,
+      prepared.logs,
       'raid',
       `💎 天气共鸣！消耗 ${raid.ticketCost} 张团体战券挑战【${enemy.name}】争夺进化石！`
     ),
@@ -2076,7 +2184,8 @@ export function startShinyRaid(
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
     };
   }
-  if (state.raidTickets < raid.ticketCost) return state;
+  const prepared = ensureRaidTickets(state, raid.ticketCost, now);
+  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const shiny = rng() < raid.shinyChance;
   const enemy = buildEnemyUnit(
     raid.speciesId,
@@ -2085,10 +2194,11 @@ export function startShinyRaid(
     { shiny, hpMult: raid.hpMult }
   );
   return {
-    ...state,
-    raidTickets: state.raidTickets - raid.ticketCost,
+    ...prepared,
+    farmLoopGymId: null,
+    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      state,
+      prepared,
       'raid_shiny',
       `${shiny ? '✨闪光 ' : ''}${enemy.name} 闪光团战`,
       [enemy],
@@ -2100,7 +2210,7 @@ export function startShinyRaid(
       }
     ),
     logs: pushLog(
-      state.logs,
+      prepared.logs,
       'raid',
       `✨ 消耗 ${raid.ticketCost} 张团体战券，开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 闪光团体战（25% 闪光率）！`,
       now

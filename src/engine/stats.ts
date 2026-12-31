@@ -529,6 +529,11 @@ export function calculateDamage(
       spAttack: attacker.spAttack ?? attacker.attack,
       defense: defender.defense,
       spDefense: defender.spDefense ?? defender.defense,
+    },
+    {
+      defenderAbilityId: defender.abilityId,
+      defenderMegaId: defender.megaId,
+      weather,
     }
   );
   const offStat =
@@ -540,50 +545,52 @@ export function calculateDamage(
       ? (defender.spDefense ?? defender.defense)
       : defender.defense;
 
-  // Defender ability immunities
-  if (defender.abilityId === 'levitate' && picked.move.type === 'ground') {
-    return {
-      damage: 0,
-      mult: 0,
-      moveName: picked.move.name,
-      attackType: picked.move.type,
-      isCrit: false,
-      drainPct: 0,
-      blockedText: '🎈 飘浮免疫了地面招式!',
-    };
-  }
-  if (defender.abilityId === 'water_absorb' && picked.move.type === 'water') {
-    return {
-      damage: 0,
-      mult: 0,
-      moveName: picked.move.name,
-      attackType: picked.move.type,
-      isCrit: false,
-      drainPct: 0,
-      blockedText: '💧 储水吸收了水招!',
-    };
-  }
-  if (defender.abilityId === 'flash_fire' && picked.move.type === 'fire') {
-    return {
-      damage: 0,
-      mult: 0,
-      moveName: picked.move.name,
-      attackType: picked.move.type,
-      isCrit: false,
-      drainPct: 0,
-      blockedText: '🔥 引火吸收了火招!',
-    };
-  }
-  if (defender.abilityId === 'volt_absorb' && picked.move.type === 'electric') {
-    return {
-      damage: 0,
-      mult: 0,
-      moveName: picked.move.name,
-      attackType: picked.move.type,
-      isCrit: false,
-      drainPct: 0,
-      blockedText: '⚡ 蓄电吸收了电招!',
-    };
+  // Defender ability immunities (bypassed by Struggle / ignoreImmunity)
+  if (!picked.ignoreImmunity) {
+    if (defender.abilityId === 'levitate' && picked.move.type === 'ground') {
+      return {
+        damage: 0,
+        mult: 0,
+        moveName: picked.move.name,
+        attackType: picked.move.type,
+        isCrit: false,
+        drainPct: 0,
+        blockedText: '🎈 飘浮免疫了地面招式!',
+      };
+    }
+    if (defender.abilityId === 'water_absorb' && picked.move.type === 'water') {
+      return {
+        damage: 0,
+        mult: 0,
+        moveName: picked.move.name,
+        attackType: picked.move.type,
+        isCrit: false,
+        drainPct: 0,
+        blockedText: '💧 储水吸收了水招!',
+      };
+    }
+    if (defender.abilityId === 'flash_fire' && picked.move.type === 'fire') {
+      return {
+        damage: 0,
+        mult: 0,
+        moveName: picked.move.name,
+        attackType: picked.move.type,
+        isCrit: false,
+        drainPct: 0,
+        blockedText: '🔥 引火吸收了火招!',
+      };
+    }
+    if (defender.abilityId === 'volt_absorb' && picked.move.type === 'electric') {
+      return {
+        damage: 0,
+        mult: 0,
+        moveName: picked.move.name,
+        attackType: picked.move.type,
+        isCrit: false,
+        drainPct: 0,
+        blockedText: '⚡ 蓄电吸收了电招!',
+      };
+    }
   }
 
   let modExtraMult = extraMult;
@@ -620,17 +627,27 @@ export function calculateDamage(
   const lv = Math.max(1, attacker.level);
   const base = (((2 * lv) / 5 + 2) * picked.move.power * (offStat / Math.max(1, defStat))) / 50 + 2;
   const hasStab = attacker.types.includes(picked.move.type);
-  const stab = hasStab ? (attacker.abilityId === 'adaptability' ? 2.0 : 1.5) : 1.0;
+  const stab = picked.ignoreImmunity
+    ? 1.0
+    : hasStab
+      ? attacker.abilityId === 'adaptability'
+        ? 2.0
+        : 1.5
+      : 1.0;
   const critChance = 0.0625 + (picked.move.critBonus ?? 0);
   const isCrit = rng() < critChance;
   const critMult = isCrit ? 1.5 : 1.0;
-  const primalRes = applyPrimalAbilityMult(picked.move.type, defender.types, defender.megaId);
-  const eff = picked.effectiveness * primalRes.mult;
+  const primalRes = picked.ignoreImmunity
+    ? { mult: 1, blockedText: undefined }
+    : applyPrimalAbilityMult(picked.move.type, defender.types, defender.megaId);
+  const eff = picked.ignoreImmunity ? 1 : picked.effectiveness * primalRes.mult;
   const wMult = weatherDamageMult(picked.move.type, weather);
   const rand = 0.85 + rng() * 0.15;
 
   const damage =
-    eff === 0 ? 0 : Math.max(1, Math.round(base * stab * critMult * eff * wMult * rand * modExtraMult));
+    !picked.ignoreImmunity && eff === 0
+      ? 0
+      : Math.max(1, Math.round(base * stab * critMult * eff * wMult * rand * modExtraMult));
 
   return {
     damage,
@@ -639,7 +656,7 @@ export function calculateDamage(
     attackType: picked.move.type,
     isCrit,
     drainPct: picked.move.drainPct ?? 0,
-    blockedText: eff === 0 ? primalRes.blockedText : undefined,
+    blockedText: !picked.ignoreImmunity && eff === 0 ? primalRes.blockedText : undefined,
   };
 }
 

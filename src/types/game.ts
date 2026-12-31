@@ -133,6 +133,12 @@ export type BattleKind =
   | 'raid_shiny'
   | 'elite';
 
+export interface FarmLoopRaid {
+  kind: 'raid_legendary' | 'raid_mega' | 'raid_shiny';
+  raidId: string;
+  tier?: number;
+}
+
 export interface ActiveBattle {
   id: string;
   kind: BattleKind;
@@ -171,6 +177,7 @@ export interface ActiveBattle {
   lastEnemyHitAt?: number;
   rewardSummary?: string;
   pausedForShiny?: boolean;
+  zeroDamageStreak?: number;
   raidTier?: number;
   bossRage?: number;
   bossRageMoveName?: string;
@@ -431,6 +438,8 @@ export interface GameState {
   activeRegionId: RegionId;
   activeRouteId: string;
   farmLoopGymId?: string | null;
+  farmLoopRaid?: FarmLoopRaid | null;
+  autoBuyRaidTickets?: boolean;
   weatherByRegion: Record<RegionId, WeatherType>;
   weatherTimerMs: number;
 

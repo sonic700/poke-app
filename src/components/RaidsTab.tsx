@@ -1,5 +1,5 @@
 import { Check, CloudLightning, Flame, Gem, Lock, Swords, Ticket } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
@@ -15,7 +15,7 @@ import {
   RAID_TIER_CONFIG,
   validateBossParty,
 } from '../engine/stats';
-import type { GameState, RegionId } from '../types/game';
+import type { FarmLoopRaid, GameState, RegionId } from '../types/game';
 import { BattleTowerPanel } from './BattleTowerPanel';
 import { EliteTiersPanel } from './EliteTiersPanel';
 import { PokemonSprite } from './PokemonSprite';
@@ -26,6 +26,8 @@ interface RaidsTabProps {
   onStartMegaRaid: (raidId: string) => void;
   onStartShinyRaid?: (raidId: string) => void;
   onBuyRaidTicket: () => void;
+  onToggleAutoBuyRaidTickets?: () => void;
+  onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
   onSummonWeather: (regionId: RegionId) => void;
   onStartTower: () => void;
   onFightTowerFloor: () => void;
@@ -65,6 +67,8 @@ export function RaidsTab({
   onStartMegaRaid,
   onStartShinyRaid,
   onBuyRaidTicket,
+  onToggleAutoBuyRaidTickets,
+  onSetFarmLoopRaid,
   onSummonWeather,
   onStartTower,
   onFightTowerFloor,
@@ -77,6 +81,41 @@ export function RaidsTab({
   const [legFilter, setLegFilter] = useState<'leg_mega' | 'special_form' | 'all' | RegionId>('all');
   const [megaFilter, setMegaFilter] = useState<'all' | 'ready' | 'missing'>('all');
   const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
+  const [highlightedRaidId, setHighlightedRaidId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  const canAffordTickets = (cost: number) =>
+    state.raidTickets >= cost ||
+    (Boolean(state.autoBuyRaidTickets) && state.coins >= (cost - state.raidTickets) * 450);
+
+  const jumpToLegendaryRaid = (raid: (typeof LEGENDARY_RAIDS)[number]) => {
+    setTab('legendary');
+    setLegFilter(
+      raid.tier === 'legendary_mega' ? 'leg_mega' : raid.formId ? 'special_form' : raid.regionId
+    );
+    setHighlightedRaidId(raid.id);
+    if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      document.getElementById(`raid-card-${raid.id}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 60);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedRaidId((cur) => (cur === raid.id ? null : cur));
+    }, 2600);
+  };
+
+  const activeLoop = state.farmLoopRaid ?? null;
   const kalosCleared = state.clearedRegions.includes('kalos');
   const dailyFeatured = getDailyFeaturedRaids();
   const dailyShinyRaids = getDailyShinyRaids();
@@ -108,27 +147,42 @@ export function RaidsTab({
     <div className="flex flex-col gap-3 p-3 pb-4">
       {/* Header: Raid Tickets & Supreme Gems */}
       <section className="poke-card-active rounded-2xl p-3 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0">
             <div className="text-sm font-black text-amber-200 flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-orange-400" />
+              <Flame className="w-4 h-4 text-orange-400 shrink-0" />
               传说神兽 & 天气 Mega 团体战
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums flex items-center gap-2">
+            <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums flex items-center gap-2 flex-wrap">
               <span className="text-amber-300 font-bold">🎫 入场券 {state.raidTickets}/5</span>
               <span className="text-purple-300 font-bold">💠 至尊宝石 {state.supremeGems}</span>
               <span>胜场 {state.stats.totalRaidsWon}</span>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={state.coins < 450 || state.raidTickets >= 10}
-            onClick={onBuyRaidTicket}
-            className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 disabled:opacity-40 text-[10px] font-black text-amber-200 flex items-center gap-1 shrink-0 active:scale-95"
-          >
-            <Ticket className="w-3 h-3" />
-            买券(450金)
-          </button>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={state.coins < 450 || state.raidTickets >= 10}
+              onClick={onBuyRaidTicket}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 disabled:opacity-40 text-[10px] font-black text-amber-200 flex items-center gap-1 shrink-0 active:scale-95"
+            >
+              <Ticket className="w-3 h-3" />
+              买券(450金)
+            </button>
+            {onToggleAutoBuyRaidTickets && (
+              <button
+                type="button"
+                onClick={onToggleAutoBuyRaidTickets}
+                className={`px-2 py-0.5 rounded-lg border text-[9px] font-black whitespace-nowrap active:scale-95 ${
+                  state.autoBuyRaidTickets
+                    ? 'bg-emerald-500/22 border-emerald-400/60 text-emerald-200'
+                    : 'bg-white/5 border-white/15 text-slate-300'
+                }`}
+              >
+                {`🎫 自动买券: ${state.autoBuyRaidTickets ? '开' : '关'}`}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Master Ball Pity Gauge */}
@@ -174,10 +228,19 @@ export function RaidsTab({
         </div>
         <div className="grid grid-cols-2 gap-1.5 text-[9.5px]">
           {rewardBoostRaid && (
-            <div className="p-1.5 rounded-xl bg-black/40 border border-amber-400/35 flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => jumpToLegendaryRaid(rewardBoostRaid)}
+              className="p-1.5 rounded-xl bg-black/40 border border-amber-400/35 hover:border-amber-300/80 flex items-center gap-1.5 min-w-0 text-left transition active:scale-[0.98]"
+            >
               <PokemonSprite speciesId={rewardBoostRaid.speciesId} megaId={rewardBoostRaid.megaId} formId={rewardBoostRaid.formId} size={32} />
-              <div className="min-w-0">
-                <div className="text-amber-300 font-black">🔥 今日 2× 奖励</div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-amber-300 font-black truncate">🔥 今日 2× 奖励</span>
+                  <span className="px-1 py-[0.5px] rounded bg-amber-400/20 border border-amber-300/45 text-[7.5px] font-black text-amber-100 shrink-0">
+                    定位 →
+                  </span>
+                </div>
                 <div className="text-white font-bold truncate">
                   {rewardBoostRaid.megaId
                     ? MEGA_FORMS[rewardBoostRaid.megaId].name
@@ -186,13 +249,22 @@ export function RaidsTab({
                       : POKEDEX[rewardBoostRaid.speciesId]?.name}
                 </div>
               </div>
-            </div>
+            </button>
           )}
           {shinyBoostRaid && (
-            <div className="p-1.5 rounded-xl bg-black/40 border border-fuchsia-400/35 flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => jumpToLegendaryRaid(shinyBoostRaid)}
+              className="p-1.5 rounded-xl bg-black/40 border border-fuchsia-400/35 hover:border-fuchsia-300/80 flex items-center gap-1.5 min-w-0 text-left transition active:scale-[0.98]"
+            >
               <PokemonSprite speciesId={shinyBoostRaid.speciesId} megaId={shinyBoostRaid.megaId} formId={shinyBoostRaid.formId} size={32} shiny />
-              <div className="min-w-0">
-                <div className="text-fuchsia-300 font-black">✨ 今日 3× 闪光</div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-fuchsia-300 font-black truncate">✨ 今日 3× 闪光</span>
+                  <span className="px-1 py-[0.5px] rounded bg-fuchsia-400/20 border border-fuchsia-300/45 text-[7.5px] font-black text-fuchsia-100 shrink-0">
+                    定位 →
+                  </span>
+                </div>
                 <div className="text-white font-bold truncate">
                   {shinyBoostRaid.megaId
                     ? MEGA_FORMS[shinyBoostRaid.megaId].name
@@ -201,7 +273,7 @@ export function RaidsTab({
                       : POKEDEX[shinyBoostRaid.speciesId]?.name}
                 </div>
               </div>
-            </div>
+            </button>
           )}
         </div>
       </section>
@@ -215,7 +287,9 @@ export function RaidsTab({
           {dailyShinyRaids.map((raid) => {
             const sp = POKEDEX[raid.speciesId];
             const reg = REGION_MAP[raid.regionId];
-            const canFight = partyRule.ok && state.raidTickets >= raid.ticketCost;
+            const canFight = partyRule.ok && canAffordTickets(raid.ticketCost);
+            const isLoopingThis =
+              activeLoop?.kind === 'raid_shiny' && activeLoop.raidId === raid.id;
             return (
               <div
                 key={raid.id}
@@ -228,18 +302,45 @@ export function RaidsTab({
                 <div className="text-[8.5px] text-slate-300 tabular-nums leading-tight">
                   Lv.{raid.level} · {reg.name.replace('地区', '')}
                 </div>
-                <button
-                  type="button"
-                  disabled={!canFight}
-                  onClick={() => onStartShinyRaid?.(raid.id)}
-                  className={`mt-1 w-full py-1 px-1 rounded-lg text-[8.5px] font-black transition active:scale-95 ${
-                    canFight
-                      ? 'bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950'
-                      : 'bg-white/6 text-slate-500'
-                  }`}
-                >
-                  ✨ 讨伐({raid.ticketCost}券)
-                </button>
+                <div className="mt-1 flex flex-col gap-1 w-full">
+                  <button
+                    type="button"
+                    disabled={!canFight}
+                    onClick={() => onStartShinyRaid?.(raid.id)}
+                    className={`w-full py-1 px-1 rounded-lg text-[8.5px] font-black transition active:scale-95 ${
+                      canFight
+                        ? 'bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950'
+                        : 'bg-white/6 text-slate-500'
+                    }`}
+                  >
+                    ✨ 讨伐({raid.ticketCost}券)
+                  </button>
+                  {onSetFarmLoopRaid &&
+                    (isLoopingThis ? (
+                      <button
+                        type="button"
+                        onClick={() => onSetFarmLoopRaid(null)}
+                        className="w-full py-0.5 px-1 rounded-lg bg-rose-500/25 border border-rose-400/60 text-[8.5px] font-black text-rose-100 active:scale-95"
+                      >
+                        ⏹ 停刷
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canFight}
+                        onClick={() =>
+                          onSetFarmLoopRaid({ kind: 'raid_shiny', raidId: raid.id })
+                        }
+                        className={`w-full py-0.5 px-1 rounded-lg border text-[8.5px] font-black active:scale-95 ${
+                          canFight
+                            ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
+                            : 'bg-white/5 border-white/10 text-slate-500'
+                        }`}
+                      >
+                        🔁 连刷
+                      </button>
+                    ))}
+                </div>
               </div>
             );
           })}
@@ -381,7 +482,11 @@ export function RaidsTab({
             );
             const cleared = state.raidTierCleared?.[raid.id] ?? -1;
             const selectedTier = selectedTierByRaid[raid.id] ?? 0;
-            const canFight = unlocked && partyRule.ok && state.raidTickets >= raid.ticketCost;
+            const canFight = unlocked && partyRule.ok && canAffordTickets(raid.ticketCost);
+            const isLoopingThis =
+              activeLoop?.kind === 'raid_legendary' &&
+              activeLoop.raidId === raid.id &&
+              (activeLoop.tier ?? 0) === selectedTier;
             const types = mega ? mega.types : specialForm ? specialForm.types : sp.types;
             const isDailyReward = raid.id === dailyFeatured.legendaryRaidId;
             const isDailyShiny = raid.id === dailyFeatured.shinyBoostRaidId;
@@ -395,6 +500,7 @@ export function RaidsTab({
             return (
               <div
                 key={raid.id}
+                id={`raid-card-${raid.id}`}
                 className={`rounded-2xl p-2.5 border transition ${
                   raid.tier === 'legendary_mega'
                     ? 'bg-gradient-to-r from-purple-950/60 via-slate-900 to-amber-950/45 border-amber-400/55'
@@ -403,7 +509,11 @@ export function RaidsTab({
                       : isDailyReward || isDailyShiny
                         ? 'bg-gradient-to-r from-amber-950/45 via-slate-900 to-fuchsia-950/35 border-amber-400/50'
                         : 'poke-card'
-                } ${!unlocked ? 'opacity-55' : ''}`}
+                } ${!unlocked ? 'opacity-55' : ''} ${
+                  highlightedRaidId === raid.id
+                    ? 'ring-2 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.55)]'
+                    : ''
+                }`}
               >
                 <div className="flex items-start gap-2.5">
                   <div className="p-1 rounded-xl bg-black/45 border border-white/10 shrink-0">
@@ -518,35 +628,66 @@ export function RaidsTab({
                       </div>
                     )}
 
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
                       <div className="text-[9px] text-amber-200/90 tabular-nums">
                         +{raid.rewardCoins}金 · +{raid.rewardStardust}星尘
                         {raid.rewardSupremeGems > 0 && ` · +${raid.rewardSupremeGems}💠`}
                       </div>
-                      <button
-                        type="button"
-                        disabled={!canFight}
-                        onClick={() => onStartLegendaryRaid(raid.id, selectedTier)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 shrink-0 active:scale-95 ${
-                          canFight
-                            ? 'bg-gradient-to-r from-amber-400 to-rose-400 text-slate-950'
-                            : 'bg-white/6 text-slate-500'
-                        }`}
-                      >
-                        {!partyRule.ok ? (
-                          <>限队超限</>
-                        ) : !unlocked ? (
-                          <>
-                            <Lock className="w-3 h-3" />
-                            {raid.requiresKalosLeague ? '通卡洛斯联盟' : `${raid.requiredBadges}徽章`}
-                          </>
-                        ) : (
-                          <>
-                            <Swords className="w-3 h-3" />
-                            讨伐({raid.ticketCost}券)
-                          </>
-                        )}
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0 ml-auto">
+                        <button
+                          type="button"
+                          disabled={!canFight}
+                          onClick={() => onStartLegendaryRaid(raid.id, selectedTier)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 shrink-0 active:scale-95 ${
+                            canFight
+                              ? 'bg-gradient-to-r from-amber-400 to-rose-400 text-slate-950'
+                              : 'bg-white/6 text-slate-500'
+                          }`}
+                        >
+                          {!partyRule.ok ? (
+                            <>限队超限</>
+                          ) : !unlocked ? (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              {raid.requiresKalosLeague ? '通卡洛斯联盟' : `${raid.requiredBadges}徽章`}
+                            </>
+                          ) : (
+                            <>
+                              <Swords className="w-3 h-3" />
+                              讨伐({raid.ticketCost}券)
+                            </>
+                          )}
+                        </button>
+                        {onSetFarmLoopRaid &&
+                          (isLoopingThis ? (
+                            <button
+                              type="button"
+                              onClick={() => onSetFarmLoopRaid(null)}
+                              className="px-2 py-1.5 rounded-xl bg-rose-500/25 border border-rose-400/60 text-[10px] font-black text-rose-100 shrink-0 active:scale-95"
+                            >
+                              ⏹ 停刷
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canFight}
+                              onClick={() =>
+                                onSetFarmLoopRaid({
+                                  kind: 'raid_legendary',
+                                  raidId: raid.id,
+                                  tier: selectedTier,
+                                })
+                              }
+                              className={`px-2 py-1.5 rounded-xl border text-[10px] font-black shrink-0 active:scale-95 ${
+                                canFight
+                                  ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
+                                  : 'bg-white/5 border-white/10 text-slate-500'
+                              }`}
+                            >
+                              🔁 连刷
+                            </button>
+                          ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -596,7 +737,10 @@ export function RaidsTab({
             const weatherMatches = curWeather === raid.weather;
             const owned = state.ownedMegaStones.includes(raid.megaId);
             const reqMeta = WEATHER_META[raid.weather];
-            const canFight = partyRule.ok && regUnlocked && weatherMatches && state.raidTickets >= raid.ticketCost;
+            const canFight =
+              partyRule.ok && regUnlocked && weatherMatches && canAffordTickets(raid.ticketCost);
+            const isLoopingThis =
+              activeLoop?.kind === 'raid_mega' && activeLoop.raidId === raid.id;
 
             return (
               <div
@@ -627,12 +771,12 @@ export function RaidsTab({
                       <Gem className="w-3 h-3" />
                       掉落：{mega.stoneName}
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-1.5">
+                    <div className="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
                       <span className="text-[9.5px]" style={{ color: reqMeta.color }}>
                         {reg.name} · 需 {reqMeta.icon} {reqMeta.name}
                         {weatherMatches ? ' ✓已就绪' : `（当前${WEATHER_META[curWeather].name}）`}
                       </span>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1 flex-wrap justify-end shrink-0 ml-auto">
                         {regUnlocked && !weatherMatches && (
                           <button
                             type="button"
@@ -656,6 +800,31 @@ export function RaidsTab({
                         >
                           {!partyRule.ok ? '限队超限' : !regUnlocked ? '未解锁地区' : weatherMatches ? `挑战(${raid.ticketCost}券)` : '等天气'}
                         </button>
+                        {onSetFarmLoopRaid &&
+                          (isLoopingThis ? (
+                            <button
+                              type="button"
+                              onClick={() => onSetFarmLoopRaid(null)}
+                              className="px-2 py-1 rounded-lg bg-rose-500/25 border border-rose-400/60 text-[9.5px] font-black text-rose-100 active:scale-95"
+                            >
+                              ⏹ 停刷
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canFight}
+                              onClick={() =>
+                                onSetFarmLoopRaid({ kind: 'raid_mega', raidId: raid.id })
+                              }
+                              className={`px-2 py-1 rounded-lg border text-[9.5px] font-black active:scale-95 ${
+                                canFight
+                                  ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
+                                  : 'bg-white/5 border-white/10 text-slate-500'
+                              }`}
+                            >
+                              🔁 连刷
+                            </button>
+                          ))}
                       </div>
                     </div>
                   </div>

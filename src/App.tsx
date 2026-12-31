@@ -27,13 +27,17 @@ import {
   evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
+  movePartyMemberToLead,
   renameTrainer,
+  reorderPartyMember,
   saveTeamPreset,
   setBuddyPokemon,
   setFarmLoopGym,
+  setFarmLoopRaid,
   setHuntingTarget,
   summonRegionWeather,
   switchPokemonForm,
+  toggleAutoBuyRaidTickets,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -717,6 +721,7 @@ export default function App() {
                 )
               }
               onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
+              onSetFarmLoopRaid={(loop) => setState((prev) => setFarmLoopRaid(prev, loop))}
               onTapBattleAssist={() => setState((prev) => tapBattleAssist(prev).state)}
             />
           )}
@@ -764,6 +769,10 @@ export default function App() {
               boxFilter={teamBoxFilter}
               onChangeBoxFilter={setTeamBoxFilter}
               onToggleParty={(uid) => setState((prev) => togglePartyMember(prev, uid))}
+              onReorderParty={(fromIdx, toIdx) =>
+                setState((prev) => reorderPartyMember(prev, fromIdx, toIdx))
+              }
+              onMovePartyToLead={(uid) => setState((prev) => movePartyMemberToLead(prev, uid))}
               onSetBuddy={(uid) => setState((prev) => setBuddyPokemon(prev, uid))}
               onEquipMega={(uid, megaId) => setState((prev) => equipMegaStone(prev, uid, megaId))}
               onSwitchForm={(uid, formId) => setState((prev) => switchPokemonForm(prev, uid, formId))}
@@ -812,6 +821,17 @@ export default function App() {
                 setActiveTab('adventure');
               }}
               onBuyRaidTicket={() => setState((prev) => buyRaidTicket(prev))}
+              onToggleAutoBuyRaidTickets={() =>
+                setState((prev) => toggleAutoBuyRaidTickets(prev))
+              }
+              onSetFarmLoopRaid={(loop) => {
+                const next = setFarmLoopRaid(stateRef.current, loop);
+                stateRef.current = next;
+                setState(next);
+                if (loop && next.battle?.kind === loop.kind) {
+                  setActiveTab('adventure');
+                }
+              }}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
               onStartTower={() => setState((prev) => startBattleTowerRun(prev))}
               onFightTowerFloor={() => setState((prev) => fightBattleTowerFloor(prev).state)}

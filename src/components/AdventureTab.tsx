@@ -29,7 +29,7 @@ import {
   getRouteMasteryBonus,
   RAID_TIER_CONFIG,
 } from '../engine/stats';
-import type { BallId, BerryId, GameState } from '../types/game';
+import type { BallId, BerryId, FarmLoopRaid, GameState } from '../types/game';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
@@ -57,6 +57,7 @@ interface AdventureTabProps {
   onOpenCelebrityDex?: () => void;
   onToggleAutoDexCruise?: () => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
+  onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
   onTapBattleAssist?: () => void;
 }
 
@@ -98,6 +99,7 @@ export function AdventureTab({
   onOpenCelebrityDex,
   onToggleAutoDexCruise,
   onToggleFarmLoopGym,
+  onSetFarmLoopRaid,
   onTapBattleAssist,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
@@ -515,6 +517,19 @@ export function AdventureTab({
             </span>
           )}
         </div>
+
+        {/* Active Raid Farm Loop Pill */}
+        {state.farmLoopRaid && (
+          <button
+            type="button"
+            onClick={() => onSetFarmLoopRaid?.(null)}
+            className="mt-1.5 w-full px-2 py-1 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-rose-500/20 border border-amber-300/55 text-[9.5px] font-black text-amber-100 flex items-center justify-center gap-1 active:scale-[0.99]"
+          >
+            <span className="truncate">
+              {`🔁 团战连刷中 · 券${state.raidTickets}${state.autoBuyRaidTickets ? '·自动买券' : ''} · 停止`}
+            </span>
+          </button>
+        )}
 
         {/* In-Battle Gym Leader Portrait Banner */}
         {(battle?.kind === 'gym' || battle?.kind === 'league') &&

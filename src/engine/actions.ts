@@ -7,6 +7,7 @@ import type {
   AutoCatchSettings,
   BallId,
   BerryId,
+  FarmLoopRaid,
   GameState,
   HeldItemId,
   RegionId,
@@ -27,6 +28,9 @@ import {
   pushLog,
   spawnWildBattle,
   startGymBattle,
+  startLegendaryRaid,
+  startShinyRaid,
+  startWeatherMegaRaid,
 } from './simulation';
 import {
   buildCounterParty,
@@ -49,6 +53,7 @@ export function travelToRoute(state: GameState, routeId: string): GameState {
     activeRegionId: route.regionId,
     activeRouteId: route.id,
     farmLoopGymId: null,
+    farmLoopRaid: null,
     logs: pushLog(state.logs, 'system', `🗺 已前往【${REGION_MAP[route.regionId].name} · ${route.name}】开始探索抓宠！`),
   };
   next.battle = spawnWildBattle(next);
@@ -60,6 +65,7 @@ export function setFarmLoopGym(state: GameState, gymId: string | null): GameStat
     return {
       ...state,
       farmLoopGymId: null,
+      farmLoopRaid: null,
       logs: pushLog(state.logs, 'gym', '⏹ 已停止道馆自动循环挂机'),
     };
   }
@@ -80,9 +86,168 @@ export function setFarmLoopGym(state: GameState, gymId: string | null): GameStat
   const flagged: GameState = {
     ...state,
     farmLoopGymId: gymId,
+    farmLoopRaid: null,
     logs: pushLog(state.logs, 'gym', `🔁 已开启【${gym.leaderName}】自动循环刷馆模式！`),
   };
   return startGymBattle(flagged, gymId);
+}
+
+export function toggleAutoBuyRaidTickets(state: GameState): GameState {
+  const next = !state.autoBuyRaidTickets;
+  return {
+    ...state,
+    autoBuyRaidTickets: next,
+    logs: pushLog(
+      state.logs,
+      'raid',
+      next ? '🎫 团战自动买券已开启（券不足自动450金补购）' : '🎫 团战自动买券已关闭'
+    ),
+  };
+}
+
+export function setFarmLoopRaid(
+  state: GameState,
+  loop: FarmLoopRaid | null,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  if (loop === null) {
+    return {
+      ...state,
+      farmLoopRaid: null,
+      logs: pushLog(state.logs, 'raid', '⏹ 已停止团战自动连刷', now),
+    };
+  }
+
+  const prevBattleId = state.battle?.id;
+  const candidate: GameState = {
+    ...state,
+    farmLoopGymId: null,
+    farmLoopRaid: loop,
+  };
+  let next: GameState = candidate;
+  if (loop.kind === 'raid_legendary') {
+    next = startLegendaryRaid(candidate, loop.raidId, rng, now, loop.tier ?? 0);
+  } else if (loop.kind === 'raid_mega') {
+    next = startWeatherMegaRaid(candidate, loop.raidId);
+  } else if (loop.kind === 'raid_shiny') {
+    next = startShinyRaid(candidate, loop.raidId, rng, now);
+  }
+
+  if (next.battle && next.battle.kind === loop.kind && next.battle.id !== prevBattleId) {
+    return {
+      ...next,
+      logs: pushLog(next.logs, 'raid', '🔁 已开启团战自动连刷模式！', now),
+    };
+  }
+
+  return {
+    ...next,
+    farmLoopGymId: state.farmLoopGymId ?? null,
+    farmLoopRaid: state.farmLoopRaid ?? null,
+  };
+}
+
+export function reorderPartyMember(
+  state: GameState,
+  fromIndex: number,
+  toIndex: number
+): GameState {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= state.partyUids.length ||
+    toIndex >= state.partyUids.length
+  ) {
+    return state;
+  }
+
+  const nextPartyUids = [...state.partyUids];
+  const tmpUid = nextPartyUids[fromIndex];
+  nextPartyUids[fromIndex] = nextPartyUids[toIndex];
+  nextPartyUids[toIndex] = tmpUid;
+
+  let nextBattle = state.battle;
+  if (nextBattle) {
+    const nextPartyHp = [...nextBattle.partyHp];
+    const nextPartyMaxHp = [...nextBattle.partyMaxHp];
+    if (fromIndex < nextPartyHp.length && toIndex < nextPartyHp.length) {
+      const tmpHp = nextPartyHp[fromIndex];
+      nextPartyHp[fromIndex] = nextPartyHp[toIndex];
+      nextPartyHp[toIndex] = tmpHp;
+    }
+    if (fromIndex < nextPartyMaxHp.length && toIndex < nextPartyMaxHp.length) {
+      const tmpMax = nextPartyMaxHp[fromIndex];
+      nextPartyMaxHp[fromIndex] = nextPartyMaxHp[toIndex];
+      nextPartyMaxHp[toIndex] = tmpMax;
+    }
+    let nextActiveSlot = nextBattle.activeSlot;
+    if (nextActiveSlot === fromIndex) nextActiveSlot = toIndex;
+    else if (nextActiveSlot === toIndex) nextActiveSlot = fromIndex;
+    nextBattle = {
+      ...nextBattle,
+      partyHp: nextPartyHp,
+      partyMaxHp: nextPartyMaxHp,
+      activeSlot: nextActiveSlot,
+    };
+  }
+
+  return {
+    ...state,
+    partyUids: nextPartyUids,
+    battle: nextBattle,
+    logs: pushLog(state.logs, 'system', '🔀 已调整队伍出战顺序'),
+  };
+}
+
+export function movePartyMemberToLead(state: GameState, uid: string): GameState {
+  const idx = state.partyUids.indexOf(uid);
+  if (idx <= 0) return state;
+
+  const nextPartyUids = [
+    state.partyUids[idx],
+    ...state.partyUids.slice(0, idx),
+    ...state.partyUids.slice(idx + 1),
+  ];
+
+  let nextBattle = state.battle;
+  if (nextBattle) {
+    const nextPartyHp =
+      idx < nextBattle.partyHp.length
+        ? [
+            nextBattle.partyHp[idx],
+            ...nextBattle.partyHp.slice(0, idx),
+            ...nextBattle.partyHp.slice(idx + 1),
+          ]
+        : [...nextBattle.partyHp];
+    const nextPartyMaxHp =
+      idx < nextBattle.partyMaxHp.length
+        ? [
+            nextBattle.partyMaxHp[idx],
+            ...nextBattle.partyMaxHp.slice(0, idx),
+            ...nextBattle.partyMaxHp.slice(idx + 1),
+          ]
+        : [...nextBattle.partyMaxHp];
+    const curSlot = nextBattle.activeSlot;
+    const nextActiveSlot =
+      curSlot === idx ? 0 : curSlot < idx ? curSlot + 1 : curSlot;
+    nextBattle = {
+      ...nextBattle,
+      partyHp: nextPartyHp,
+      partyMaxHp: nextPartyMaxHp,
+      activeSlot: nextActiveSlot,
+    };
+  }
+
+  return {
+    ...state,
+    partyUids: nextPartyUids,
+    battle: nextBattle,
+    logs: pushLog(state.logs, 'system', '🔀 已调整队伍出战顺序'),
+  };
 }
 
 export function selectRegion(state: GameState, regionId: RegionId): GameState {

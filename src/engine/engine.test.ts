@@ -21,11 +21,15 @@ import {
   evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
+  movePartyMemberToLead,
+  reorderPartyMember,
   saveTeamPreset,
   setBuddyPokemon,
   setFarmLoopGym,
+  setFarmLoopRaid,
   setHuntingTarget,
   switchPokemonForm,
+  toggleAutoBuyRaidTickets,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -976,8 +980,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       1,
       () => 0.5
     );
-    expect(waterDmg.damage).toBe(0);
-    expect(waterDmg.blockedText).toBeTruthy();
+    expect(waterDmg.damage).toBeGreaterThan(0);
+    expect(waterDmg.attackType).not.toBe('water');
 
     const fireVsKyogre = applyPrimalAbilityMult('fire', ['water'], 'primal_kyogre');
     expect(fireVsKyogre.mult).toBe(0);
@@ -1127,7 +1131,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       1,
       () => 0.5
     );
-    expect(groundVsLev.damage).toBe(0);
+    expect(groundVsLev.damage).toBeGreaterThan(0);
+    expect(groundVsLev.attackType).not.toBe('ground');
 
     const waterVsAbsorb = calculateDamage(
       { speciesId: 9, types: ['water'], attack: 100, spAttack: 200, level: 80 },
@@ -1136,7 +1141,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       1,
       () => 0.5
     );
-    expect(waterVsAbsorb.damage).toBe(0);
+    expect(waterVsAbsorb.damage).toBeGreaterThan(0);
+    expect(waterVsAbsorb.attackType).not.toBe('water');
 
     const fireVsFlash = calculateDamage(
       { speciesId: 6, types: ['fire'], attack: 100, spAttack: 200, level: 80 },
@@ -1145,7 +1151,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       1,
       () => 0.5
     );
-    expect(fireVsFlash.damage).toBe(0);
+    expect(fireVsFlash.damage).toBeGreaterThan(0);
+    expect(fireVsFlash.attackType).not.toBe('fire');
 
     const normalAtk = calculateDamage(
       { speciesId: 68, types: ['fighting'], attack: 220, spAttack: 80, level: 80 },
@@ -1827,5 +1834,133 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(sim.farmLoopGymId).toBe('kanto_g1');
     const stopped = setFarmLoopGym(sim, null);
     expect(stopped.farmLoopGymId).toBeNull();
+  });
+
+  it('supports v3.6.1 immunity-safe combat (Volt Absorb vs Volt Absorb), raid auto-loop + auto-buy tickets, and party reordering', () => {
+    // 1. Immunity-aware move selection (Volt Absorb / Water Absorb / Flash Fire) never softlocks at 0 damage
+    const jolteonDmg = calculateDamage(
+      { speciesId: 135, types: ['electric'], attack: 90, spAttack: 130, level: 50, abilityId: 'volt_absorb' },
+      { types: ['electric'], defense: 80, spDefense: 110, abilityId: 'volt_absorb' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(jolteonDmg.damage).toBeGreaterThan(0);
+    expect(jolteonDmg.attackType).not.toBe('electric');
+
+    const vaporeonDmg = calculateDamage(
+      { speciesId: 134, types: ['water'], attack: 90, spAttack: 130, level: 50, abilityId: 'water_absorb' },
+      { types: ['water'], defense: 80, spDefense: 110, abilityId: 'water_absorb' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(vaporeonDmg.damage).toBeGreaterThan(0);
+    expect(vaporeonDmg.attackType).not.toBe('water');
+
+    const flareonDmg = calculateDamage(
+      { speciesId: 136, types: ['fire'], attack: 130, spAttack: 110, level: 50, abilityId: 'flash_fire' },
+      { types: ['fire'], defense: 80, spDefense: 110, abilityId: 'flash_fire' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(flareonDmg.damage).toBeGreaterThan(0);
+    expect(flareonDmg.attackType).not.toBe('fire');
+
+    // Full simulated Volt Absorb mirror battle finishes cleanly
+    let joltState = createInitialGameState(1000);
+    joltState = {
+      ...joltState,
+      collection: [
+        { uid: 'jolt_1', speciesId: 135, level: 60, exp: 0, shiny: false, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['jolt_1'],
+      battle: {
+        ...joltState.battle!,
+        kind: 'wild',
+        enemyQueue: [buildEnemyUnit(135, 30, '野生')],
+        enemyIndex: 0,
+        partyHp: [220],
+        partyMaxHp: [220],
+        activeSlot: 0,
+        capturePhase: null,
+      },
+    };
+    let finishedMirror = false;
+    for (let i = 0; i < 30; i++) {
+      const prevEnemyId = joltState.battle?.enemyQueue[0]?.speciesId;
+      joltState = stepGameState(joltState, 400, () => 0.5, 2000 + i * 400);
+      if (joltState.battle?.capturePhase || joltState.battle?.enemyQueue[0]?.speciesId !== prevEnemyId) {
+        finishedMirror = true;
+        break;
+      }
+    }
+    expect(finishedMirror).toBe(true);
+
+    // 2. Auto-buy raid tickets + continuous raid auto-loop
+    let raidState = createInitialGameState(1000);
+    raidState = {
+      ...raidState,
+      coins: 5000,
+      raidTickets: 0,
+      defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3', 'kanto_g4', 'kanto_g5', 'kanto_g6', 'kanto_g7', 'kanto_g8'],
+      collection: [
+        { uid: 'raid_ace', speciesId: 150, level: 95, exp: 0, shiny: true, stars: 5, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['raid_ace'],
+    };
+    // Toggle auto-buy ON
+    raidState = toggleAutoBuyRaidTickets(raidState);
+    expect(raidState.autoBuyRaidTickets).toBe(true);
+    const firstRaidId = LEGENDARY_RAIDS.find((r) => r.regionId === 'kanto')?.id!;
+    raidState = setFarmLoopRaid(raidState, { kind: 'raid_legendary', raidId: firstRaidId, tier: 0 }, () => 0.5, 1000);
+    expect(raidState.farmLoopRaid?.raidId).toBe(firstRaidId);
+    expect(raidState.battle?.kind).toBe('raid_legendary');
+    expect(raidState.coins).toBeLessThan(5000); // auto-bought tickets!
+
+    const firstBattleId = raidState.battle!.id;
+    let reEnteredRaid = false;
+    for (let i = 0; i < 80; i++) {
+      raidState = stepGameState(raidState, 400, () => 0.1, 2000 + i * 400);
+      if (raidState.battle?.kind === 'raid_legendary' && raidState.battle.id !== firstBattleId) {
+        reEnteredRaid = true;
+        break;
+      }
+    }
+    expect(reEnteredRaid).toBe(true);
+
+    // Stopping loop clears farmLoopRaid
+    raidState = setFarmLoopRaid(raidState, null);
+    expect(raidState.farmLoopRaid).toBeNull();
+
+    // 3. Party reordering keeps battle arrays & activeSlot in lockstep
+    let partyState = createInitialGameState(1000);
+    partyState = {
+      ...partyState,
+      collection: [
+        { uid: 'u1', speciesId: 1, level: 20, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'u2', speciesId: 4, level: 20, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'u3', speciesId: 7, level: 20, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['u1', 'u2', 'u3'],
+      battle: {
+        ...partyState.battle!,
+        partyHp: [10, 20, 30],
+        partyMaxHp: [100, 200, 300],
+        activeSlot: 0,
+      },
+    };
+    partyState = reorderPartyMember(partyState, 0, 2);
+    expect(partyState.partyUids).toEqual(['u3', 'u2', 'u1']);
+    expect(partyState.battle!.partyHp).toEqual([30, 20, 10]);
+    expect(partyState.battle!.partyMaxHp).toEqual([300, 200, 100]);
+    expect(partyState.battle!.activeSlot).toBe(2);
+
+    partyState = movePartyMemberToLead(partyState, 'u1');
+    expect(partyState.partyUids).toEqual(['u1', 'u3', 'u2']);
+    expect(partyState.battle!.partyHp).toEqual([10, 30, 20]);
+    expect(partyState.battle!.partyMaxHp).toEqual([100, 300, 200]);
+    expect(partyState.battle!.activeSlot).toBe(0);
   });
 });

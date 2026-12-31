@@ -24,6 +24,8 @@ interface TeamTabProps {
   boxFilter?: BoxFilter;
   onChangeBoxFilter?: (f: BoxFilter) => void;
   onToggleParty: (uid: string) => void;
+  onReorderParty?: (fromIndex: number, toIndex: number) => void;
+  onMovePartyToLead?: (uid: string) => void;
   onSetBuddy: (uid: string) => void;
   onEquipMega: (uid: string, megaId: string | null) => void;
   onSwitchForm?: (uid: string, formId: string | null) => void;
@@ -63,6 +65,8 @@ export function TeamTab({
   boxFilter,
   onChangeBoxFilter,
   onToggleParty,
+  onReorderParty,
+  onMovePartyToLead,
   onSetBuddy,
   onEquipMega,
   onSwitchForm,
@@ -95,6 +99,8 @@ export function TeamTab({
   const [internalFilter, setInternalFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
   const [presetManageOpen, setPresetManageOpen] = useState(false);
+  const [swapMode, setSwapMode] = useState(false);
+  const [swapFromIdx, setSwapFromIdx] = useState<number | null>(null);
   const filter = boxFilter ?? internalFilter;
   const setFilter = (next: BoxFilter) => {
     setInternalFilter(next);
@@ -118,6 +124,7 @@ export function TeamTab({
 
   const selectedMon: OwnedPokemon | null =
     state.collection.find((p) => p.uid === selectedUid) ?? party[0] ?? null;
+  const partyIdx = selectedMon ? party.findIndex((p) => p.uid === selectedMon.uid) : -1;
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const selectedStats = selectedMon ? computePokemonStats(selectedMon, eliteTier, shinyDexMult) : null;
@@ -306,8 +313,32 @@ export function TeamTab({
                 克制{nextGym.leaderName}
               </button>
             )}
+            {onReorderParty && party.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSwapMode((v) => !v);
+                  setSwapFromIdx(null);
+                }}
+                className={`px-2 py-1 rounded-xl border text-[10px] font-black flex items-center gap-0.5 active:scale-95 shrink-0 ${
+                  swapMode
+                    ? 'bg-cyan-400/25 border-cyan-300 text-cyan-100'
+                    : 'bg-white/6 border-white/15 text-slate-200'
+                }`}
+              >
+                {swapMode ? '✓ 完成换位' : '🔀 换位'}
+              </button>
+            )}
           </div>
         </div>
+
+        {swapMode && (
+          <div className="mb-1.5 px-2 py-1 rounded-xl bg-cyan-500/15 border border-cyan-400/45 text-[9.5px] font-bold text-cyan-100 text-center">
+            {swapFromIdx !== null
+              ? `已选 #${swapFromIdx + 1}，点另一只互换位置`
+              : '点击任意一只宝可梦开始互换出战顺序'}
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-1.5">
           {Array.from({ length: 6 }).map((_, idx) => {
@@ -325,17 +356,36 @@ export function TeamTab({
             const st = computePokemonStats(mon, eliteTier, shinyDexMult);
             const active = selectedMon?.uid === mon.uid;
             const pinned = pinnedSet.has(mon.uid);
+            const isSwapSource = swapMode && swapFromIdx === idx;
+            const isSwapTargetHint = swapMode && swapFromIdx !== null && swapFromIdx !== idx;
             return (
               <button
                 key={mon.uid}
                 type="button"
-                onClick={() => setSelectedUid(mon.uid)}
+                onClick={() => {
+                  if (swapMode) {
+                    if (swapFromIdx === null) {
+                      setSwapFromIdx(idx);
+                    } else if (swapFromIdx === idx) {
+                      setSwapFromIdx(null);
+                    } else {
+                      onReorderParty?.(swapFromIdx, idx);
+                      setSwapFromIdx(null);
+                    }
+                    return;
+                  }
+                  setSelectedUid(mon.uid);
+                }}
                 className={`relative p-1.5 rounded-xl border text-left transition active:scale-95 flex flex-col items-center ${
-                  active
-                    ? 'bg-amber-400/20 border-amber-400'
-                    : pinned
-                      ? 'border-amber-300/90 bg-amber-400/20'
-                      : 'bg-black/40 border-white/10'
+                  isSwapSource
+                    ? 'bg-cyan-500/22 border-cyan-300 ring-2 ring-cyan-300 animate-pulse'
+                    : isSwapTargetHint
+                      ? 'bg-amber-400/12 border-cyan-300/60 border-dashed'
+                      : active
+                        ? 'bg-amber-400/20 border-amber-400'
+                        : pinned
+                          ? 'border-amber-300/90 bg-amber-400/20'
+                          : 'bg-black/40 border-white/10'
                 }`}
               >
                 {(state.buddyUid === mon.uid || pinned) && (
@@ -372,8 +422,19 @@ export function TeamTab({
                   {mon.shiny && mon.useNormalVisual ? '✨' : ''}
                   {st.name}
                 </div>
-                <div className="text-[8.5px] text-slate-300 tabular-nums">
-                  Lv.{mon.level} · ★{mon.stars}
+                <div className="flex items-center justify-center gap-1 max-w-full mt-0.5">
+                  <span
+                    className={`px-1 rounded text-[7.5px] font-black leading-tight tabular-nums shrink-0 ${
+                      idx === 0
+                        ? 'bg-amber-400/25 border border-amber-300/60 text-amber-200'
+                        : 'bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    {idx === 0 ? '#1首发' : `#${idx + 1}`}
+                  </span>
+                  <span className="text-[8.5px] text-slate-300 tabular-nums truncate">
+                    Lv.{mon.level} ★{mon.stars}
+                  </span>
                 </div>
               </button>
             );
@@ -615,6 +676,45 @@ export function TeamTab({
               }
             )}
           </div>
+
+          {/* Party Position Controls */}
+          {partyIdx >= 0 && (onReorderParty || onMovePartyToLead) && (
+            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+              <span className="text-[9.5px] font-bold text-slate-400 tabular-nums">
+                {partyIdx === 0 ? '当前位置：#1 首发' : `当前位置：#${partyIdx + 1}`}
+              </span>
+              {onReorderParty && (
+                <>
+                  <button
+                    type="button"
+                    disabled={partyIdx <= 0}
+                    onClick={() => onReorderParty(partyIdx, partyIdx - 1)}
+                    className="px-2 py-1 rounded-lg bg-slate-800/80 border border-white/15 disabled:opacity-35 text-[9.5px] font-black text-slate-200 active:scale-95"
+                  >
+                    ⬅ 前移
+                  </button>
+                  <button
+                    type="button"
+                    disabled={partyIdx >= party.length - 1}
+                    onClick={() => onReorderParty(partyIdx, partyIdx + 1)}
+                    className="px-2 py-1 rounded-lg bg-slate-800/80 border border-white/15 disabled:opacity-35 text-[9.5px] font-black text-slate-200 active:scale-95"
+                  >
+                    ➡ 后移
+                  </button>
+                </>
+              )}
+              {onMovePartyToLead && (
+                <button
+                  type="button"
+                  disabled={partyIdx <= 0}
+                  onClick={() => onMovePartyToLead(selectedMon.uid)}
+                  className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/55 disabled:opacity-35 text-[9.5px] font-black text-amber-200 active:scale-95"
+                >
+                  🚩 设为首发
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="mt-2.5 flex flex-wrap gap-1.5">

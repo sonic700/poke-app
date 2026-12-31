@@ -1,4 +1,5 @@
-import type { PokemonType } from '../types/game';
+import type { PokemonType, WeatherType } from '../types/game';
+import type { AbilityId } from './abilities';
 import { typeEffectiveness } from './types';
 
 export interface MoveDef {
@@ -378,6 +379,16 @@ export const COVERAGE_MOVE: MoveDef = {
   desc: '泛用补盲招式，专破属性免疫防线。',
 };
 
+/** Last-resort immunity-ignoring move when all pool moves and coverage are blocked. */
+export const STRUGGLE_MOVE: MoveDef = {
+  id: 'struggle',
+  name: '挣扎',
+  type: 'normal',
+  category: 'physical',
+  power: 50,
+  desc: '所有属性招式均被免疫时的无视免疫拼死一击。',
+};
+
 /**
  * Iconic species-specific Signature Moves mapped by National Pokédex speciesId.
  */
@@ -735,7 +746,10 @@ export const SIGNATURE_MOVES: Record<number, MoveDef> = {
 
 /** Lookup table of all moves indexed by MoveDef.id */
 export const ALL_MOVES: Record<string, MoveDef> = (() => {
-  const map: Record<string, MoveDef> = { [COVERAGE_MOVE.id]: COVERAGE_MOVE };
+  const map: Record<string, MoveDef> = {
+    [COVERAGE_MOVE.id]: COVERAGE_MOVE,
+    [STRUGGLE_MOVE.id]: STRUGGLE_MOVE,
+  };
   for (const pair of Object.values(TYPE_MOVES)) {
     map[pair.fast.id] = pair.fast;
     map[pair.heavy.id] = pair.heavy;
@@ -797,20 +811,39 @@ export function getPokemonMovePool(
 }
 
 /**
+ * Returns true if the defender's ability or primal form completely blocks the move's type.
+ */
+export function isMoveBlockedByDefender(
+  moveType: PokemonType,
+  options?: { defenderAbilityId?: AbilityId; defenderMegaId?: string | null; weather?: WeatherType }
+): boolean {
+  if (!options) return false;
+  if (options.defenderAbilityId === 'levitate' && moveType === 'ground') return true;
+  if (options.defenderAbilityId === 'water_absorb' && moveType === 'water') return true;
+  if (options.defenderAbilityId === 'flash_fire' && moveType === 'fire') return true;
+  if (options.defenderAbilityId === 'volt_absorb' && moveType === 'electric') return true;
+  if (options.defenderMegaId === 'primal_groudon' && moveType === 'water') return true;
+  if (options.defenderMegaId === 'primal_kyogre' && moveType === 'fire') return true;
+  return false;
+}
+
+/**
  * Picks the highest-expected-value move from the attacker's unlocked pool against the defender.
- * Automatically falls back to universal coverage if every STAB move is 0× immune.
+ * Automatically avoids ability/primal-blocked moves and falls back to coverage or Struggle.
  */
 export function pickBestMoveForTarget(
   speciesId: number,
   attackerTypes: PokemonType[],
   level: number,
   defenderTypes: PokemonType[],
-  stats?: { attack?: number; spAttack?: number; defense?: number; spDefense?: number }
-): { move: MoveDef; effectiveness: number; stab: number } {
+  stats?: { attack?: number; spAttack?: number; defense?: number; spDefense?: number },
+  options?: { defenderAbilityId?: AbilityId; defenderMegaId?: string | null; weather?: WeatherType }
+): { move: MoveDef; effectiveness: number; stab: number; ignoreImmunity?: boolean } {
   const pool = getPokemonMovePool(speciesId, attackerTypes, level);
 
   const evaluate = (move: MoveDef) => {
-    const effectiveness = typeEffectiveness(move.type, defenderTypes);
+    const blocked = isMoveBlockedByDefender(move.type, options);
+    const effectiveness = blocked ? 0 : typeEffectiveness(move.type, defenderTypes);
     const stab = attackerTypes.includes(move.type) ? 1.5 : 1.0;
     const critWeight = 1 + (move.critBonus ?? 0) * 0.5;
     const priorityWeight = move.priority ? 1.04 : 1.0;
@@ -836,13 +869,21 @@ export function pickBestMoveForTarget(
     }
   }
 
-  // If every unlocked move hits 0× immunity (e.g. Normal/Ground vs Ghost/Flying), use Knock Off coverage
-  if (best.effectiveness === 0) {
+  // If every unlocked move is 0× type-immune or blocked by defender ability/primal weather, try Knock Off coverage then Struggle
+  if (best.score <= 0) {
     const fallback = evaluate(COVERAGE_MOVE);
+    if (fallback.effectiveness > 0 && !isMoveBlockedByDefender(COVERAGE_MOVE.type, options)) {
+      return {
+        move: fallback.move,
+        effectiveness: fallback.effectiveness,
+        stab: fallback.stab,
+      };
+    }
     return {
-      move: fallback.move,
-      effectiveness: fallback.effectiveness,
-      stab: fallback.stab,
+      move: STRUGGLE_MOVE,
+      effectiveness: 1,
+      stab: 1,
+      ignoreImmunity: true,
     };
   }
 
