@@ -1,4 +1,6 @@
+import { getPokemonAbility } from '../data/abilities';
 import { MEGA_FORMS, POKEDEX, POKEDEX_LIST, type PokemonSpecies } from '../data/pokedex';
+import { getShinyDexBonus } from './candyFactory';
 import type {
   BallId,
   BattleTowerRunState,
@@ -85,14 +87,14 @@ export const BP_SHOP_ITEMS: BpShopItem[] = [
     name: '星桃果 ×3',
     icon: '⭐',
     cost: 55,
-    desc: '获得 3 个星桃果，野生遭遇闪光概率 ×2.5',
+    desc: '获得 3 个星桃果，野生遭遇闪光概率 ×2.0',
   },
   {
     id: 'supreme_gem',
     name: '至尊宝石 ×1',
     icon: '💠',
     cost: 90,
-    desc: '强化传说 Mega 宝可梦（每阶全属性 +10%）',
+    desc: '强化传说 Mega 宝可梦（每阶全属性 +8%）',
   },
   {
     id: 'master_ball',
@@ -171,16 +173,26 @@ interface TowerEnemy {
   maxHp: number;
   attack: number;
   defense: number;
+  spAttack: number;
+  spDefense: number;
   speed: number;
+  megaId?: string | null;
   isBoss: boolean;
   bonusMult: number;
 }
 
-const statsFn: (p: OwnedPokemon, eliteTier?: number) => ComputedPokemonStats =
-  computePokemonStats;
+const statsFn: (
+  p: OwnedPokemon,
+  eliteTier?: number,
+  shinyDexMult?: number
+) => ComputedPokemonStats = computePokemonStats;
 
-function getStats(p: OwnedPokemon, eliteTier: number): ComputedPokemonStats {
-  return statsFn(p, eliteTier);
+function getStats(
+  p: OwnedPokemon,
+  eliteTier: number,
+  shinyDexMult = 1
+): ComputedPokemonStats {
+  return statsFn(p, eliteTier, shinyDexMult);
 }
 
 let towerUidSeq = 1;
@@ -289,7 +301,10 @@ function buildTowerEnemy(
     maxHp,
     attack: st.attack,
     defense: st.defense,
+    spAttack: st.spAttack,
+    spDefense: st.spDefense,
     speed: st.speed,
+    megaId: mega ? mega.id : null,
     isBoss: options.isBoss,
     bonusMult: options.bonusMult,
   };
@@ -359,9 +374,11 @@ function countAlive(run: BattleTowerRunState): number {
 export function startBattleTowerRun(state: GameState, now = Date.now()): GameState {
   const bt = ensureBattleTower(state);
   const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
 
   const sorted = [...state.collection].sort((a, b) => {
-    const diff = getStats(b, eliteTier).power - getStats(a, eliteTier).power;
+    const diff =
+      getStats(b, eliteTier, shinyDexMult).power - getStats(a, eliteTier, shinyDexMult).power;
     return diff !== 0 ? diff : a.uid.localeCompare(b.uid);
   });
 
@@ -369,7 +386,7 @@ export function startBattleTowerRun(state: GameState, now = Date.now()): GameSta
   const rosterHp: Record<string, number> = {};
   for (const mon of sorted) {
     rosterUids.push(mon.uid);
-    rosterHp[mon.uid] = getStats(mon, eliteTier).maxHp;
+    rosterHp[mon.uid] = getStats(mon, eliteTier, shinyDexMult).maxHp;
   }
 
   const lastLog =
@@ -429,6 +446,7 @@ export function fightBattleTowerFloor(
   }
 
   const eliteTier = working.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(working).statMult;
   const monMap = new Map<string, OwnedPokemon>(working.collection.map((p) => [p.uid, p]));
   const rosterHp: Record<string, number> = { ...run.rosterHp };
   const floor = Math.max(1, run.floor);
@@ -454,7 +472,7 @@ export function fightBattleTowerFloor(
       continue;
     }
 
-    const pStats = getStats(mon, eliteTier);
+    const pStats = getStats(mon, eliteTier, shinyDexMult);
     let pHp = Math.min(pStats.maxHp, rosterHp[uid] ?? 0);
     if (pHp <= 0) {
       playerIdx += 1;
@@ -462,6 +480,17 @@ export function fightBattleTowerFloor(
     }
 
     const enemy = enemies[enemyIdx];
+    const playerAbility = getPokemonAbility(
+      mon.speciesId,
+      pStats.types,
+      mon.megaId,
+      mon.formId
+    ).id;
+    const enemyAbility = getPokemonAbility(
+      enemy.speciesId,
+      enemy.types,
+      enemy.megaId
+    ).id;
     let rounds = 0;
     const maxRounds = 200;
 
@@ -475,9 +504,17 @@ export function fightBattleTowerFloor(
             speciesId: mon.speciesId,
             types: pStats.types,
             attack: pStats.attack,
+            spAttack: pStats.spAttack,
             level: mon.level,
+            abilityId: playerAbility,
           },
-          { types: enemy.types, defense: enemy.defense },
+          {
+            types: enemy.types,
+            defense: enemy.defense,
+            spDefense: enemy.spDefense,
+            megaId: enemy.megaId,
+            abilityId: enemyAbility,
+          },
           'clear',
           1.0,
           rng
@@ -494,9 +531,17 @@ export function fightBattleTowerFloor(
             speciesId: enemy.speciesId,
             types: enemy.types,
             attack: enemy.attack,
+            spAttack: enemy.spAttack,
             level: enemy.level,
+            abilityId: enemyAbility,
           },
-          { types: pStats.types, defense: pStats.defense },
+          {
+            types: pStats.types,
+            defense: pStats.defense,
+            spDefense: pStats.spDefense,
+            megaId: mon.megaId,
+            abilityId: playerAbility,
+          },
           'clear',
           enemy.bonusMult,
           rng
@@ -712,6 +757,7 @@ export function useTowerEmergencyHeal(state: GameState): GameState {
   if (!run || run.emergencyHealUsed) return state;
 
   const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
   const monMap = new Map<string, OwnedPokemon>(state.collection.map((p) => [p.uid, p]));
   const nextHp: Record<string, number> = { ...run.rosterHp };
   let healedCount = 0;
@@ -723,7 +769,7 @@ export function useTowerEmergencyHeal(state: GameState): GameState {
       continue;
     }
     const mon = monMap.get(uid);
-    const maxHp = mon ? getStats(mon, eliteTier).maxHp : cur;
+    const maxHp = mon ? getStats(mon, eliteTier, shinyDexMult).maxHp : cur;
     nextHp[uid] = Math.min(maxHp, cur + Math.round(maxHp * 0.5));
     healedCount += 1;
   }

@@ -217,7 +217,7 @@ export function MegaStudioPanel({ state, onEquipMega, onOpenRaids }: MegaStudioP
                     <PokemonSprite
                       speciesId={m.baseSpeciesId}
                       megaId={m.id}
-                      shiny={Boolean(ownedBase?.shiny)}
+                      shiny={Boolean(ownedBase?.shiny && !ownedBase?.useNormalVisual)}
                       size={48}
                     />
                   </div>

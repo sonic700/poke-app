@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Egg, Lock, Plus, Sparkles, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { POKEDEX } from '../data/pokedex';
+import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
@@ -326,7 +327,8 @@ export function DaycarePanel({
                   <PokemonSprite
                     speciesId={mon.speciesId}
                     megaId={mon.megaId}
-                    shiny={mon.shiny}
+                    formId={mon.formId}
+                    shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                     size={50}
                   />
                   <div className="text-[11px] font-black text-white truncate max-w-full">
@@ -399,7 +401,11 @@ export function DaycarePanel({
             ) : (
               <div className="grid grid-cols-4 gap-1.5 max-h-[210px] overflow-y-auto poke-scroll">
                 {boxList.map((mon) => {
-                  const spName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+                  const spName =
+                    (mon.formId && SPECIAL_FORMS[mon.formId]?.name) ||
+                    (mon.megaId && MEGA_FORMS[mon.megaId]?.name) ||
+                    POKEDEX[mon.speciesId]?.name ||
+                    `#${mon.speciesId}`;
                   const isSlotted = slotSet.has(mon.uid);
                   const inParty = partySet.has(mon.uid);
                   const disabled = !isSlotted && slotsFull;
@@ -432,7 +438,8 @@ export function DaycarePanel({
                       <PokemonSprite
                         speciesId={mon.speciesId}
                         megaId={mon.megaId}
-                        shiny={mon.shiny}
+                        formId={mon.formId}
+                        shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                         size={36}
                       />
                       <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">

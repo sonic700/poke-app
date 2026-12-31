@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { HELD_ITEMS } from '../data/heldItems';
-import { POKEDEX } from '../data/pokedex';
+import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   type AdvisorTarget,
   type CatchRecommendation,
@@ -106,6 +107,12 @@ function formatHourlyRate(value: number): string {
   if (value >= 1_000_000) return `${(value / 10_000).toFixed(0)}万/时`;
   if (value >= 10_000) return `${(value / 10_000).toFixed(1)}万/时`;
   return `${value.toLocaleString()}/时`;
+}
+
+function getMonDisplayName(mon: OwnedPokemon | undefined, fallbackSpeciesId: number): string {
+  if (mon?.formId && SPECIAL_FORMS[mon.formId]) return SPECIAL_FORMS[mon.formId].name;
+  if (mon?.megaId && MEGA_FORMS[mon.megaId]) return MEGA_FORMS[mon.megaId].name;
+  return POKEDEX[fallbackSpeciesId]?.name ?? `#${fallbackSpeciesId}`;
 }
 
 function renderTargetKindBadge(kind: AdvisorTarget['kind']): string {
@@ -259,7 +266,7 @@ export function TacticalAdvisorModal({
       .map((uid) => {
         const mon = monByUid.get(uid);
         if (!mon) return null;
-        return POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+        return getMonDisplayName(mon, mon.speciesId);
       })
       .filter((n): n is string => Boolean(n));
   }, [state.pinnedPartyUids, monByUid]);
@@ -588,7 +595,6 @@ export function TacticalAdvisorModal({
                             </div>
                           );
                         }
-                        const sp = POKEDEX[mon.speciesId];
                         const held = mon.heldItem ? HELD_ITEMS[mon.heldItem] : null;
                         return (
                           <div
@@ -606,14 +612,15 @@ export function TacticalAdvisorModal({
                             <PokemonSprite
                               speciesId={mon.speciesId}
                               megaId={mon.megaId}
-                              shiny={mon.shiny}
+                              formId={mon.formId}
+                              shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                               size={40}
                             />
                             <span className="text-[8.5px] font-black text-amber-200 tabular-nums leading-none mt-0.5">
                               Lv.{mon.level}
                             </span>
                             <span className="text-[8px] font-bold text-slate-400 truncate max-w-full mt-0.5">
-                              {sp?.name ?? `#${mon.speciesId}`}
+                              {getMonDisplayName(mon, mon.speciesId)}
                             </span>
                           </div>
                         );
@@ -824,7 +831,8 @@ export function TacticalAdvisorModal({
                                       <PokemonSprite
                                         speciesId={m.projectedSpeciesId}
                                         megaId={mon?.megaId}
-                                        shiny={mon?.shiny}
+                                        formId={mon?.formId}
+                                        shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
                                         size={36}
                                       />
                                       <span className="text-[7.5px] font-black tabular-nums leading-tight text-center mt-0.5 text-amber-200 whitespace-nowrap">
@@ -871,7 +879,6 @@ export function TacticalAdvisorModal({
                       <div className="flex flex-col gap-2">
                         {trainingRecs.trainTop.map((rec) => {
                           const mon = monByUid.get(rec.uid);
-                          const curSp = POKEDEX[rec.speciesId];
                           const projSp = POKEDEX[rec.projectedSpeciesId];
                           const willEvolve = rec.projectedSpeciesId !== rec.speciesId;
                           const effBadge = getEffBadge(rec.bestEffMult);
@@ -890,7 +897,8 @@ export function TacticalAdvisorModal({
                                   <PokemonSprite
                                     speciesId={rec.speciesId}
                                     megaId={mon?.megaId}
-                                    shiny={mon?.shiny}
+                                    formId={mon?.formId}
+                                    shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
                                     size={40}
                                   />
                                   {willEvolve && (
@@ -898,7 +906,7 @@ export function TacticalAdvisorModal({
                                       <ArrowRight className="w-3 h-3 text-amber-300 shrink-0" />
                                       <PokemonSprite
                                         speciesId={rec.projectedSpeciesId}
-                                        shiny={mon?.shiny}
+                                        shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
                                         size={40}
                                       />
                                     </>
@@ -908,7 +916,7 @@ export function TacticalAdvisorModal({
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1 flex-wrap">
                                     <span className="text-[11.5px] font-black text-white truncate">
-                                      {curSp?.name ?? `#${rec.speciesId}`}
+                                      {getMonDisplayName(mon, rec.speciesId)}
                                       {willEvolve && projSp ? ` → ${projSp.name}` : ''}
                                     </span>
                                     {effBadge && (

@@ -7,7 +7,7 @@ import { RaidsTab } from './components/RaidsTab';
 import { ShopDexTab } from './components/ShopDexTab';
 import { StarterPickerModal } from './components/StarterPickerModal';
 import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
-import { TeamTab } from './components/TeamTab';
+import { TeamTab, type BoxFilter } from './components/TeamTab';
 import { TrainerCardModal } from './components/TrainerCardModal';
 import { ALL_MISSIONS } from './data/missions';
 import {
@@ -31,6 +31,7 @@ import {
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
+  toggleShinyVisual,
   travelToRoute,
   updateAutoCatch,
   upgradeSupremeRank,
@@ -124,6 +125,7 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
   const [teamSubTab, setTeamSubTab] = useState<'team' | 'mega' | 'daycare' | 'trade'>('team');
+  const [teamBoxFilter, setTeamBoxFilter] = useState<BoxFilter>('all');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [trainerCardOpen, setTrainerCardOpen] = useState(false);
@@ -225,7 +227,7 @@ export default function App() {
     shinies: state.stats.totalShinies,
     gyms: state.defeatedGymIds.length,
     raids: state.stats.totalRaidsWon,
-    evoLogs: state.logs.filter((l) => l.kind === 'evolve').length,
+    latestEvoLogId: state.logs.find((l) => l.kind === 'evolve')?.id ?? null,
     captureState: state.battle?.capturePhase?.result ?? null,
     shinyEnemyId: state.battle?.enemyQueue[state.battle.enemyIndex]?.shiny
       ? state.battle.id
@@ -235,7 +237,7 @@ export default function App() {
   useEffect(() => {
     const prev = prevSfxRef.current;
     const enabled = state.soundEnabled;
-    const curEvoLogs = state.logs.filter((l) => l.kind === 'evolve').length;
+    const curLatestEvoId = state.logs.find((l) => l.kind === 'evolve')?.id ?? null;
     const curCapState = state.battle?.capturePhase?.result ?? null;
     const curShinyBattle = state.battle?.enemyQueue[state.battle.enemyIndex]?.shiny
       ? state.battle.id
@@ -252,7 +254,7 @@ export default function App() {
     if (state.defeatedGymIds.length > prev.gyms || state.stats.totalRaidsWon > prev.raids) {
       playVictoryFanfareSfx(enabled);
     }
-    if (curEvoLogs > prev.evoLogs) {
+    if (curLatestEvoId && curLatestEvoId !== prev.latestEvoLogId) {
       playEvolutionSfx(enabled);
     }
 
@@ -261,7 +263,7 @@ export default function App() {
       shinies: state.stats.totalShinies,
       gyms: state.defeatedGymIds.length,
       raids: state.stats.totalRaidsWon,
-      evoLogs: curEvoLogs,
+      latestEvoLogId: curLatestEvoId,
       captureState: curCapState,
       shinyEnemyId: curShinyBattle,
     };
@@ -372,21 +374,25 @@ export default function App() {
       return;
     }
     if (target.kind === 'gym') {
-      setState((prev) => startGymBattle(prev, target.id));
+      const gymId = target.id.replace(/^gym:/, '');
+      setState((prev) => startGymBattle(prev, gymId));
     } else if (target.kind === 'raid_legendary') {
+      const raidId = target.id.replace(/^raid:/, '');
       setState((prev) =>
         startLegendaryRaid(
           prev,
-          target.id,
+          raidId,
           Math.random,
           Date.now(),
           (target as AdvisorTarget & { raidTier?: number }).raidTier ?? 0
         )
       );
     } else if (target.kind === 'raid_mega') {
-      setState((prev) => startWeatherMegaRaid(prev, target.id));
+      const raidId = target.id.replace(/^mega_raid:/, '');
+      setState((prev) => startWeatherMegaRaid(prev, raidId));
     } else if (target.kind === 'elite') {
-      setState((prev) => startEliteChallenge(prev, target.id));
+      const challengeId = target.id.replace(/^elite:/, '');
+      setState((prev) => startEliteChallenge(prev, challengeId));
     }
     setActiveTab('adventure');
   };
@@ -614,6 +620,7 @@ export default function App() {
               }}
               onOpenTeamEvolve={() => {
                 setTeamSubTab('team');
+                setTeamBoxFilter('evolve');
                 setActiveTab('team');
               }}
               onToggleAutoBuyBalls={() =>
@@ -675,6 +682,8 @@ export default function App() {
               state={state}
               subTab={teamSubTab}
               onChangeSubTab={setTeamSubTab}
+              boxFilter={teamBoxFilter}
+              onChangeBoxFilter={setTeamBoxFilter}
               onToggleParty={(uid) => setState((prev) => togglePartyMember(prev, uid))}
               onSetBuddy={(uid) => setState((prev) => setBuddyPokemon(prev, uid))}
               onEquipMega={(uid, megaId) => setState((prev) => equipMegaStone(prev, uid, megaId))}
@@ -685,6 +694,7 @@ export default function App() {
               onOpenAdvisor={() => setAdvisorOpen(true)}
               onOpenRaids={() => setActiveTab('raids')}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
+              onToggleShinyVisual={(uid) => setState((prev) => toggleShinyVisual(prev, uid))}
               onTogglePartyPin={(uid) => setState((prev) => togglePartyPin(prev, uid))}
               onEvolveAllReady={() => setState((prev) => evolveAllReadyPokemon(prev))}
               onWonderTrade={handleWonderTrade}

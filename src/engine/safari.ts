@@ -10,7 +10,7 @@ import type {
 } from '../types/game';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { getTodayDateKey } from './missions';
-import { computeShinyChance, isRegionUnlocked } from './stats';
+import { computeShinyChance, getCurrentLevelCap, isRegionUnlocked } from './stats';
 
 export const SAFARI_ENTRY_COST = 500;
 export const SAFARI_DAILY_FREE_PASSES = 2;
@@ -149,7 +149,10 @@ function rollSafariEncounter(
   rng: () => number
 ): SafariEncounter {
   const speciesId = pickSafariSpecies(zone.species, state.pokedex, rng);
-  const level = randIntInclusive(zone.levelMin, zone.levelMax, rng);
+  const levelCap = Math.max(5, getCurrentLevelCap(state));
+  const minLv = Math.max(5, Math.min(zone.levelMin, levelCap));
+  const maxLv = Math.max(minLv, Math.min(zone.levelMax, levelCap));
+  const level = randIntInclusive(minLv, maxLv, rng);
   const shinyChance = Math.min(0.15, computeShinyChance(state, zone.regionId) * 2.2);
   const shiny = rng() < shinyChance;
   const catchPct = randIntInclusive(26, 52, rng);

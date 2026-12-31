@@ -758,7 +758,11 @@ export function getPokemonMovePool(
   const safeTypes: PokemonType[] = types.length > 0 ? types : ['normal'];
   const primary = safeTypes[0];
   const secondary = safeTypes.length > 1 && safeTypes[1] !== primary ? safeTypes[1] : null;
-  const sigMove = SIGNATURE_MOVES[speciesId];
+  const rawSigMove = SIGNATURE_MOVES[speciesId];
+  const sigMove =
+    speciesId === 493 && rawSigMove && types[0]
+      ? { ...rawSigMove, type: types[0] }
+      : rawSigMove;
 
   const pool: MoveDef[] = [];
   const pushUnique = (move: MoveDef | undefined) => {

@@ -80,6 +80,8 @@ export interface OwnedPokemon {
   level: number;
   exp: number;
   shiny: boolean;
+  /** Cosmetic override: when true on a shiny Pokémon, render normal colors while retaining full +10% shiny stats */
+  useNormalVisual?: boolean;
   /** Fusion star rank 1..10 (gained automatically when catching duplicates!) */
   stars: number;
   /** Equipped Mega Stone ID (only 1 Mega allowed in active party of 6!) */

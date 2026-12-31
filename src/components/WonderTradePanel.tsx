@@ -185,7 +185,8 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
                 <PokemonSprite
                   speciesId={selectedMon.speciesId}
                   megaId={selectedMon.megaId}
-                  shiny={selectedMon.shiny}
+                  formId={selectedMon.formId}
+                  shiny={Boolean(selectedMon.shiny && !selectedMon.useNormalVisual)}
                   size={56}
                 />
                 <div className="text-[11px] font-black text-white truncate max-w-full">
@@ -338,7 +339,8 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
                   <PokemonSprite
                     speciesId={mon.speciesId}
                     megaId={mon.megaId}
-                    shiny={mon.shiny}
+                    formId={mon.formId}
+                    shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                     size={38}
                   />
                   <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">

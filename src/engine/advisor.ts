@@ -691,7 +691,7 @@ export function simulateMatchupWinRate(
   const partyKey = party
     .map(
       (p) =>
-        `${p.uid}:${p.speciesId}:${p.level}:${p.megaId ?? ''}:${p.heldItem ?? ''}:${p.stars}:${p.supremeRank ?? 0}`
+        `${p.uid}:${p.speciesId}:${p.level}:${p.megaId ?? ''}:${p.formId ?? ''}:${p.heldItem ?? ''}:${p.stars}:${p.supremeRank ?? 0}`
     )
     .join('|');
   const baseKey = `${target.id}::t${raidTierIdx}::${weather}::${eliteTier}::${state.upgrades.raid_power ?? 0}::${partyKey}`;
@@ -913,7 +913,6 @@ export function findOptimalPartyForTarget(
   const isBossTarget = target.isRaid || target.kind === 'elite';
   const optimalParty: OwnedPokemon[] = [];
   const chosenSet = new Set<string>();
-  const usedSpecies = new Set<number>();
   let hasMega = false;
   let legendaryCount = 0;
 
@@ -921,25 +920,24 @@ export function findOptimalPartyForTarget(
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
     if (chosenSet.has(uid)) continue;
     const pinnedMon = byUid.get(uid);
-    if (!pinnedMon || usedSpecies.has(pinnedMon.speciesId)) continue;
+    if (!pinnedMon) continue;
+    if (pinnedMon.megaId && hasMega) continue;
+    if (isLegendaryOrMythical(pinnedMon) && legendaryCount >= 1) continue;
     if (pinnedMon.megaId) hasMega = true;
     if (isLegendaryOrMythical(pinnedMon)) legendaryCount += 1;
     optimalParty.push(pinnedMon);
     chosenSet.add(uid);
-    usedSpecies.add(pinnedMon.speciesId);
   }
 
   for (const item of scored) {
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
     if (chosenSet.has(item.p.uid) || pinnedSet.has(item.p.uid)) continue;
-    if (usedSpecies.has(item.p.speciesId)) continue;
     if (item.p.megaId && hasMega) continue;
     if (isLegendaryOrMythical(item.p) && legendaryCount >= 1) continue;
     if (item.p.megaId) hasMega = true;
     if (isLegendaryOrMythical(item.p)) legendaryCount += 1;
     optimalParty.push(item.p);
     chosenSet.add(item.p.uid);
-    usedSpecies.add(item.p.speciesId);
   }
   const optimalPartyUids = optimalParty.map((p) => p.uid);
   const optimalSim = simulateMatchupWinRate(state, optimalParty, target, DEFAULT_SIM_RUNS);
@@ -1047,7 +1045,9 @@ export function buildTrainingRecommendations(
       const projTypes: PokemonType[] =
         p.megaId && MEGA_FORMS[p.megaId]
           ? MEGA_FORMS[p.megaId].types
-          : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[p.speciesId]?.types ?? ['normal']);
+          : p.formId && SPECIAL_FORMS[p.formId]
+            ? SPECIAL_FORMS[p.formId].types
+            : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[p.speciesId]?.types ?? ['normal']);
       const bestEffMult = bestEffAgainstEnemies(projTypes, target.enemies);
       const projBst = POKEDEX[projectedSpeciesId]?.bst ?? 0;
       return { p, projectedSpeciesId, bestEffMult, projBst };
@@ -1073,15 +1073,38 @@ export function buildTrainingRecommendations(
     let testParty: OwnedPokemon[];
     if (currentPartyUids.has(cand.p.uid)) {
       testParty = currentParty.map((m) => (m.uid === cand.p.uid ? projectedMon : m));
-    } else if (currentParty.length < MAX_PARTY_SIZE) {
-      testParty = [...currentParty, projectedMon];
     } else {
       testParty = [...currentParty];
       const existingMegaIdx = projectedMon.megaId
-        ? testParty.findIndex((m) => Boolean(m.megaId) && !pinnedSet.has(m.uid))
+        ? testParty.findIndex((m) => Boolean(m.megaId))
         : -1;
-      let replaceIdx = existingMegaIdx;
-      if (replaceIdx < 0) {
+      const existingLegIdx = isLegendaryOrMythical(projectedMon)
+        ? testParty.findIndex((m) => isLegendaryOrMythical(m))
+        : -1;
+
+      if (
+        (existingMegaIdx >= 0 && pinnedSet.has(testParty[existingMegaIdx].uid)) ||
+        (existingLegIdx >= 0 && pinnedSet.has(testParty[existingLegIdx].uid))
+      ) {
+        continue;
+      }
+
+      if (existingMegaIdx >= 0 && existingLegIdx >= 0 && existingMegaIdx !== existingLegIdx) {
+        const [hi, lo] =
+          existingMegaIdx > existingLegIdx
+            ? [existingMegaIdx, existingLegIdx]
+            : [existingLegIdx, existingMegaIdx];
+        testParty.splice(hi, 1);
+        testParty.splice(lo, 1);
+        testParty.push(projectedMon);
+      } else if (existingMegaIdx >= 0) {
+        testParty[existingMegaIdx] = projectedMon;
+      } else if (existingLegIdx >= 0) {
+        testParty[existingLegIdx] = projectedMon;
+      } else if (testParty.length < MAX_PARTY_SIZE) {
+        testParty.push(projectedMon);
+      } else {
+        let replaceIdx = -1;
         let lowestScore = Infinity;
         for (let i = 0; i < testParty.length; i += 1) {
           if (pinnedSet.has(testParty[i].uid)) continue;
@@ -1091,8 +1114,10 @@ export function buildTrainingRecommendations(
             replaceIdx = i;
           }
         }
+        if (replaceIdx >= 0) {
+          testParty[replaceIdx] = projectedMon;
+        }
       }
-      if (replaceIdx >= 0) testParty[replaceIdx] = projectedMon;
     }
 
     const projSim = simulateMatchupWinRate(state, testParty, target, DEFAULT_SIM_RUNS);
@@ -1258,7 +1283,9 @@ export function buildTrainedTeamPlans(
     const projTypes: PokemonType[] =
       mon.megaId && MEGA_FORMS[mon.megaId]
         ? MEGA_FORMS[mon.megaId].types
-        : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[mon.speciesId]?.types ?? ['normal']);
+        : mon.formId && SPECIAL_FORMS[mon.formId]
+          ? SPECIAL_FORMS[mon.formId].types
+          : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[mon.speciesId]?.types ?? ['normal']);
     const bestEffMult = bestEffAgainstEnemies(projTypes, target.enemies);
     const projScore = scorePokemonAgainstTarget(projMon, target.enemies, eliteTier, shinyDexMult);
     return {
@@ -1277,7 +1304,6 @@ export function buildTrainedTeamPlans(
   const pickTeam = (ranked: ProjectedCandidate[]): ProjectedCandidate[] => {
     const picked: ProjectedCandidate[] = [];
     const pickedSet = new Set<string>();
-    const usedSpecies = new Set<number>();
     let hasMega = false;
     let legendaryCount = 0;
 
@@ -1285,25 +1311,24 @@ export function buildTrainedTeamPlans(
       if (picked.length >= MAX_PARTY_SIZE) break;
       if (pickedSet.has(uid)) continue;
       const pinnedCand = candidateByUid.get(uid);
-      if (!pinnedCand || usedSpecies.has(pinnedCand.projectedSpeciesId)) continue;
+      if (!pinnedCand) continue;
+      if (pinnedCand.mon.megaId && hasMega) continue;
+      if (isLegendaryOrMythical(pinnedCand.mon) && legendaryCount >= 1) continue;
       if (pinnedCand.mon.megaId) hasMega = true;
       if (isLegendaryOrMythical(pinnedCand.mon)) legendaryCount += 1;
       picked.push(pinnedCand);
       pickedSet.add(uid);
-      usedSpecies.add(pinnedCand.projectedSpeciesId);
     }
 
     for (const item of ranked) {
       if (picked.length >= MAX_PARTY_SIZE) break;
       if (pickedSet.has(item.mon.uid) || pinnedSet.has(item.mon.uid)) continue;
-      if (usedSpecies.has(item.projectedSpeciesId) || usedSpecies.has(item.mon.speciesId)) continue;
       if (item.mon.megaId && hasMega) continue;
       if (isLegendaryOrMythical(item.mon) && legendaryCount >= 1) continue;
       if (item.mon.megaId) hasMega = true;
       if (isLegendaryOrMythical(item.mon)) legendaryCount += 1;
       picked.push(item);
       pickedSet.add(item.mon.uid);
-      usedSpecies.add(item.projectedSpeciesId);
     }
     return picked;
   };
@@ -1418,26 +1443,26 @@ export function applyOptimalParty(
   const valid: string[] = [];
   let hasMega = false;
   let legendaryCount = 0;
-  const usedSpecies = new Set<number>();
   const maxLegendaries = options?.maxLegendaries ?? 1;
 
   for (const uid of pinnedUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
     if (seen.has(uid) || daycareSet.has(uid)) continue;
     const mon = byUid.get(uid);
-    if (!mon || usedSpecies.has(mon.speciesId)) continue;
+    if (!mon) continue;
+    if (mon.megaId && hasMega) continue;
+    if (isLegendaryOrMythical(mon) && legendaryCount >= maxLegendaries) continue;
     if (mon.megaId) hasMega = true;
     if (isLegendaryOrMythical(mon)) legendaryCount += 1;
     seen.add(uid);
     valid.push(uid);
-    usedSpecies.add(mon.speciesId);
   }
 
   for (const uid of partyUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
     if (seen.has(uid) || daycareSet.has(uid)) continue;
     const mon = byUid.get(uid);
-    if (!mon || usedSpecies.has(mon.speciesId)) continue;
+    if (!mon) continue;
     if (mon.megaId && hasMega) continue;
     if (isLegendaryOrMythical(mon) && legendaryCount >= maxLegendaries) {
       continue;
@@ -1446,7 +1471,6 @@ export function applyOptimalParty(
     if (isLegendaryOrMythical(mon)) legendaryCount += 1;
     seen.add(uid);
     valid.push(uid);
-    usedSpecies.add(mon.speciesId);
   }
 
   if (valid.length === 0) return state;
@@ -1493,12 +1517,48 @@ export function focusTrainPokemon(state: GameState, uid: string): GameState {
   const nextParty = state.partyUids.filter((id) => byUid.has(id)).slice(0, MAX_PARTY_SIZE);
 
   if (!nextParty.includes(uid)) {
-    const existingMegaIdx = targetMon.megaId
-      ? nextParty.findIndex((id) => Boolean(byUid.get(id)?.megaId) && !pinnedSet.has(id))
+    const anyMegaIdx = targetMon.megaId
+      ? nextParty.findIndex((id) => Boolean(byUid.get(id)?.megaId))
       : -1;
+    if (anyMegaIdx >= 0 && pinnedSet.has(nextParty[anyMegaIdx])) {
+      const pinnedMega = byUid.get(nextParty[anyMegaIdx])!;
+      return {
+        ...state,
+        logs: appendLog(
+          state.logs,
+          'system',
+          `⚠️ 队伍中已锁定 Mega 宝可梦【${getDisplayName(pinnedMega)}】，无法再加入【${getDisplayName(targetMon)}】，请先解锁！`
+        ),
+      };
+    }
 
-    if (existingMegaIdx >= 0) {
-      nextParty[existingMegaIdx] = uid;
+    const anyLegIdx = isLegendaryOrMythical(targetMon)
+      ? nextParty.findIndex((id) => {
+          const m = byUid.get(id);
+          return Boolean(m && isLegendaryOrMythical(m));
+        })
+      : -1;
+    if (anyLegIdx >= 0 && pinnedSet.has(nextParty[anyLegIdx])) {
+      const pinnedLeg = byUid.get(nextParty[anyLegIdx])!;
+      return {
+        ...state,
+        logs: appendLog(
+          state.logs,
+          'system',
+          `⚠️ 队伍中已锁定传说/幻兽【${getDisplayName(pinnedLeg)}】，无法再加入【${getDisplayName(targetMon)}】，请先解锁！`
+        ),
+      };
+    }
+
+    if (anyMegaIdx >= 0 && anyLegIdx >= 0 && anyMegaIdx !== anyLegIdx) {
+      const [hi, lo] = anyMegaIdx > anyLegIdx ? [anyMegaIdx, anyLegIdx] : [anyLegIdx, anyMegaIdx];
+      nextParty.splice(hi, 1);
+      nextParty.splice(lo, 1);
+      nextParty.push(uid);
+    } else if (anyMegaIdx >= 0) {
+      nextParty[anyMegaIdx] = uid;
+    } else if (anyLegIdx >= 0) {
+      nextParty[anyLegIdx] = uid;
     } else if (nextParty.length < MAX_PARTY_SIZE) {
       nextParty.push(uid);
     } else {

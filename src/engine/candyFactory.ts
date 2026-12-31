@@ -19,8 +19,11 @@ export const SHINY_DEX_TIERS: Array<{ threshold: number; bonusPct: number; statM
 ];
 
 const MAX_LOGS = 60;
-const EXP_CANDY_GAIN = 500;
-const RARE_CANDY_CHANCE = 0.35;
+const RARE_CANDY_CHANCE = 0.12;
+
+export function getExpCandyGain(levelCap: number): number {
+  return Math.max(500, Math.round(expForLevel(Math.min(Math.max(10, levelCap), 100)) * 0.08));
+}
 
 let logSeq = 1;
 function makeLogId(now: number): string {
@@ -119,7 +122,7 @@ export function estimateFarmingRates(state: GameState): {
 }
 
 export function getCandyProductionIntervalMs(speedLevel: number): number {
-  return Math.max(12_000, 45_000 - Math.max(0, speedLevel) * 3_200);
+  return Math.max(30_000, 90_000 - Math.max(0, speedLevel) * 6_000);
 }
 
 export function getCandyStorageCap(storageLevel: number): number {
@@ -226,7 +229,10 @@ function tryEvolveOnce(
   now: number
 ): { speciesId: number; pokedex: GameState['pokedex']; logs: LogEntry[]; evolved: boolean } {
   const sp = POKEDEX[speciesId];
-  const evo = sp?.evolvesTo?.find((e) => level >= e.level);
+  if (!sp || sp.evolvesTo.length !== 1) {
+    return { speciesId, pokedex, logs, evolved: false };
+  }
+  const evo = sp.evolvesTo.find((e) => level >= e.level);
   if (!evo || !POKEDEX[evo.to]) {
     return { speciesId, pokedex, logs, evolved: false };
   }
@@ -298,28 +304,33 @@ export function feedCandyToPokemon(
       `🍬 投喂神奇糖果，【${shinyMark}${initName}】升至 Lv.${level}！`,
       now
     );
-    const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
-    speciesId = evoRes.speciesId;
-    nextPokedex = evoRes.pokedex;
-    nextLogs = evoRes.logs;
-  } else {
-    const startLevel = level;
-    exp += EXP_CANDY_GAIN;
-    while (level < cap && exp >= expForLevel(level)) {
-      exp -= expForLevel(level);
-      level += 1;
+    if (state.autoCatch.autoEvolve) {
       const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
       speciesId = evoRes.speciesId;
       nextPokedex = evoRes.pokedex;
       nextLogs = evoRes.logs;
+    }
+  } else {
+    const startLevel = level;
+    const expGain = getExpCandyGain(cap);
+    exp += expGain;
+    while (level < cap && exp >= expForLevel(level)) {
+      exp -= expForLevel(level);
+      level += 1;
+      if (state.autoCatch.autoEvolve) {
+        const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+        speciesId = evoRes.speciesId;
+        nextPokedex = evoRes.pokedex;
+        nextLogs = evoRes.logs;
+      }
     }
     if (level >= cap) exp = 0;
 
     const gainedLevels = level - startLevel;
     const summary =
       gainedLevels > 0
-        ? `🍭 投喂经验糖果给【${shinyMark}${initName}】，+${EXP_CANDY_GAIN} EXP（连升 ${gainedLevels} 级 → Lv.${level}）！`
-        : `🍭 投喂经验糖果给【${shinyMark}${initName}】，获得 +${EXP_CANDY_GAIN} EXP！`;
+        ? `🍭 投喂经验糖果给【${shinyMark}${initName}】，+${expGain} EXP（连升 ${gainedLevels} 级 → Lv.${level}）！`
+        : `🍭 投喂经验糖果给【${shinyMark}${initName}】，获得 +${expGain} EXP！`;
     nextLogs = appendLog(nextLogs, 'system', summary, now);
   }
 

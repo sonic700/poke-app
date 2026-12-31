@@ -2,9 +2,10 @@ import { ArrowRight, Lock, MapPin, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getPokemonAbility } from '../data/abilities';
 import { WEATHER_META } from '../data/items';
-import { POKEDEX } from '../data/pokedex';
+import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS } from '../data/raids';
 import { REGION_MAP, REGIONS } from '../data/regions';
+import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import { getDailyShinyRaids, SHINY_RAID_POOL } from '../engine/shinyRaids';
 import { getRegionBadges, isRegionUnlocked } from '../engine/stats';
@@ -185,6 +186,9 @@ export function PokedexDetailModal({
     [activeId]
   );
 
+  const megaForms = useMemo(() => MEGA_BY_SPECIES[activeId] ?? [], [activeId]);
+  const specialForms = useMemo(() => SPECIAL_FORMS_BY_SPECIES[activeId] ?? [], [activeId]);
+
   if (!sp) return null;
 
   const hasAnyDirectSource =
@@ -320,6 +324,86 @@ export function PokedexDetailModal({
               })}
             </div>
           </div>
+
+          {/* Mega / Primal & Special Forms Section */}
+          {(megaForms.length > 0 || specialForms.length > 0) && (
+            <div className="rounded-xl bg-black/35 border border-white/10 p-2.5 flex flex-col gap-2">
+              {megaForms.length > 0 && (
+                <div>
+                  <div className="text-[10.5px] font-black text-purple-200 mb-1.5">
+                    💎 Mega / 原始回归形态（{megaForms.length}）
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {megaForms.map((m) => (
+                      <div
+                        key={m.id}
+                        className="p-1.5 rounded-xl bg-purple-950/30 border border-purple-400/35 flex items-center gap-2"
+                      >
+                        <PokemonSprite speciesId={sp.id} megaId={m.id} size={42} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[10.5px] font-black text-white truncate">
+                            {m.name}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1 flex-wrap">
+                            {m.types.map((t) => (
+                              <span
+                                key={t}
+                                className="px-1.5 py-[0.5px] rounded text-[8.5px] font-bold"
+                                style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                              >
+                                {TYPE_META[t].name}
+                              </span>
+                            ))}
+                            <span className="text-[9px] text-purple-200/90 truncate">
+                              {m.stoneName}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {specialForms.length > 0 && (
+                <div>
+                  <div className="text-[10.5px] font-black text-cyan-200 mb-1.5">
+                    🌀 可切换特殊形态（{specialForms.length}）
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {specialForms.map((f) => (
+                      <div
+                        key={f.id}
+                        title={f.desc}
+                        className="px-1.5 py-1 rounded-xl bg-cyan-950/35 border border-cyan-400/35 flex items-center gap-1.5 min-w-0"
+                      >
+                        <PokemonSprite speciesId={sp.id} formId={f.id} size={34} />
+                        <div className="min-w-0">
+                          <div className="text-[9.5px] font-black text-white truncate max-w-[110px]">
+                            {f.name}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1 flex-wrap">
+                            {f.types.map((t) => (
+                              <span
+                                key={t}
+                                className="px-1 py-[0.5px] rounded text-[7.5px] font-bold"
+                                style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                              >
+                                {TYPE_META[t].name}
+                              </span>
+                            ))}
+                            <span className="text-[8px] text-cyan-200/85 truncate max-w-[70px]">
+                              {f.itemName}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Complete Evolution Chain */}
           <div className="rounded-xl bg-black/35 border border-white/10 p-2.5">

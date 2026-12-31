@@ -22,6 +22,7 @@ import {
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
+  toggleShinyVisual,
 } from './actions';
 import {
   getDailyFeaturedRaids,
@@ -1215,12 +1216,12 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(optLocked.optimalPartyUids).not.toContain('non_kanto');
   });
 
-  it('enforces v3.1.1 slow-burn EXP curve and global 1-Legendary + 1-Mega + Species Clause party rules', () => {
+  it('enforces authentic PokeCatch slow-burn EXP curve and global 1-Legendary + 1-Mega rules while allowing Mega+Normal same species', () => {
     // 1. Slower authentic EXP curve (~1.5-2x Poke'Catch Online pace)
     expect(expForLevel(50)).toBeGreaterThan(60_000);
     expect(expForLevel(100)).toBeGreaterThan(300_000);
 
-    // 2. Global 1-Legendary + Species Clause in togglePartyMember & validateBossParty
+    // 2. Global 1-Legendary + 1-Mega, NO Species Clause (Mega Gardevoir + Normal Gardevoir allowed together!)
     let s = createInitialGameState(1000);
     s = {
       ...s,
@@ -1230,6 +1231,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
         { uid: 'leg_2', speciesId: 145, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
         { uid: 'garde_mega', speciesId: 282, level: 60, exp: 0, shiny: false, stars: 1, megaId: 'mega_gardevoir', supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
         { uid: 'garde_norm', speciesId: 282, level: 55, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+        { uid: 'char_mega', speciesId: 6, level: 65, exp: 0, shiny: false, stars: 1, megaId: 'mega_charizard_x', supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
       ],
     };
 
@@ -1240,18 +1242,21 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(s.partyUids).toContain('leg_2');
     expect(s.partyUids).not.toContain('leg_1');
 
-    // Adding Normal Gardevoir when Mega Gardevoir is on the team swaps out Mega Gardevoir (Species Clause!)
+    // Adding Normal Gardevoir when Mega Gardevoir is on the team is ALLOWED (no artificial Species Clause!)
     s = togglePartyMember(s, 'garde_mega');
     expect(s.partyUids).toContain('garde_mega');
     s = togglePartyMember(s, 'garde_norm');
     expect(s.partyUids).toContain('garde_norm');
-    expect(s.partyUids).not.toContain('garde_mega');
+    expect(s.partyUids).toContain('garde_mega');
+    expect(validateBossParty({ ...s, partyUids: ['garde_mega', 'garde_norm'] }).ok).toBe(true);
 
-    // Direct duplicate species injection is rejected by validateBossParty
-    const dupState = { ...s, partyUids: ['garde_mega', 'garde_norm'] };
-    const dupCheck = validateBossParty(dupState);
-    expect(dupCheck.ok).toBe(false);
-    expect(dupCheck.reason).toContain('同种');
+    // Adding a 2nd Mega automatically swaps out the 1st, and direct injection is rejected
+    s = togglePartyMember(s, 'char_mega');
+    expect(s.partyUids).toContain('char_mega');
+    expect(s.partyUids).not.toContain('garde_mega');
+    const twoMegaCheck = validateBossParty({ ...s, partyUids: ['garde_mega', 'char_mega'] });
+    expect(twoMegaCheck.ok).toBe(false);
+    expect(twoMegaCheck.megaCount).toBe(2);
   });
 
   it('supports 35 authentic Gen 1-6 Special Forms (Arceus 17 plates, Kyurem, Origin Giratina, Deoxys, Hoopa, Shaymin, Keldeo, Meloetta, Therian Trio, Rotom 5) without occupying the Mega slot', () => {
@@ -1309,5 +1314,78 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // Clearing formId restores base form
     s = switchPokemonForm(s, 'arc_1', null);
     expect(computePokemonStats(s.collection.find((p) => p.uid === 'arc_1')!).types).toEqual(['normal']);
+  });
+
+  it('supports v3.3.0 Arceus plate Judgment, branched evo protection, Safari level clamp, pinned-Mega focusTrain guard, Gen6 Elite stats, and cosmetic Shiny toggle', () => {
+    // 1. Arceus Fire Plate makes Judgment Fire-type
+    const arcFireMove = pickBestMoveForTarget(493, ['fire'], 80, ['grass']);
+    expect(arcFireMove.move.name).toBe('制裁光砾');
+    expect(arcFireMove.move.type).toBe('fire');
+    expect(arcFireMove.effectiveness).toBe(2);
+
+    // 2. Branched evolution (Eevee #133) is NOT auto-evolved by daycare or candyFactory
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3', 'kanto_g4'],
+      candyFactory: { speedLevel: 0, storageLevel: 0, rareCandies: 5, expCandies: 0, progressMs: 0, totalProduced: 5 },
+      autoCatch: { ...s.autoCatch, autoEvolve: true },
+      collection: [
+        ...s.collection,
+        { uid: 'eevee_1', speciesId: 133, level: 30, exp: 0, shiny: true, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'cat_1', speciesId: 10, level: 6, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+    s = toggleDaycareSlot(s, 'eevee_1');
+    s = advanceDaycareProgress(s, 5, () => 0.5, 2000);
+    expect(s.collection.find((p) => p.uid === 'eevee_1')?.speciesId).toBe(133);
+    s = feedCandyToPokemon(s, 'eevee_1', 'rare', 2100);
+    expect(s.collection.find((p) => p.uid === 'eevee_1')?.speciesId).toBe(133);
+    // Single-path evolution (Caterpie #10 -> Metapod #11) still auto-evolves
+    s = feedCandyToPokemon(s, 'cat_1', 'rare', 2200);
+    expect(s.collection.find((p) => p.uid === 'cat_1')?.speciesId).toBe(11);
+
+    // 3. Safari encounter level clamped to current Gym Level Cap
+    const fresh = createInitialGameState(1000);
+    const saf = enterSafariZone(fresh, 'kanto', () => 0.9, 2000);
+    expect(saf.safari.activeRun!.encounter.level).toBeLessThanOrEqual(getCurrentLevelCap(fresh));
+
+    // 4. focusTrainPokemon enforces 1-Legendary & respects pinned Mega
+    let f = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'mega_pin', speciesId: 6, level: 40, exp: 0, shiny: false, stars: 1, megaId: 'mega_charizard_x', supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'mega_new', speciesId: 282, level: 40, exp: 0, shiny: false, stars: 1, megaId: 'mega_gardevoir', supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+    };
+    f = togglePartyPin(f, 'mega_pin');
+    const afterBlocked = focusTrainPokemon(f, 'mega_new');
+    expect(afterBlocked.partyUids).toContain('mega_pin');
+    expect(afterBlocked.partyUids).not.toContain('mega_new');
+
+    // 5. Elite Challenge builds Gen 6 spAttack/spDefense on enemyQueue
+    const postKalos = {
+      ...s,
+      clearedRegions: ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos'] as Array<'kanto' | 'johto' | 'hoenn' | 'sinnoh' | 'unova' | 'kalos'>,
+    };
+    const eliteBtl = startEliteChallenge(postKalos, 'elite_t1_1');
+    expect(eliteBtl.battle?.enemyQueue[0].spAttack).toBeGreaterThan(0);
+    expect(eliteBtl.battle?.enemyQueue[0].spDefense).toBeGreaterThan(0);
+
+    // 6. Cosmetic Shiny/Normal toggle preserves shiny===true & exact +10% stats
+    const eeveeBefore = s.collection.find((p) => p.uid === 'eevee_1')!;
+    const statsBefore = computePokemonStats(eeveeBefore);
+    const toggled = toggleShinyVisual(s, 'eevee_1');
+    const eeveeAfter = toggled.collection.find((p) => p.uid === 'eevee_1')!;
+    expect(eeveeAfter.shiny).toBe(true);
+    expect(eeveeAfter.useNormalVisual).toBe(true);
+    expect(computePokemonStats(eeveeAfter).power).toBe(statsBefore.power);
+    // Toggle back
+    const toggledBack = toggleShinyVisual(toggled, 'eevee_1');
+    expect(toggledBack.collection.find((p) => p.uid === 'eevee_1')?.useNormalVisual).toBe(false);
+    // Non-shiny mon is ignored
+    const nonShinyUid = s.partyUids[0];
+    expect(toggleShinyVisual(s, nonShinyUid).collection.find((p) => p.uid === nonShinyUid)?.useNormalVisual).toBeUndefined();
   });
 });

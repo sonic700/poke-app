@@ -2,6 +2,7 @@ import { BarChart3, Candy, Sparkles, TrendingUp, Warehouse, Zap } from 'lucide-r
 import { useMemo, useState } from 'react';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { ROUTE_MAP } from '../data/regions';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   CANDY_MAX_LEVEL,
   SHINY_DEX_TIERS,
@@ -33,6 +34,7 @@ function formatCoins(value: number): string {
 }
 
 function getPokemonDisplayName(mon: OwnedPokemon): string {
+  if (mon.formId && SPECIAL_FORMS[mon.formId]) return SPECIAL_FORMS[mon.formId].name;
   if (mon.megaId && MEGA_FORMS[mon.megaId]) return MEGA_FORMS[mon.megaId].name;
   return POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
 }
@@ -213,12 +215,12 @@ export function CandyFactoryPanel({
           )}
           {hasAmulet && (
             <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200">
-              护符金币 ×1.4
+              护符金币 ×2.0
             </span>
           )}
           {hasLuckyEgg && (
             <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-200">
-              幸运蛋 ×1.8
+              幸运蛋 ×1.5
             </span>
           )}
         </div>
@@ -402,7 +404,8 @@ export function CandyFactoryPanel({
                   <PokemonSprite
                     speciesId={mon.speciesId}
                     megaId={mon.megaId}
-                    shiny={mon.shiny}
+                    formId={mon.formId}
+                    shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                     size={40}
                   />
                   <div className="min-w-0 flex-1">

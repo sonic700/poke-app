@@ -523,7 +523,7 @@ export function RaidsTab({
             const weatherMatches = curWeather === raid.weather;
             const owned = state.ownedMegaStones.includes(raid.megaId);
             const reqMeta = WEATHER_META[raid.weather];
-            const canFight = regUnlocked && weatherMatches && state.raidTickets >= raid.ticketCost;
+            const canFight = partyRule.ok && regUnlocked && weatherMatches && state.raidTickets >= raid.ticketCost;
 
             return (
               <div
@@ -581,7 +581,7 @@ export function RaidsTab({
                               : 'bg-white/6 text-slate-500'
                           }`}
                         >
-                          {!regUnlocked ? '未解锁地区' : weatherMatches ? `挑战(${raid.ticketCost}券)` : '等天气'}
+                          {!partyRule.ok ? '限队超限' : !regUnlocked ? '未解锁地区' : weatherMatches ? `挑战(${raid.ticketCost}券)` : '等天气'}
                         </button>
                       </div>
                     </div>

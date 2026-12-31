@@ -189,7 +189,8 @@ export function BattleTowerPanel({
                     <PokemonSprite
                       speciesId={entry.mon.speciesId}
                       megaId={entry.mon.megaId}
-                      shiny={entry.mon.shiny}
+                      formId={entry.mon.formId}
+                      shiny={Boolean(entry.mon.shiny && !entry.mon.useNormalVisual)}
                       size={40}
                     />
                     <div className="w-full text-center text-[9.5px] font-bold text-slate-100 truncate mt-0.5">

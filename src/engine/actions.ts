@@ -71,31 +71,9 @@ export function togglePartyMember(state: GameState, uid: string): GameState {
   const pinned = state.pinnedPartyUids ?? [];
   const isLegMon = (m: { speciesId: number } | undefined) =>
     Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));
-  const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
 
   let nextParty = [...state.partyUids];
   let nextLogs = state.logs;
-
-  // Global Species Clause: Max 1 Pokémon of the same speciesId per active team!
-  const existingSameSpecies = nextParty.find((pid) => byUid.get(pid)?.speciesId === mon.speciesId);
-  if (existingSameSpecies) {
-    if (pinned.includes(existingSameSpecies)) {
-      return {
-        ...state,
-        logs: pushLog(
-          state.logs,
-          'system',
-          `⚠️ 队伍中已锁定同种宝可梦【${monName}】（同种宝可梦每队限带 1 只，不可同时带 Mega 与普通同种）！`
-        ),
-      };
-    }
-    nextParty = nextParty.filter((id) => id !== existingSameSpecies);
-    nextLogs = pushLog(
-      nextLogs,
-      'system',
-      `🔄 同种宝可梦每队限带 1 只，已将原【${monName}】移回宝可梦箱。`
-    );
-  }
 
   // Global Poke'Catch rule: Max 1 Mega Evolution in active team of 6!
   if (mon.megaId) {
@@ -184,22 +162,6 @@ export function togglePartyPin(state: GameState, uid: string): GameState {
     const byUid = new Map(state.collection.map((p) => [p.uid, p]));
     const isLegMon = (m: { speciesId: number } | undefined) =>
       Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));
-
-    // Species Clause check
-    const sameSpUid = nextParty.find((pid) => byUid.get(pid)?.speciesId === mon.speciesId);
-    if (sameSpUid) {
-      if (pinned.includes(sameSpUid)) {
-        return {
-          ...state,
-          logs: pushLog(
-            state.logs,
-            'system',
-            `⚠️ 队伍中已锁定同种宝可梦【${name}】（同种宝可梦每队限带 1 只）！`
-          ),
-        };
-      }
-      nextParty = nextParty.filter((id) => id !== sameSpUid);
-    }
 
     // 1-Mega limit check
     if (mon.megaId) {
@@ -354,7 +316,7 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
     logs: pushLog(
       state.logs,
       'raid',
-      `💠 消耗 ${cost} 颗至尊宝石，【${sp.name}】突破至 至尊阶位 +${mon.supremeRank + 1}（全属性 +10%）！`
+      `💠 消耗 ${cost} 颗至尊宝石，【${sp.name}】突破至 至尊阶位 +${mon.supremeRank + 1}（全属性 +8%）！`
     ),
   };
 }
@@ -587,6 +549,9 @@ export function chooseStarterPokemon(
     caughtAt: now,
     caughtRegion: 'kanto' as const,
     locked: true,
+    nature: 'adamant' as const,
+    ivs: [24, 28, 22, 26, 22, 28] as [number, number, number, number, number, number],
+    evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
   };
   const pika = {
     uid: nextUid('mon'),
@@ -600,6 +565,9 @@ export function chooseStarterPokemon(
     caughtAt: now,
     caughtRegion: 'kanto' as const,
     locked: true,
+    nature: 'timid' as const,
+    ivs: [22, 24, 20, 28, 22, 30] as [number, number, number, number, number, number],
+    evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
   };
   const next: GameState = {
     ...state,
@@ -700,6 +668,30 @@ export function togglePokemonLock(state: GameState, uid: string): GameState {
       state.logs,
       'system',
       nextLocked ? `🔒 已锁定【${name}】（受保护，不会被奇迹交换送出）。` : `🔓 已解锁【${name}】。`
+    ),
+  };
+}
+
+export function toggleShinyVisual(state: GameState, uid: string): GameState {
+  const target = state.collection.find((p) => p.uid === uid);
+  if (!target || !target.shiny) return state;
+  const nextUseNormal = !target.useNormalVisual;
+  const name =
+    (target.megaId && MEGA_FORMS[target.megaId]?.name) ||
+    (target.formId && SPECIAL_FORMS[target.formId]?.name) ||
+    POKEDEX[target.speciesId]?.name ||
+    `#${target.speciesId}`;
+  return {
+    ...state,
+    collection: state.collection.map((p) =>
+      p.uid === uid ? { ...p, useNormalVisual: nextUseNormal } : p
+    ),
+    logs: pushLog(
+      state.logs,
+      'system',
+      nextUseNormal
+        ? `🎨 【${name}】外观切换为通常配色（保留 ✨ 闪光全属性 +10%）！`
+        : `✨ 【${name}】外观已切回闪光配色！`
     ),
   };
 }

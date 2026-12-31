@@ -1,4 +1,5 @@
 import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
+import { ROUTE_MAP } from '../data/regions';
 import type {
   DaycareState,
   EggItem,
@@ -22,7 +23,7 @@ export const EGG_SHOP_COSTS = {
 };
 
 const MAX_LOGS = 60;
-const DAYCARE_EXP_PER_BATTLE = 6;
+export const DAYCARE_EXP_PER_BATTLE = 6;
 const FULL_HATCHERY_STARDUST_FALLBACK = 60;
 const FUSION_BONUS_STARDUST = 20;
 
@@ -331,7 +332,10 @@ export function advanceDaycareProgress(
   const slotSet = new Set(daycare.slotUids);
   const slottedMons = getSlottedPokemon(state, daycare);
   const levelCap = getCurrentLevelCap(state);
-  const expGain = Math.round(battlesWon * DAYCARE_EXP_PER_BATTLE);
+  const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
+  const perBattle = Math.max(8, Math.round((8 + avgLv * 2.4) * 0.45));
+  const expGain = Math.round(battlesWon * perBattle);
 
   // 1. Award bonus EXP to slotted Pokémon up to current level cap (and auto-evolve when enabled).
   let nextCollection = state.collection;
@@ -366,7 +370,8 @@ export function advanceDaycareProgress(
         const visited = new Set<number>([speciesId]);
         while (true) {
           const sp = POKEDEX[speciesId];
-          const evo = sp?.evolvesTo?.find((e) => level >= e.level && !visited.has(e.to));
+          if (!sp || sp.evolvesTo.length !== 1) break;
+          const evo = sp.evolvesTo.find((e) => level >= e.level && !visited.has(e.to));
           if (!evo || !POKEDEX[evo.to]) break;
           const oldName = sp.name;
           speciesId = evo.to;

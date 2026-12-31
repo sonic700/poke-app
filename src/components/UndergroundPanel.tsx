@@ -837,7 +837,8 @@ export function UndergroundPanel({
                             <PokemonSprite
                               speciesId={mon.speciesId}
                               megaId={mon.megaId}
-                              shiny={mon.shiny}
+                              formId={mon.formId}
+                              shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                               size={36}
                             />
                             <span className="absolute -bottom-1 right-0 text-[8px] font-black text-amber-200 tabular-nums drop-shadow">
@@ -979,7 +980,8 @@ export function UndergroundPanel({
                               <PokemonSprite
                                 speciesId={mon.speciesId}
                                 megaId={mon.megaId}
-                                shiny={mon.shiny}
+                                formId={mon.formId}
+                                shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                                 size={28}
                               />
                             </div>

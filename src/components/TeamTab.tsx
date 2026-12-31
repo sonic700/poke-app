@@ -20,6 +20,8 @@ interface TeamTabProps {
   state: GameState;
   subTab: 'team' | 'mega' | 'daycare' | 'trade';
   onChangeSubTab: (tab: 'team' | 'mega' | 'daycare' | 'trade') => void;
+  boxFilter?: BoxFilter;
+  onChangeBoxFilter?: (f: BoxFilter) => void;
   onToggleParty: (uid: string) => void;
   onSetBuddy: (uid: string) => void;
   onEquipMega: (uid: string, megaId: string | null) => void;
@@ -30,6 +32,7 @@ interface TeamTabProps {
   onOpenAdvisor?: () => void;
   onOpenRaids?: () => void;
   onToggleLock: (uid: string) => void;
+  onToggleShinyVisual?: (uid: string) => void;
   onTogglePartyPin?: (uid: string) => void;
   onEvolveAllReady?: () => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
@@ -43,13 +46,15 @@ interface TeamTabProps {
   onResetEvs: (uid: string) => void;
 }
 
-type BoxFilter = 'all' | 'locked' | 'evolve' | 'shiny' | 'legendary' | 'mega';
+export type BoxFilter = 'all' | 'locked' | 'evolve' | 'shiny' | 'legendary' | 'mega' | 'form';
 type BoxSort = 'power' | 'level' | 'dex';
 
 export function TeamTab({
   state,
   subTab,
   onChangeSubTab,
+  boxFilter,
+  onChangeBoxFilter,
   onToggleParty,
   onSetBuddy,
   onEquipMega,
@@ -60,6 +65,7 @@ export function TeamTab({
   onOpenAdvisor,
   onOpenRaids,
   onToggleLock,
+  onToggleShinyVisual,
   onTogglePartyPin,
   onEvolveAllReady,
   onWonderTrade,
@@ -73,8 +79,13 @@ export function TeamTab({
   onResetEvs,
 }: TeamTabProps) {
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
-  const [filter, setFilter] = useState<BoxFilter>('all');
+  const [internalFilter, setInternalFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
+  const filter = boxFilter ?? internalFilter;
+  const setFilter = (next: BoxFilter) => {
+    setInternalFilter(next);
+    onChangeBoxFilter?.(next);
+  };
 
   const party = getPartyPokemon(state);
   const partySet = new Set(state.partyUids);
@@ -129,16 +140,26 @@ export function TeamTab({
       if (filter === 'shiny') return p.shiny;
       if (filter === 'legendary') return Boolean(sp?.isLegendary || sp?.isMythical);
       if (filter === 'mega') return Boolean(MEGA_BY_SPECIES[p.speciesId]?.length);
+      if (filter === 'form') return Boolean(SPECIAL_FORMS_BY_SPECIES[p.speciesId]?.length);
       return true;
     });
     return [...list].sort((a, b) => {
       const lockDiff = Number(Boolean(b.locked)) - Number(Boolean(a.locked));
       if (lockDiff !== 0) return lockDiff;
-      if (sortBy === 'level') return b.level - a.level || computePokemonStats(b).power - computePokemonStats(a).power;
+      if (sortBy === 'level') {
+        return (
+          b.level - a.level ||
+          computePokemonStats(b, eliteTier, shinyDexMult).power -
+            computePokemonStats(a, eliteTier, shinyDexMult).power
+        );
+      }
       if (sortBy === 'dex') return a.speciesId - b.speciesId;
-      return computePokemonStats(b).power - computePokemonStats(a).power;
+      return (
+        computePokemonStats(b, eliteTier, shinyDexMult).power -
+        computePokemonStats(a, eliteTier, shinyDexMult).power
+      );
     });
-  }, [state.collection, filter, sortBy]);
+  }, [state.collection, filter, sortBy, eliteTier, shinyDexMult]);
 
   const readyEggs = (state.daycare?.eggs ?? []).filter((e) => e.steps >= e.stepsRequired).length;
 
@@ -222,11 +243,11 @@ export function TeamTab({
               <Crown className="w-3.5 h-3.5" />
               <span>出战主力小队 ({party.length}/6)</span>
               <span className="px-1.5 py-[0.5px] rounded-full bg-black/40 border border-white/15 text-[8.5px] font-bold text-slate-200 tabular-nums">
-                传说 {party.filter((m) => POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical).length}/1 · Mega {party.filter((m) => Boolean(m.megaId)).length}/1 · 同种限1
+                传说 {party.filter((m) => POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical).length}/1 · Mega {party.filter((m) => Boolean(m.megaId)).length}/1
               </span>
             </div>
             <div className="text-[9.5px] text-slate-400">
-              等级上限 Lv.{levelCap} · 📌可锁定固定出战位（防自动配队替换）
+              等级上限 Lv.{levelCap} · 支持同种 Mega+普通同队 · 📌可锁定固定出战位
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -265,7 +286,7 @@ export function TeamTab({
                 </div>
               );
             }
-            const st = computePokemonStats(mon);
+            const st = computePokemonStats(mon, eliteTier, shinyDexMult);
             const active = selectedMon?.uid === mon.uid;
             const pinned = pinnedSet.has(mon.uid);
             return (
@@ -308,7 +329,7 @@ export function TeamTab({
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
                   formId={mon.formId}
-                  shiny={mon.shiny}
+                  shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                   size={44}
                 />
                 <div className="text-[10px] font-extrabold text-white truncate max-w-full leading-tight">
@@ -332,7 +353,7 @@ export function TeamTab({
                 speciesId={selectedMon.speciesId}
                 megaId={selectedMon.megaId}
                 formId={selectedMon.formId}
-                shiny={selectedMon.shiny}
+                shiny={Boolean(selectedMon.shiny && !selectedMon.useNormalVisual)}
                 size={68}
               />
             </div>
@@ -495,6 +516,20 @@ export function TeamTab({
             >
               {selectedMon.locked ? '🔒 已锁置顶' : '🔓 锁宠置顶'}
             </button>
+
+            {selectedMon.shiny && onToggleShinyVisual && (
+              <button
+                type="button"
+                onClick={() => onToggleShinyVisual(selectedMon.uid)}
+                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                  selectedMon.useNormalVisual
+                    ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
+                    : 'bg-amber-400/20 border-amber-400/55 text-amber-200'
+                }`}
+              >
+                {selectedMon.useNormalVisual ? '🎨 外观:通常(保留✨+10%)' : '✨ 外观:闪光(可切通常)'}
+              </button>
+            )}
 
             {partySet.has(selectedMon.uid) && (
               <button
@@ -727,6 +762,7 @@ export function TeamTab({
               ['shiny', '✨闪光'],
               ['legendary', '👑传说'],
               ['mega', '💎可Mega'],
+              ['form', '🌀形态'],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -746,7 +782,7 @@ export function TeamTab({
 
         <div className="grid grid-cols-4 gap-1.5 max-h-[340px] overflow-y-auto poke-scroll">
           {filteredBox.map((mon) => {
-            const st = computePokemonStats(mon);
+            const st = computePokemonStats(mon, eliteTier, shinyDexMult);
             const inParty = partySet.has(mon.uid);
             const inDaycare = daycareSet.has(mon.uid);
             const isPinned = pinnedSet.has(mon.uid);
@@ -805,7 +841,7 @@ export function TeamTab({
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
                   formId={mon.formId}
-                  shiny={mon.shiny}
+                  shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                   size={40}
                 />
                 <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">

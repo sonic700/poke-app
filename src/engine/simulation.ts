@@ -326,7 +326,7 @@ export function registerCapture(
   const incomingIvs = rollIvs(enemy.shiny || enemy.isLegendary || enemy.isMythical ? 3 : 0);
   const incomingNature = rollNature();
 
-  if (existingIdx >= 0 && !enemy.isLegendary && !enemy.isMythical) {
+  if (existingIdx >= 0) {
     wasFusion = true;
     const old = nextCollection[existingIdx];
     const upgradedShiny = !old.shiny && enemy.shiny;
@@ -374,7 +374,20 @@ export function registerCapture(
     };
     nextCollection.push(fresh);
     if (nextParty.length < 6) {
-      nextParty.push(fresh.uid);
+      const byUid = new Map(nextCollection.map((p) => [p.uid, p]));
+      const curPartyMons = nextParty
+        .map((uid) => byUid.get(uid))
+        .filter((p): p is OwnedPokemon => Boolean(p));
+      const partyHasMega = curPartyMons.some((p) => Boolean(p.megaId));
+      const partyHasLeg = curPartyMons.some((p) => {
+        const pSp = POKEDEX[p.speciesId];
+        return Boolean(pSp?.isLegendary || pSp?.isMythical);
+      });
+      const freshIsMega = Boolean(fresh.megaId);
+      const freshIsLeg = Boolean(enemy.isLegendary || enemy.isMythical);
+      if (!(freshIsMega && partyHasMega) && !(freshIsLeg && partyHasLeg)) {
+        nextParty.push(fresh.uid);
+      }
     }
     if (enemy.shiny) {
       nextLogs = pushLog(
@@ -463,7 +476,8 @@ function awardPartyExp(
       const visited = new Set<number>([speciesId]);
       while (true) {
         const sp = POKEDEX[speciesId];
-        const evo = sp?.evolvesTo?.find((e) => level >= e.level && !visited.has(e.to));
+        if (!sp || sp.evolvesTo.length !== 1) break;
+        const evo = sp.evolvesTo.find((e) => level >= e.level && !visited.has(e.to));
         if (!evo || !POKEDEX[evo.to]) break;
         const oldName = sp.name;
         speciesId = evo.to;
@@ -1313,7 +1327,7 @@ export function stepGameState(
           timerMs: 640,
           result: 'shaking',
           wasNewDex: !state.pokedex[activeEnemy.speciesId]?.caught,
-          wasFusion: false,
+          wasFusion: state.collection.some((p) => p.speciesId === activeEnemy.speciesId),
         };
         state.battle = battle;
         return state;
@@ -1447,6 +1461,13 @@ export function startGymBattle(state: GameState, gymId: string): GameState {
   const reg = REGION_MAP[gym.regionId];
   const prevGym = reg.gyms.find((g) => g.order === gym.order - 1);
   if (prevGym && !state.defeatedGymIds.includes(prevGym.id)) return state;
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`),
+    };
+  }
 
   const queue = gym.team.map((m) =>
     buildEnemyUnit(m.speciesId, m.level, gym.isLeague ? `冠军·${gym.leaderName}` : `馆主·${gym.leaderName}`, {
@@ -1582,6 +1603,13 @@ export function startShinyRaid(
 ): GameState {
   const raid = SHINY_RAID_POOL.find((r) => r.id === raidId);
   if (!raid) return state;
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
+    };
+  }
   if (state.raidTickets < raid.ticketCost) return state;
   const shiny = rng() < raid.shinyChance;
   const enemy = buildEnemyUnit(

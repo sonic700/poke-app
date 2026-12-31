@@ -1,5 +1,7 @@
 import { ELITE_CHALLENGE_MAP, ELITE_CHALLENGES } from '../data/eliteTiers';
-import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { POKEDEX } from '../data/pokedex';
+import { getShinyDexBonus } from './candyFactory';
+import { computePokemonStats, validateBossParty } from './stats';
 import type {
   ActiveBattle,
   EggItem,
@@ -32,44 +34,6 @@ function appendLog(
 ): LogEntry[] {
   const next: LogEntry[] = [{ id: nextEliteUid('elog'), ts: now, kind, text }, ...logs];
   return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
-}
-
-/** Local mirror of core stat scaling to avoid circular imports with stats.ts / simulation.ts / daycare.ts */
-function computeUnitStats(
-  speciesId: number,
-  level: number,
-  options: {
-    megaId?: string | null;
-    shiny?: boolean;
-    stars?: number;
-    supremeRank?: number;
-    extraMult?: number;
-  } = {}
-) {
-  const sp = POKEDEX[speciesId] ?? POKEDEX[25];
-  const mega = options.megaId ? MEGA_FORMS[options.megaId] : null;
-  const base = mega ? mega.stats : sp.stats;
-  const types = mega ? mega.types : sp.types;
-  const name = mega ? mega.name : sp.name;
-
-  const shinyMult = options.shiny ? 1.25 : 1.0;
-  const starMult = 1 + Math.max(0, (options.stars ?? 1) - 1) * 0.08;
-  const supremeMult = 1 + (options.supremeRank ?? 0) * 0.1;
-  const totalMult = shinyMult * starMult * supremeMult * (options.extraMult ?? 1.0);
-
-  const lv = Math.max(1, level);
-  const offBase = Math.max(base[1], base[3]) * 0.72 + Math.min(base[1], base[3]) * 0.28;
-  const defBase = (base[2] + base[4]) * 0.5;
-
-  return {
-    sp,
-    name,
-    types,
-    maxHp: Math.max(22, Math.round(((base[0] * 2.1 * lv) / 50 + lv + 16) * totalMult)),
-    attack: Math.max(10, Math.round(((offBase * 1.85 * lv) / 50 + 8) * totalMult)),
-    defense: Math.max(8, Math.round(((defBase * 1.55 * lv) / 50 + 6) * totalMult)),
-    speed: Math.max(10, Math.round(((base[5] * 1.6 * lv) / 50 + 8) * totalMult)),
-  };
 }
 
 function getClearedHighestTier(clearedIds: string[]): number {
@@ -113,6 +77,14 @@ export function startEliteChallenge(state: GameState, challengeId: string): Game
   const highestTier = state.elite?.highestTierCleared ?? 0;
   if (challenge.tier > highestTier + 1) return state;
 
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: appendLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, Date.now()),
+    };
+  }
+
   const byId = new Map(state.collection.map((p) => [p.uid, p]));
   const party = state.partyUids
     .map((uid) => byId.get(uid))
@@ -123,10 +95,22 @@ export function startEliteChallenge(state: GameState, challengeId: string): Game
   const hpMult = 1.55 + challenge.tier * 0.15;
   const tag = `精英${challenge.tier}阶·${challenge.title}`;
   const enemyQueue: EnemyUnit[] = challenge.team.map((member) => {
-    const st = computeUnitStats(member.speciesId, member.level, {
-      megaId: member.megaId,
-      shiny: member.shiny,
-    });
+    const sp = POKEDEX[member.speciesId] ?? POKEDEX[25];
+    const fakeOwned: OwnedPokemon = {
+      uid: 'elite_enemy',
+      speciesId: member.speciesId,
+      level: member.level,
+      exp: 0,
+      shiny: Boolean(member.shiny),
+      stars: 1,
+      megaId: member.megaId ?? null,
+      supremeRank: 0,
+      caughtAt: 0,
+      caughtRegion: 'kalos',
+      locked: false,
+      ivs: [28, 28, 28, 28, 28, 28],
+    };
+    const st = computePokemonStats(fakeOwned);
     const maxHp = Math.max(20, Math.round(st.maxHp * hpMult));
     return {
       speciesId: member.speciesId,
@@ -137,27 +121,21 @@ export function startEliteChallenge(state: GameState, challengeId: string): Game
       maxHp,
       attack: st.attack,
       defense: st.defense,
+      spAttack: st.spAttack,
+      spDefense: st.spDefense,
       speed: st.speed,
       shiny: Boolean(member.shiny),
       megaId: member.megaId ?? null,
-      isLegendary: st.sp.isLegendary,
-      isMythical: st.sp.isMythical,
-      catchRate: st.sp.catchRate,
+      isLegendary: sp.isLegendary,
+      isMythical: sp.isMythical,
+      catchRate: sp.catchRate,
       tag,
     };
   });
 
-  const eliteStatMult = getEliteBonuses(state).statMult;
-  const partyMaxHp = party.map(
-    (p) =>
-      computeUnitStats(p.speciesId, p.level, {
-        megaId: p.megaId,
-        shiny: p.shiny,
-        stars: p.stars,
-        supremeRank: p.supremeRank,
-        extraMult: eliteStatMult,
-      }).maxHp
-  );
+  const eliteTier = getEliteBonuses(state).tier;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const partyMaxHp = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult).maxHp);
 
   const battle: ActiveBattle = {
     id: nextEliteUid('ebtl'),

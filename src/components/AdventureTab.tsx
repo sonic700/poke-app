@@ -52,6 +52,10 @@ const LOG_COLOR: Record<string, string> = {
   system: 'text-slate-400',
 };
 
+function formatCompactRate(n: number): string {
+  return n >= 10_000 ? `${(n / 10_000).toFixed(1)}万` : n.toLocaleString();
+}
+
 export function AdventureTab({
   state,
   claimableMissionsCount = 0,
@@ -77,7 +81,11 @@ export function AdventureTab({
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
   const activeMon = party[activeSlot] ?? party[0];
-  const activeStats = activeMon ? computePokemonStats(activeMon) : null;
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyAura = getShinyDexBonus(state);
+  const activeStats = activeMon
+    ? computePokemonStats(activeMon, eliteTier, shinyAura.statMult)
+    : null;
   const enemy = battle ? battle.enemyQueue[battle.enemyIndex] : null;
 
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
@@ -91,7 +99,6 @@ export function AdventureTab({
   const moon = getMoonPhaseState();
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
   const farmRates = estimateFarmingRates(state);
-  const shinyAura = getShinyDexBonus(state);
   const readyEvoCount = state.collection.filter((p) => {
     const evos = POKEDEX[p.speciesId]?.evolvesTo;
     return Boolean(evos && evos.some((e) => p.level >= e.level));
@@ -133,39 +140,78 @@ export function AdventureTab({
   return (
     <div className="flex flex-col gap-2.5 p-3 pb-4">
       {/* 1. Location + Weather + Speed Strip */}
-      <section className="poke-card rounded-2xl p-2.5 flex items-center justify-between gap-2">
-        <button type="button" onClick={onOpenMap} className="min-w-0 flex-1 text-left">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-100">
+      <section className="poke-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenMap}
+            className="min-w-0 flex-1 flex items-center gap-1.5 text-xs font-extrabold text-slate-100 text-left"
+          >
             <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: region.accent }} />
             <span className="truncate">
               {region.name} · {route.name}
             </span>
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400 tabular-nums">
-            <span style={{ color: weatherMeta.color }} className="font-bold">
-              {weatherMeta.icon} {weatherMeta.name}·剩{weatherMinLeft}分
-            </span>
-            <span
-              title={moon.bonusText}
-              className={`px-1 py-[0.5px] rounded border font-bold ${
-                moon.shinyMult > 1
-                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleSpeed}
+              className={`px-2 py-1 rounded-xl border text-[10px] font-black flex items-center gap-0.5 active:scale-95 ${
+                state.gameSpeed === 2
+                  ? 'bg-amber-400/22 border-amber-400/60 text-amber-200'
                   : 'bg-white/5 border-white/10 text-slate-300'
               }`}
             >
-              {moon.icon} {moon.phaseName}{moon.shinyMult > 1 ? '·✨×1.5' : ''}
-            </span>
-            <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
-            <span className="text-amber-300">✨{shinyPct}%</span>
+              <FastForward className="w-3 h-3" />
+              {state.gameSpeed}x
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRaids}
+              className="px-2 py-1 rounded-xl bg-purple-500/20 border border-purple-400/50 text-[10px] font-black text-purple-200 active:scale-95"
+            >
+              🔥传说({state.raidTickets})
+            </button>
           </div>
-        </button>
+        </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenMap}
+          className="mt-1 w-full flex items-center justify-between gap-1.5 flex-wrap text-[10px] text-slate-400 tabular-nums text-left"
+        >
+          <span style={{ color: weatherMeta.color }} className="font-bold">
+            {weatherMeta.icon} {weatherMeta.name}·剩{weatherMinLeft}分
+          </span>
+          <span
+            title={moon.bonusText}
+            className={`px-1 py-[0.5px] rounded border font-bold ${
+              moon.shinyMult > 1
+                ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                : 'bg-white/5 border-white/10 text-slate-300'
+            }`}
+          >
+            {moon.icon} {moon.phaseName}{moon.shinyMult > 1 ? '·✨×1.5' : ''}
+          </span>
+          <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
+          <span className="text-amber-300">✨{shinyPct}%</span>
+        </button>
+      </section>
+
+      {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Quick Shortcuts */}
+      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex flex-col gap-1.5 text-[9.5px] tabular-nums">
+        <div className="w-full text-slate-300 font-bold">
+          📊 <span className="text-amber-300">{formatCompactRate(farmRates.coinsPerHour)}金/时</span> ·{' '}
+          <span className="text-sky-300">{formatCompactRate(farmRates.expPerHour)}EXP/时</span> ·{' '}
+          <span className="text-purple-200">闪光光环 +{shinyAura.bonusPct}%</span>
+        </div>
+        <div className="flex items-center gap-1 flex-wrap">
           {onOpenAdvisor && (
             <button
               type="button"
               onClick={onOpenAdvisor}
-              className="px-2 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-[10px] font-black text-sky-200 flex items-center gap-0.5 active:scale-95"
+              className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black active:scale-95"
             >
               🧠助手
             </button>
@@ -174,77 +220,45 @@ export function AdventureTab({
             <button
               type="button"
               onClick={onOpenMissions}
-              className="relative px-2 py-1.5 rounded-xl bg-amber-400/18 border border-amber-400/45 text-[10px] font-black text-amber-200 flex items-center gap-0.5 active:scale-95"
+              className="relative px-2 py-0.5 rounded-lg bg-amber-400/18 border border-amber-400/45 text-amber-200 font-black flex items-center gap-0.5 active:scale-95"
             >
-              <Gift className="w-3 h-3" />
+              <Gift className="w-2.5 h-2.5" />
               任务
               {claimableMissionsCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                <span className="min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-black flex items-center justify-center tabular-nums">
                   {claimableMissionsCount}
                 </span>
               )}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onToggleSpeed}
-            className={`px-2 py-1.5 rounded-xl border text-[10px] font-black flex items-center gap-0.5 active:scale-95 ${
-              state.gameSpeed === 2
-                ? 'bg-amber-400/22 border-amber-400/60 text-amber-200'
-                : 'bg-white/5 border-white/10 text-slate-300'
-            }`}
-          >
-            <FastForward className="w-3 h-3" />
-            {state.gameSpeed}x
-          </button>
-          <button
-            type="button"
-            onClick={onOpenRaids}
-            className="px-2 py-1.5 rounded-xl bg-purple-500/20 border border-purple-400/50 text-[10px] font-black text-purple-200 active:scale-95"
-          >
-            🔥传说({state.raidTickets})
-          </button>
-        </div>
-      </section>
-
-      {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Quick Shortcuts */}
-      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex flex-col gap-1 text-[9.5px] tabular-nums">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-300 font-bold truncate">
-            📊 <span className="text-amber-300">{farmRates.coinsPerHour.toLocaleString()}金/时</span> ·{' '}
-            <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span> ·{' '}
-            <span className="text-purple-200">✨+{shinyAura.bonusPct}%</span>
-          </span>
-          <div className="flex items-center gap-1 shrink-0">
-            {onOpenTeamEvolve && readyEvoCount > 0 && (
-              <button
-                type="button"
-                onClick={onOpenTeamEvolve}
-                className="px-1.5 py-0.5 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 font-black active:scale-95 animate-pulse"
-              >
-                🌟进化({readyEvoCount})
-              </button>
-            )}
-            {onOpenMegaStudio && (
-              <button
-                type="button"
-                onClick={onOpenMegaStudio}
-                className="px-1.5 py-0.5 rounded-lg bg-purple-500/25 border border-purple-400/55 text-purple-200 font-black active:scale-95"
-              >
-                💎Mega({state.ownedMegaStones.length})
-              </button>
-            )}
-            {onOpenWonderTrade && (
-              <button
-                type="button"
-                onClick={onOpenWonderTrade}
-                className="px-1.5 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black flex items-center gap-0.5 active:scale-95"
-              >
-                <Globe className="w-2.5 h-2.5" />
-                交换({state.wonderTradeCharges ?? 5})
-              </button>
-            )}
-          </div>
+          {onOpenTeamEvolve && readyEvoCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenTeamEvolve}
+              className="px-2 py-0.5 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 font-black active:scale-95 animate-pulse"
+            >
+              🌟进化({readyEvoCount})
+            </button>
+          )}
+          {onOpenMegaStudio && (
+            <button
+              type="button"
+              onClick={onOpenMegaStudio}
+              className="px-2 py-0.5 rounded-lg bg-purple-500/25 border border-purple-400/55 text-purple-200 font-black active:scale-95"
+            >
+              💎Mega({state.ownedMegaStones.length})
+            </button>
+          )}
+          {onOpenWonderTrade && (
+            <button
+              type="button"
+              onClick={onOpenWonderTrade}
+              className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black flex items-center gap-0.5 active:scale-95"
+            >
+              <Globe className="w-2.5 h-2.5" />
+              交换({state.wonderTradeCharges ?? 5})
+            </button>
+          )}
         </div>
       </div>
 
@@ -470,7 +484,7 @@ export function AdventureTab({
                   speciesId={activeMon.speciesId}
                   megaId={activeMon.megaId}
                   formId={activeMon.formId}
-                  shiny={activeMon.shiny}
+                  shiny={Boolean(activeMon.shiny && !activeMon.useNormalVisual)}
                   size={88}
                   flip
                 />
@@ -589,7 +603,7 @@ export function AdventureTab({
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
                   formId={mon.formId}
-                  shiny={mon.shiny}
+                  shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
                   size={30}
                 />
                 <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden mt-0.5">
@@ -617,24 +631,14 @@ export function AdventureTab({
           </div>
           <div className="mt-2 flex items-center gap-1.5 flex-wrap">
             {onBuyBall && (
-              <>
-                <button
-                  type="button"
-                  disabled={state.coins < 50}
-                  onClick={() => onBuyBall('poke', 1)}
-                  className="px-2.5 py-1.5 rounded-xl bg-amber-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
-                >
-                  买精灵球立刻抓(50金)
-                </button>
-                <button
-                  type="button"
-                  disabled={state.coins < 420}
-                  onClick={() => onBuyBall('ultra', 1)}
-                  className="px-2.5 py-1.5 rounded-xl bg-sky-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
-                >
-                  买高级球立刻抓(420金)
-                </button>
-              </>
+              <button
+                type="button"
+                disabled={state.coins < 420}
+                onClick={() => onBuyBall('ultra', 1)}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
+              >
+                买高级球立刻抓(420金)
+              </button>
             )}
             {onAbandonPausedShiny && (
               <button
@@ -718,7 +722,7 @@ export function AdventureTab({
                 type="button"
                 onClick={onToggleAutoBuyBalls}
                 className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
-                  Boolean(state.autoCatch.autoBuyBalls)
+                  state.autoCatch.autoBuyBalls
                     ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
                     : 'bg-slate-800/80 border-white/15 text-slate-400'
                 }`}

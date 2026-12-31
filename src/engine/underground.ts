@@ -1,5 +1,6 @@
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { computePokemonStats } from './stats';
 import type {
@@ -642,6 +643,9 @@ export function reviveFossil(
 function getPokemonTypes(mon: OwnedPokemon): PokemonType[] {
   if (mon.megaId && MEGA_FORMS[mon.megaId]) {
     return MEGA_FORMS[mon.megaId].types;
+  }
+  if (!mon.megaId && mon.formId && SPECIAL_FORMS[mon.formId]) {
+    return SPECIAL_FORMS[mon.formId].types;
   }
   return POKEDEX[mon.speciesId]?.types ?? [];
 }

@@ -160,7 +160,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     baseCost: 350,
     costMult: 1.65,
     currency: 'coins',
-    desc: (lv) => `基础捕获率 +${lv * 4}%（上限同步抬升）`,
+    desc: (lv) => `基础捕获率 +${lv * 3}%（上限同步抬升）`,
   },
   shiny_charm: {
     id: 'shiny_charm',
