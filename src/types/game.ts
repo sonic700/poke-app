@@ -153,6 +153,7 @@ export interface ActiveBattle {
   lastPlayerHitAt?: number;
   lastEnemyHitAt?: number;
   rewardSummary?: string;
+  pausedForShiny?: boolean;
 }
 
 export interface LogEntry {
@@ -183,6 +184,8 @@ export interface AutoCatchSettings {
   autoEvolve: boolean;
   preferredBall: BallId;
   rareBall: BallId;
+  autoBuyBalls?: boolean;
+  autoBuyReserveCoins?: number;
 }
 
 export interface DailyProgress {

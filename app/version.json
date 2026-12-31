@@ -1,9 +1,9 @@
 {
-    "versionCode":  8,
-    "versionName":  "2.3.0",
-    "apkFile":  "app/PokeCatchIdle-v2.3.0.apk",
+    "versionCode":  9,
+    "versionName":  "2.3.1",
+    "apkFile":  "app/PokeCatchIdle-v2.3.1.apk",
     "sizeBytes":  2672502,
-    "sha256":  "8078c8e74e89468344608f17eb275df23bba691333ee09ed4b8b70a5a859c5fe",
-    "updatedAt":  "2026-12-31T16:39:26+08:00",
-    "changelog":  "v2.3.0: 新增内置战术助手（PokeCatch Helper 全功能复刻）：道馆/传说/精英真实胜率模拟、全箱最优6人队与携带道具一键自动分配、「我该练什么」潜力宠与抓宠路线推荐、缺图鉴与刷钱刷级最优路线雷达。"
+    "sha256":  "e265346c39edf14e2ba08a37d16b6cae4c72ddedd4fb50f1d9d7d8fd42245347",
+    "updatedAt":  "2026-12-31T16:56:34+08:00",
+    "changelog":  "v2.3.1: 新增自动补购精灵球与金币底线、遇闪光没球自动暂停留存保护、冒险页全部树果作用速查与快捷购买、冒险页直达奇迹交换，以及OTA秒检更新镜像修复。"
 }

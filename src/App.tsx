@@ -59,6 +59,7 @@ import { formatMissionReward, getMissionProgress } from './engine/missions';
 import { enterSafariZone, safariAction } from './engine/safari';
 import { advanceUndergroundLayer, digUndergroundTile, reviveFossil } from './engine/underground';
 import {
+  abandonPausedShiny,
   computeOfflineProgress,
   startGymBattle,
   startLegendaryRaid,
@@ -105,6 +106,7 @@ export default function App() {
     return loaded;
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
+  const [teamSubTab, setTeamSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -559,6 +561,20 @@ export default function App() {
               claimableMissionsCount={claimableMissionsCount}
               onOpenMissions={() => setMissionsOpen(true)}
               onOpenAdvisor={() => setAdvisorOpen(true)}
+              onOpenWonderTrade={() => {
+                setTeamSubTab('trade');
+                setActiveTab('team');
+              }}
+              onToggleAutoBuyBalls={() =>
+                setState((prev) =>
+                  updateAutoCatch(prev, {
+                    autoBuyBalls: prev.autoCatch.autoBuyBalls === false,
+                  })
+                )
+              }
+              onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}
+              onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
+              onAbandonPausedShiny={() => setState((prev) => abandonPausedShiny(prev))}
               onChallengeGym={(gid) => setState((prev) => startGymBattle(prev, gid))}
               onAutoCounterTeam={(gid) => setState((prev) => autoBuildPartyForNextGym(prev, gid))}
               onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}
@@ -597,6 +613,8 @@ export default function App() {
           {activeTab === 'team' && (
             <TeamTab
               state={state}
+              subTab={teamSubTab}
+              onChangeSubTab={setTeamSubTab}
               onToggleParty={(uid) => setState((prev) => togglePartyMember(prev, uid))}
               onSetBuddy={(uid) => setState((prev) => setBuddyPokemon(prev, uid))}
               onEquipMega={(uid, megaId) => setState((prev) => equipMegaStone(prev, uid, megaId))}

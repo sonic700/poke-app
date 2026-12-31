@@ -177,6 +177,43 @@ export function spawnWildBattle(state: GameState, rng: () => number = Math.rando
   return makeBattleShell(state, 'wild', `${route.name}`, [enemy], { routeId: route.id });
 }
 
+export function autoRestockBalls(state: GameState, now = Date.now()): GameState {
+  if (state.autoCatch.autoBuyBalls === false) return state;
+  const reserve = Math.max(0, state.autoCatch.autoBuyReserveCoins ?? 0);
+  let coins = state.coins;
+  let totalSpent = 0;
+  const nextBalls = { ...state.balls };
+  const parts: string[] = [];
+
+  const tryBuy = (bid: BallId, minThreshold: number, batchQty: number) => {
+    if (bid === 'master') return;
+    const unitPrice = BALLS[bid]?.price ?? 0;
+    if (unitPrice <= 0) return;
+    if ((nextBalls[bid] ?? 0) >= minThreshold) return;
+    const spendable = Math.max(0, coins - reserve);
+    const affordable = Math.min(batchQty, Math.floor(spendable / unitPrice));
+    if (affordable <= 0) return;
+    const cost = affordable * unitPrice;
+    coins -= cost;
+    totalSpent += cost;
+    nextBalls[bid] = (nextBalls[bid] ?? 0) + affordable;
+    parts.push(`${BALLS[bid].name}×${affordable}`);
+  };
+
+  tryBuy(state.autoCatch.preferredBall, 10, 10);
+  if (state.autoCatch.rareBall !== state.autoCatch.preferredBall) {
+    tryBuy(state.autoCatch.rareBall, 3, 5);
+  }
+
+  if (parts.length === 0) return state;
+  return {
+    ...state,
+    coins,
+    balls: nextBalls,
+    logs: pushLog(state.logs, 'system', `🤖 自动补球：${parts.join('、')}（-${totalSpent} 金币）`, now),
+  };
+}
+
 function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
   const isUncaught = !state.pokedex[enemy.speciesId]?.caught;
   const isSpecial = enemy.shiny || enemy.isLegendary || enemy.isMythical || isUncaught;
@@ -397,6 +434,20 @@ function consumeBerryCharge(state: GameState): GameState {
   };
 }
 
+export function abandonPausedShiny(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  const activeEnemy = state.battle?.enemyQueue[state.battle.enemyIndex];
+  const name = activeEnemy?.name ?? '闪光宝可梦';
+  return {
+    ...state,
+    battle: spawnWildBattle(state, rng),
+    logs: pushLog(state.logs, 'system', `💨 已放弃【闪光 ${name}】，继续野外巡逻。`, now),
+  };
+}
+
 export function stepGameState(
   prev: GameState,
   rawDeltaMs: number,
@@ -468,6 +519,42 @@ export function stepGameState(
     }
   }
   state = tickCandyFactory(state, rawDeltaMs, rng);
+
+  // 2d. If paused for a wild Shiny due to 0 balls, auto-restock/resume capture once a ball is available!
+  if (state.battle?.pausedForShiny) {
+    const frozenBattle: ActiveBattle = {
+      ...state.battle,
+      enemyQueue: state.battle.enemyQueue.map((e) => ({ ...e })),
+      partyHp: [...state.battle.partyHp],
+      partyMaxHp: [...state.battle.partyMaxHp],
+    };
+    const activeEnemy = frozenBattle.enemyQueue[frozenBattle.enemyIndex];
+    if (activeEnemy) {
+      state = autoRestockBalls(state, now);
+      const ballId = chooseBallForEnemy(state, activeEnemy);
+      if (ballId && (state.balls[ballId] ?? 0) > 0) {
+        const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
+        state.balls = { ...state.balls, [ballId]: state.balls[ballId] - 1 };
+        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, ballId, {
+          weather,
+          shiny: activeEnemy.shiny,
+        });
+        frozenBattle.pausedForShiny = false;
+        frozenBattle.capturePhase = {
+          ballId,
+          chancePct,
+          shakesLeft: 3,
+          timerMs: 560,
+          result: 'shaking',
+          wasNewDex: !state.pokedex[activeEnemy.speciesId]?.caught,
+          wasFusion: state.collection.some((p) => p.speciesId === activeEnemy.speciesId),
+        };
+        state.battle = frozenBattle;
+        return state;
+      }
+    }
+    return state;
+  }
 
   // Ensure an active battle exists
   const party = getPartyPokemon(state);
@@ -726,6 +813,7 @@ export function stepGameState(
       state = awardPartyExp(state, expGain, now);
       state = consumeBerryCharge(state);
 
+      state = autoRestockBalls(state, now);
       const ballId = chooseBallForEnemy(state, activeEnemy);
       if (ballId && (state.balls[ballId] ?? 0) > 0) {
         state.balls = { ...state.balls, [ballId]: state.balls[ballId] - 1 };
@@ -743,6 +831,20 @@ export function stepGameState(
           wasFusion: state.collection.some((p) => p.speciesId === activeEnemy.speciesId),
         };
         state.battle = battle;
+        return state;
+      }
+
+      // Protect wild Shiny when out of balls instead of silently despawning it!
+      if (activeEnemy.shiny) {
+        battle.pausedForShiny = true;
+        activeEnemy.hp = 1;
+        state.battle = battle;
+        state.logs = pushLog(
+          state.logs,
+          'shiny',
+          `✨ 紧急保护！遇到【闪光 ${activeEnemy.name}】但当前精灵球不足，已自动暂停为你留住它！补球后自动开抓！`,
+          now
+        );
         return state;
       }
 
@@ -853,7 +955,8 @@ export function stepGameState(
         state = awardPartyExp(state, Math.round(raid.level * 20), now);
         state = consumeBerryCharge(state);
 
-        // Automatically throw best ball for Legendary Capture!
+        // Automatically restock & throw best ball for Legendary Capture!
+        state = autoRestockBalls(state, now);
         const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great', 'poke'];
         const chosenBall = ballOrder.find((b) => (state.balls[b] ?? 0) > 0) ?? 'poke';
         if ((state.balls[chosenBall] ?? 0) > 0) {
@@ -946,6 +1049,7 @@ export function computeOfflineProgress(
     const sid = allSpawns[Math.floor(rng() * allSpawns.length)];
     const isShiny = rng() < shinyChance * Math.min(4, scaleFactor * 0.35);
     const enemy = buildEnemyUnit(sid, avgLv, '野生', { shiny: isShiny });
+    cur = autoRestockBalls(cur, now);
     const bid = chooseBallForEnemy(cur, enemy);
     if (!bid || (cur.balls[bid] ?? 0) <= 0) continue;
     cur.balls = { ...cur.balls, [bid]: cur.balls[bid] - 1 };

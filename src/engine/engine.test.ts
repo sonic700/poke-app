@@ -23,6 +23,8 @@ import {
   getRaidDailyBonuses,
 } from './missions';
 import {
+  abandonPausedShiny,
+  autoRestockBalls,
   computeOfflineProgress,
   registerCapture,
   startGymBattle,
@@ -751,5 +753,78 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(farming.bestCoinRoute.coinsPerHour).toBeGreaterThanOrEqual(farming.currentRoute.coinsPerHour);
     const alerts = findWeatherExclusiveAlerts(s);
     expect(Array.isArray(alerts)).toBe(true);
+  });
+
+  it('supports auto-buying Pokéballs with coin reserve and toggle control', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      coins: 3000,
+      balls: { ...s.balls, poke: 2, ultra: 1 },
+      autoCatch: { ...s.autoCatch, autoBuyBalls: true, autoBuyReserveCoins: 0 },
+    };
+    const restocked = autoRestockBalls(s, 2000);
+    expect(restocked.balls.poke).toBe(12); // +10 * 50 = 500
+    expect(restocked.balls.ultra).toBe(6); // +5 * 420 = 2100
+    expect(restocked.coins).toBe(400);
+
+    // Reserve blocks spending below floor
+    const reserved = autoRestockBalls(
+      { ...s, coins: 800, autoCatch: { ...s.autoCatch, autoBuyReserveCoins: 700 } },
+      2100
+    );
+    expect(reserved.balls.poke).toBe(4); // only 100 spendable -> +2 poke balls
+    expect(reserved.coins).toBe(700);
+
+    // Toggle off prevents buying
+    const off = autoRestockBalls(
+      { ...s, autoCatch: { ...s.autoCatch, autoBuyBalls: false } },
+      2200
+    );
+    expect(off.balls.poke).toBe(2);
+    expect(off.coins).toBe(3000);
+  });
+
+  it('pauses and protects wild Shiny encounters when out of Pokéballs and auto-resumes when restocked', () => {
+    let s = createInitialGameState(1000);
+    const shinyEnemy = buildEnemyUnit(25, 3, '✨ 野生闪光', { shiny: true, hpMult: 0.2 });
+    shinyEnemy.hp = 1;
+    s = {
+      ...s,
+      balls: { poke: 0, great: 0, ultra: 0, dusk: 0, timer: 0, master: 0 },
+      autoCatch: { ...s.autoCatch, autoBuyBalls: false },
+      collection: s.collection.map((m) => ({ ...m, level: 20 })),
+      battle: {
+        ...s.battle!,
+        kind: 'wild',
+        enemyQueue: [shinyEnemy],
+        enemyIndex: 0,
+        nextPlayerAttackMs: 0,
+        nextEnemyAttackMs: 5000,
+        capturePhase: null,
+        pausedForShiny: false,
+      },
+    };
+
+    // Defeating shiny with 0 balls pauses instead of despawning!
+    s = stepGameState(s, 100, () => 0.5, 2000);
+    expect(s.battle?.pausedForShiny).toBe(true);
+    expect(s.battle?.enemyQueue[0].speciesId).toBe(25);
+    expect(s.battle?.enemyQueue[0].shiny).toBe(true);
+
+    // Subsequent ticks keep the Shiny safely frozen
+    s = stepGameState(s, 500, () => 0.5, 2500);
+    expect(s.battle?.pausedForShiny).toBe(true);
+
+    // Adding a ball automatically resumes into 3-shake capture phase!
+    s = { ...s, balls: { ...s.balls, poke: 1 } };
+    s = stepGameState(s, 100, () => 0.5, 2600);
+    expect(s.battle?.pausedForShiny).toBe(false);
+    expect(s.battle?.capturePhase?.ballId).toBe('poke');
+    expect(s.balls.poke).toBe(0);
+
+    // Abandon helper clears paused shiny and resumes wild spawns
+    s = abandonPausedShiny({ ...s, battle: { ...s.battle!, pausedForShiny: true, capturePhase: null } }, () => 0.5, 2700);
+    expect(s.battle?.pausedForShiny).toBeFalsy();
   });
 });

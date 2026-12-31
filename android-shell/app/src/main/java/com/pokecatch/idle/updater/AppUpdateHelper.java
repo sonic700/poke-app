@@ -135,13 +135,21 @@ public final class AppUpdateHelper {
             out.add(info.apkUrl);
         }
         String relFile = (info != null && !info.apkFile.isEmpty()) ? info.apkFile : DEFAULT_APK_PATH;
+        // Prefer jsDelivr CDN mirrors FIRST for versioned APK downloads (unique filename = never stale!)
+        List<String> allMirrors = new ArrayList<>();
         if (activeVersionUrl != null && !activeVersionUrl.isEmpty()) {
             String primary = resolveRepoRelativeUrl(activeVersionUrl, relFile);
-            if (!primary.isEmpty() && !out.contains(primary)) out.add(primary);
+            if (!primary.isEmpty()) allMirrors.add(primary);
         }
         for (String vUrl : buildCandidateVersionUrls(customSource, token)) {
             String u = resolveRepoRelativeUrl(vUrl, relFile);
-            if (!u.isEmpty() && !out.contains(u)) out.add(u);
+            if (!u.isEmpty() && !allMirrors.contains(u)) allMirrors.add(u);
+        }
+        for (String u : allMirrors) {
+            if (u.contains("jsdelivr.net") && !out.contains(u)) out.add(u);
+        }
+        for (String u : allMirrors) {
+            if (!out.contains(u)) out.add(u);
         }
         return out;
     }
@@ -164,10 +172,11 @@ public final class AppUpdateHelper {
             urls.add(apiUrl);
             urls.add(rawUrl);
         } else {
-            urls.add(fastlyCdnUrl);
-            urls.add(rawUrl);
-            urls.add(cdnUrl);
+            // Query GitHub API & Raw first for version.json so updates appear immediately without CDN @main lag
             urls.add(apiUrl);
+            urls.add(rawUrl);
+            urls.add(fastlyCdnUrl);
+            urls.add(cdnUrl);
             urls.add(pagesUrl);
         }
         return urls;

@@ -1,4 +1,5 @@
-import { Award, FastForward, Gift, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { useState } from 'react';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
@@ -21,6 +22,11 @@ interface AdventureTabProps {
   claimableMissionsCount?: number;
   onOpenMissions?: () => void;
   onOpenAdvisor?: () => void;
+  onOpenWonderTrade?: () => void;
+  onToggleAutoBuyBalls?: () => void;
+  onBuyBerry?: (berryId: BerryId, qty: number) => void;
+  onBuyBall?: (ballId: BallId, qty: number) => void;
+  onAbandonPausedShiny?: () => void;
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
   onActivateBerry: (berryId: BerryId) => void;
@@ -45,6 +51,11 @@ export function AdventureTab({
   claimableMissionsCount = 0,
   onOpenMissions,
   onOpenAdvisor,
+  onOpenWonderTrade,
+  onToggleAutoBuyBalls,
+  onBuyBerry,
+  onBuyBall,
+  onAbandonPausedShiny,
   onChallengeGym,
   onAutoCounterTeam,
   onActivateBerry,
@@ -53,6 +64,7 @@ export function AdventureTab({
   onOpenMap,
   onOpenRaids,
 }: AdventureTabProps) {
+  const [berryGuideOpen, setBerryGuideOpen] = useState(false);
   const battle = state.battle;
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
@@ -160,15 +172,23 @@ export function AdventureTab({
         </div>
       </section>
 
-      {/* 1b. Live Farming Efficiency & Shiny Dex Aura Strip */}
-      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex items-center justify-between text-[9.5px] tabular-nums">
-        <span className="text-slate-300 font-bold">
+      {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Wonder Trade Shortcut */}
+      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
+        <span className="text-slate-300 font-bold truncate">
           📊 <span className="text-amber-300">{farmRates.coinsPerHour.toLocaleString()}金/时</span> ·{' '}
-          <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span>
+          <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span> ·{' '}
+          <span className="text-purple-200">✨+{shinyAura.bonusPct}%</span>
         </span>
-        <span className="text-purple-200 font-bold">
-          ✨闪光光环 +{shinyAura.bonusPct}%
-        </span>
+        {onOpenWonderTrade && (
+          <button
+            type="button"
+            onClick={onOpenWonderTrade}
+            className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black flex items-center gap-1 shrink-0 active:scale-95"
+          >
+            <Globe className="w-2.5 h-2.5" />
+            奇迹交换({state.wonderTradeCharges ?? 5})
+          </button>
+        )}
       </div>
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
@@ -449,6 +469,47 @@ export function AdventureTab({
         </div>
       </section>
 
+      {/* 2b. Shiny Out-of-Balls Rescue Banner */}
+      {battle?.pausedForShiny && enemy && (
+        <section className="rounded-2xl p-2.5 bg-gradient-to-r from-amber-950/90 via-yellow-950/80 to-amber-950/90 border border-amber-300/80 shadow-[0_0_20px_rgba(251,191,36,0.28)]">
+          <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>已为你留住野生【闪光 {enemy.name}】！精灵球不足，战斗已暂停</span>
+          </div>
+          <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+            {onBuyBall && (
+              <>
+                <button
+                  type="button"
+                  disabled={state.coins < 50}
+                  onClick={() => onBuyBall('poke', 1)}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
+                >
+                  买精灵球立刻抓(50金)
+                </button>
+                <button
+                  type="button"
+                  disabled={state.coins < 420}
+                  onClick={() => onBuyBall('ultra', 1)}
+                  className="px-2.5 py-1.5 rounded-xl bg-sky-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
+                >
+                  买高级球立刻抓(420金)
+                </button>
+              </>
+            )}
+            {onAbandonPausedShiny && (
+              <button
+                type="button"
+                onClick={onAbandonPausedShiny}
+                className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10.5px] font-bold active:scale-95"
+              >
+                放弃继续刷
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* 3. Next Gym / League Progression Banner (Level Cap Gate!) */}
       {nextGym && (
         <section className="poke-card-active rounded-2xl p-2.5">
@@ -512,9 +573,24 @@ export function AdventureTab({
             <Zap className="w-3 h-3 text-amber-300" />
             常用精灵球（自动投球）
           </span>
-          <span className="text-slate-400">
-            稀有/闪光优先用：{BALLS[state.autoCatch.rareBall].name} ({state.balls[state.autoCatch.rareBall]})
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleAutoBuyBalls && (
+              <button
+                type="button"
+                onClick={onToggleAutoBuyBalls}
+                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
+                  state.autoCatch.autoBuyBalls !== false
+                    ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                    : 'bg-slate-800/80 border-white/15 text-slate-400'
+                }`}
+              >
+                🤖自动补球:{state.autoCatch.autoBuyBalls !== false ? '开' : '关'}
+              </button>
+            )}
+            <span className="text-[9px] text-slate-400">
+              稀有:{BALLS[state.autoCatch.rareBall].name}({state.balls[state.autoCatch.rareBall]})
+            </span>
+          </div>
         </div>
         <div className="grid grid-cols-5 gap-1">
           {(['poke', 'great', 'ultra', 'dusk', 'timer'] as BallId[]).map((bid) => {
@@ -539,6 +615,27 @@ export function AdventureTab({
           })}
         </div>
 
+        {/* Quick Berries Header & Effects Guide */}
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8 text-[9.5px]">
+          <span className="text-emerald-200 font-bold truncate">
+            {state.activeBerry && state.activeBerryRemaining > 0
+              ? `生效中：${BERRIES[state.activeBerry].icon}${BERRIES[state.activeBerry].name}(剩${state.activeBerryRemaining}场)`
+              : '🍓 快捷树果（点击使用或查作用）'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBerryGuideOpen((v) => !v)}
+            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black flex items-center gap-0.5 shrink-0 active:scale-95 ${
+              berryGuideOpen
+                ? 'bg-amber-400/25 border-amber-400/65 text-amber-100'
+                : 'bg-white/6 border-white/12 text-slate-200'
+            }`}
+          >
+            <BookOpen className="w-2.5 h-2.5" />
+            {berryGuideOpen ? '收起说明' : '果实作用说明'}
+          </button>
+        </div>
+
         {/* Quick Berries */}
         <div className="flex items-center gap-1 overflow-x-auto poke-scroll pt-0.5">
           {BERRY_ORDER.map((bid) => {
@@ -549,14 +646,20 @@ export function AdventureTab({
               <button
                 key={bid}
                 type="button"
-                disabled={qty <= 0}
-                onClick={() => onActivateBerry(bid)}
+                title={b.desc}
+                onClick={() => {
+                  if (qty > 0) {
+                    onActivateBerry(bid);
+                  } else {
+                    setBerryGuideOpen(true);
+                  }
+                }}
                 className={`px-2 py-1 rounded-xl border text-[9.5px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
                   active
                     ? 'bg-amber-400/25 border-amber-400 text-amber-100'
                     : qty > 0
                       ? 'bg-white/6 border-white/12 text-slate-200'
-                      : 'bg-black/25 border-white/5 text-slate-500 opacity-55'
+                      : 'bg-black/25 border-white/5 text-slate-500 opacity-75'
                 }`}
               >
                 <span>{b.icon}</span>
@@ -566,6 +669,60 @@ export function AdventureTab({
             );
           })}
         </div>
+
+        {/* Expandable Berry Effects Encyclopedia + Quick Buy/Use */}
+        {berryGuideOpen && (
+          <div className="rounded-xl border border-amber-400/30 bg-[#0d1424]/95 p-2 flex flex-col gap-1.5">
+            <div className="text-[9.5px] font-black text-amber-200">
+              📖 全部树果作用一览（可直接使用或购买）
+            </div>
+            {BERRY_ORDER.map((bid) => {
+              const b = BERRIES[bid];
+              const qty = state.berries[bid] ?? 0;
+              const isAct = state.activeBerry === bid && state.activeBerryRemaining > 0;
+              return (
+                <div
+                  key={bid}
+                  className={`p-1.5 rounded-lg border flex items-center justify-between gap-2 ${
+                    isAct
+                      ? 'bg-amber-400/12 border-amber-400/50'
+                      : 'bg-black/35 border-white/8'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold text-white flex items-center gap-1">
+                      <span>{b.icon}</span>
+                      <span>{b.name}</span>
+                      <span className="text-[9px] text-sky-300 tabular-nums">持有 {qty}</span>
+                    </div>
+                    <div className="text-[9px] text-slate-300 leading-snug">{b.desc}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {qty > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onActivateBerry(bid)}
+                        className="px-1.5 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold text-emerald-200 active:scale-95"
+                      >
+                        使用
+                      </button>
+                    )}
+                    {onBuyBerry && (
+                      <button
+                        type="button"
+                        disabled={state.coins < b.price}
+                        onClick={() => onBuyBerry(bid, 1)}
+                        className="px-1.5 py-1 rounded-md bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9px] font-bold text-amber-200 tabular-nums active:scale-95"
+                      >
+                        买({b.price})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* 5. Live Catch / Shiny / Gym Adventure Feed */}

@@ -16,6 +16,8 @@ import { WonderTradePanel } from './WonderTradePanel';
 
 interface TeamTabProps {
   state: GameState;
+  subTab: 'team' | 'daycare' | 'trade';
+  onChangeSubTab: (tab: 'team' | 'daycare' | 'trade') => void;
   onToggleParty: (uid: string) => void;
   onSetBuddy: (uid: string) => void;
   onEquipMega: (uid: string, megaId: string | null) => void;
@@ -40,6 +42,8 @@ type BoxSort = 'power' | 'level' | 'dex';
 
 export function TeamTab({
   state,
+  subTab,
+  onChangeSubTab,
   onToggleParty,
   onSetBuddy,
   onEquipMega,
@@ -58,7 +62,6 @@ export function TeamTab({
   onUseVitamin,
   onResetEvs,
 }: TeamTabProps) {
-  const [subTab, setSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
   const [filter, setFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
@@ -99,7 +102,7 @@ export function TeamTab({
       <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
-          onClick={() => setSubTab('team')}
+          onClick={() => onChangeSubTab('team')}
           className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
             subTab === 'team'
               ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
@@ -110,7 +113,7 @@ export function TeamTab({
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('daycare')}
+          onClick={() => onChangeSubTab('daycare')}
           className={`relative py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
             subTab === 'daycare'
               ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
@@ -126,7 +129,7 @@ export function TeamTab({
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('trade')}
+          onClick={() => onChangeSubTab('trade')}
           className={`py-2 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
             subTab === 'trade'
               ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
@@ -134,7 +137,10 @@ export function TeamTab({
           }`}
         >
           <Globe className="w-3 h-3" />
-          交换 {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
+          奇迹交换
+          <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
+            {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
+          </span>
         </button>
       </div>
 

@@ -568,6 +568,7 @@ export function ShopDexTab({
             {(
               [
                 ['enabled', '开启自动投球抓宠'],
+                ['autoBuyBalls', '精灵球不足时自动用金币补购'],
                 ['catchUncaught', '自动抓未收录新图鉴'],
                 ['catchDuplicates', '自动抓重复宠（自动融合升 ★星 + 星尘）'],
                 ['alwaysCatchShiny', '遇到 ✨闪光必用稀有球抓捕'],
@@ -578,11 +579,27 @@ export function ShopDexTab({
                 <span>{label}</span>
                 <input
                   type="checkbox"
-                  checked={Boolean(state.autoCatch[key])}
+                  checked={key === 'autoBuyBalls' ? state.autoCatch.autoBuyBalls !== false : Boolean(state.autoCatch[key])}
                   onChange={(e) => onUpdateAutoCatch({ [key]: e.target.checked })}
                 />
               </label>
             ))}
+
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300">自动补球保留金币底线：</span>
+              <select
+                value={state.autoCatch.autoBuyReserveCoins ?? 0}
+                onChange={(e) =>
+                  onUpdateAutoCatch({ autoBuyReserveCoins: Number(e.target.value) })
+                }
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-amber-200 font-bold"
+              >
+                <option value={0}>不保留 (0金)</option>
+                <option value={500}>保留 500 金</option>
+                <option value={2000}>保留 2,000 金</option>
+                <option value={5000}>保留 5,000 金</option>
+              </select>
+            </div>
 
             <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
               <span className="text-slate-300">稀有/闪光/传说优先球：</span>

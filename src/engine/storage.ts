@@ -112,6 +112,8 @@ export function createInitialGameState(now = Date.now()): GameState {
       autoEvolve: true,
       preferredBall: 'poke',
       rareBall: 'ultra',
+      autoBuyBalls: true,
+      autoBuyReserveCoins: 0,
     },
 
     battle: null,
