@@ -6,6 +6,7 @@ import { MissionsModal, type MissionViewItem } from './components/MissionsModal'
 import { RaidsTab } from './components/RaidsTab';
 import { ShopDexTab } from './components/ShopDexTab';
 import { StarterPickerModal } from './components/StarterPickerModal';
+import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
 import { TeamTab } from './components/TeamTab';
 import { ALL_MISSIONS } from './data/missions';
 import {
@@ -30,6 +31,12 @@ import {
   updateAutoCatch,
   upgradeSupremeRank,
 } from './engine/actions';
+import {
+  applyOptimalParty,
+  autoEquipBestHeldItems,
+  focusTrainPokemon,
+  type AdvisorTarget,
+} from './engine/advisor';
 import {
   buyBpShopItem,
   climbBattleTowerBatch,
@@ -99,6 +106,7 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
   const [missionsOpen, setMissionsOpen] = useState(false);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
 
   // Multi-mirror GitHub OTA auto-update state
@@ -333,6 +341,19 @@ export default function App() {
     };
   };
 
+  const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
+    if (target.kind === 'gym') {
+      setState((prev) => startGymBattle(prev, target.id));
+    } else if (target.kind === 'raid_legendary') {
+      setState((prev) => startLegendaryRaid(prev, target.id));
+    } else if (target.kind === 'raid_mega') {
+      setState((prev) => startWeatherMegaRaid(prev, target.id));
+    } else if (target.kind === 'elite') {
+      setState((prev) => startEliteChallenge(prev, target.id));
+    }
+    setActiveTab('adventure');
+  };
+
   const navItems: Array<{ id: TabId; label: string; icon: typeof Swords; badge?: boolean }> = [
     { id: 'adventure', label: '冒险', icon: Swords },
     { id: 'map', label: '地图', icon: Compass },
@@ -537,6 +558,7 @@ export default function App() {
               state={state}
               claimableMissionsCount={claimableMissionsCount}
               onOpenMissions={() => setMissionsOpen(true)}
+              onOpenAdvisor={() => setAdvisorOpen(true)}
               onChallengeGym={(gid) => setState((prev) => startGymBattle(prev, gid))}
               onAutoCounterTeam={(gid) => setState((prev) => autoBuildPartyForNextGym(prev, gid))}
               onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}
@@ -581,6 +603,7 @@ export default function App() {
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
+              onOpenAdvisor={() => setAdvisorOpen(true)}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
               onWonderTrade={handleWonderTrade}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
@@ -701,6 +724,23 @@ export default function App() {
             onClaim={(id) => setState((prev) => claimMissionReward(prev, id))}
             onClaimAll={() => setState((prev) => claimAllMissionRewards(prev))}
             onClose={() => setMissionsOpen(false)}
+          />
+        )}
+
+        {/* Tactical Advisor (Win-Rate Sim, Optimal Party & Route Radar) Modal */}
+        {advisorOpen && (
+          <TacticalAdvisorModal
+            state={state}
+            onClose={() => setAdvisorOpen(false)}
+            onApplyOptimalParty={(uids) => setState((prev) => applyOptimalParty(prev, uids))}
+            onAutoEquipItems={() => setState((prev) => autoEquipBestHeldItems(prev))}
+            onFocusTrain={(uid) => setState((prev) => focusTrainPokemon(prev, uid))}
+            onFeedRareCandy={(uid) => setState((prev) => feedCandyToPokemon(prev, uid, 'rare'))}
+            onTravelRoute={(rid) => {
+              setState((prev) => travelToRoute(prev, rid));
+              setActiveTab('adventure');
+            }}
+            onChallengeTarget={handleChallengeAdvisorTarget}
           />
         )}
 

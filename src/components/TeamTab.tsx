@@ -22,6 +22,7 @@ interface TeamTabProps {
   onManualEvolve: (uid: string, targetId?: number) => void;
   onUpgradeSupreme: (uid: string) => void;
   onAutoCounterTeam: () => void;
+  onOpenAdvisor?: () => void;
   onToggleLock: (uid: string) => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
@@ -45,6 +46,7 @@ export function TeamTab({
   onManualEvolve,
   onUpgradeSupreme,
   onAutoCounterTeam,
+  onOpenAdvisor,
   onToggleLock,
   onWonderTrade,
   onToggleDaycareSlot,
@@ -159,16 +161,27 @@ export function TeamTab({
               当前等级上限 Lv.{levelCap} · 全队限带 1 只 Mega 核心
             </div>
           </div>
-          {nextGym && (
-            <button
-              type="button"
-              onClick={onAutoCounterTeam}
-              className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/55 text-[10px] font-black text-sky-200 flex items-center gap-1 active:scale-95 shrink-0"
-            >
-              <Shield className="w-3 h-3" />
-              克制{nextGym.leaderName}
-            </button>
-          )}
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenAdvisor && (
+              <button
+                type="button"
+                onClick={onOpenAdvisor}
+                className="px-2 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/50 text-[10px] font-black text-amber-200 flex items-center gap-0.5 active:scale-95"
+              >
+                🧠 胜率/推荐
+              </button>
+            )}
+            {nextGym && (
+              <button
+                type="button"
+                onClick={onAutoCounterTeam}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/55 text-[10px] font-black text-sky-200 flex items-center gap-1 active:scale-95 shrink-0"
+              >
+                <Shield className="w-3 h-3" />
+                克制{nextGym.leaderName}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">

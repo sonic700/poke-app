@@ -20,6 +20,7 @@ interface AdventureTabProps {
   state: GameState;
   claimableMissionsCount?: number;
   onOpenMissions?: () => void;
+  onOpenAdvisor?: () => void;
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
   onActivateBerry: (berryId: BerryId) => void;
@@ -43,6 +44,7 @@ export function AdventureTab({
   state,
   claimableMissionsCount = 0,
   onOpenMissions,
+  onOpenAdvisor,
   onChallengeGym,
   onAutoCounterTeam,
   onActivateBerry,
@@ -112,6 +114,15 @@ export function AdventureTab({
         </button>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onOpenAdvisor && (
+            <button
+              type="button"
+              onClick={onOpenAdvisor}
+              className="px-2 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-[10px] font-black text-sky-200 flex items-center gap-0.5 active:scale-95"
+            >
+              🧠助手
+            </button>
+          )}
           {onOpenMissions && (
             <button
               type="button"

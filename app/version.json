@@ -1,9 +1,9 @@
 {
-    "versionCode":  7,
-    "versionName":  "2.2.0",
-    "apkFile":  "app/PokeCatchIdle-v2.2.0.apk",
-    "sizeBytes":  2656118,
-    "sha256":  "8794897c10044669041cb56321f0852dc91fbe32a8a660106d3191f396ef86a8",
-    "updatedAt":  "2026-12-31T16:33:17+08:00",
-    "changelog":  "v2.2.0: 原版数值深度复刻+奇迹交换优化！实装正统六围/25性格/IV个体值(6V继承+王冠)/EV努力值(病毒双倍)、原版闪光+10%与10阶闪光图鉴+20%、蕉香果/讲究眼镜、精准伤害捕获公式，奇迹交换保证换回更稀有的非传说宝可梦。"
+    "versionCode":  8,
+    "versionName":  "2.3.0",
+    "apkFile":  "app/PokeCatchIdle-v2.3.0.apk",
+    "sizeBytes":  2672502,
+    "sha256":  "8078c8e74e89468344608f17eb275df23bba691333ee09ed4b8b70a5a859c5fe",
+    "updatedAt":  "2026-12-31T16:39:26+08:00",
+    "changelog":  "v2.3.0: 新增内置战术助手（PokeCatch Helper 全功能复刻）：道馆/传说/精英真实胜率模拟、全箱最优6人队与携带道具一键自动分配、「我该练什么」潜力宠与抓宠路线推荐、缺图鉴与刷钱刷级最优路线雷达。"
 }

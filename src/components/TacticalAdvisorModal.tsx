@@ -1,0 +1,982 @@
+import {
+  ArrowRight,
+  Backpack,
+  BookOpen,
+  Brain,
+  Check,
+  Coins,
+  Compass,
+  Lightbulb,
+  MapPin,
+  Star,
+  Swords,
+  TrendingUp,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { HELD_ITEMS } from '../data/heldItems';
+import { POKEDEX } from '../data/pokedex';
+import {
+  type AdvisorTarget,
+  type CatchRecommendation,
+  type OptimalPartyReport,
+  type SimulationResult,
+  type TrainRecommendation,
+  buildTrainingRecommendations,
+  findOptimalPartyForTarget,
+  listAdvisorTargets,
+} from '../engine/advisor';
+import {
+  findBestFarmingRoutes,
+  findBestMissingDexRoutes,
+  findWeatherExclusiveAlerts,
+} from '../engine/routeRadar';
+import type { GameState, OwnedPokemon } from '../types/game';
+import { PokemonSprite } from './PokemonSprite';
+
+export interface TacticalAdvisorModalProps {
+  state: GameState;
+  onClose: () => void;
+  onApplyOptimalParty: (partyUids: string[]) => void;
+  onAutoEquipItems: () => void;
+  onFocusTrain: (uid: string) => void;
+  onFeedRareCandy: (uid: string) => void;
+  onTravelRoute: (routeId: string) => void;
+  onChallengeTarget: (target: AdvisorTarget) => void;
+}
+
+type AdvisorTab = 'party' | 'train' | 'radar';
+
+function getWinRateTone(pct: number): {
+  text: string;
+  bar: string;
+  border: string;
+  bg: string;
+  label: string;
+} {
+  if (pct >= 80) {
+    return {
+      text: 'text-emerald-300',
+      bar: 'linear-gradient(90deg, #10b981, #34d399)',
+      border: 'border-emerald-400/35',
+      bg: 'bg-emerald-500/10',
+      label: '稳胜',
+    };
+  }
+  if (pct >= 50) {
+    return {
+      text: 'text-amber-300',
+      bar: 'linear-gradient(90deg, #f59e0b, #fde047)',
+      border: 'border-amber-400/35',
+      bg: 'bg-amber-500/10',
+      label: '胶着',
+    };
+  }
+  return {
+    text: 'text-rose-300',
+    bar: 'linear-gradient(90deg, #e11d48, #fb7185)',
+    border: 'border-rose-400/35',
+    bg: 'bg-rose-500/10',
+    label: '危险',
+  };
+}
+
+function getEffBadge(mult: number): { text: string; className: string } | null {
+  if (mult >= 3.9) {
+    return {
+      text: '4×超级克制',
+      className: 'bg-fuchsia-500/24 border-fuchsia-400/55 text-fuchsia-200',
+    };
+  }
+  if (mult >= 1.9) {
+    return {
+      text: '2×克制',
+      className: 'bg-emerald-500/22 border-emerald-400/50 text-emerald-200',
+    };
+  }
+  return null;
+}
+
+function formatHourlyRate(value: number): string {
+  if (value >= 1_000_000) return `${(value / 10_000).toFixed(0)}万/时`;
+  if (value >= 10_000) return `${(value / 10_000).toFixed(1)}万/时`;
+  return `${value.toLocaleString()}/时`;
+}
+
+function renderTargetKindBadge(kind: AdvisorTarget['kind']): string {
+  if (kind === 'gym') return '道馆/联盟';
+  if (kind === 'raid_legendary') return '传说团战';
+  if (kind === 'raid_mega') return 'Mega团战';
+  return '巅峰挑战';
+}
+
+function WinRateCard({
+  title,
+  sim,
+  highlightDelta,
+  accent,
+}: {
+  title: string;
+  sim: SimulationResult;
+  highlightDelta?: number;
+  accent?: boolean;
+}) {
+  const tone = getWinRateTone(sim.winRatePct);
+  const clampedPct = Math.max(0, Math.min(100, sim.winRatePct));
+
+  return (
+    <div
+      className={`rounded-2xl p-2.5 border ${
+        accent ? `${tone.border} ${tone.bg}` : 'border-white/10 bg-slate-950/55'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-[10px] font-bold text-slate-300 truncate">{title}</span>
+        {typeof highlightDelta === 'number' && highlightDelta > 0 ? (
+          <span className="px-1.5 py-[0.5px] rounded-full bg-emerald-400/20 border border-emerald-400/45 text-emerald-200 text-[9px] font-black tabular-nums shrink-0">
+            +{highlightDelta}%
+          </span>
+        ) : (
+          <span className={`text-[9px] font-black shrink-0 ${tone.text}`}>{tone.label}</span>
+        )}
+      </div>
+
+      <div className={`mt-1 flex items-baseline gap-1 ${tone.text}`}>
+        <span className="text-2xl font-black leading-none tabular-nums tracking-tight">
+          {sim.winRatePct}%
+        </span>
+      </div>
+
+      <div className="mt-2 h-2 rounded-full bg-slate-950/90 border border-white/10 overflow-hidden">
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{ width: `${clampedPct}%`, background: tone.bar }}
+        />
+      </div>
+
+      <div className="mt-1.5 flex items-center justify-between text-[9.5px] font-bold text-slate-400 tabular-nums">
+        <span>存活 {sim.avgSurviving} 人</span>
+        <span>约 {sim.avgDurationSec} 秒</span>
+      </div>
+    </div>
+  );
+}
+
+export function TacticalAdvisorModal({
+  state,
+  onClose,
+  onApplyOptimalParty,
+  onAutoEquipItems,
+  onFocusTrain,
+  onFeedRareCandy,
+  onTravelRoute,
+  onChallengeTarget,
+}: TacticalAdvisorModalProps) {
+  const [activeTab, setActiveTab] = useState<AdvisorTab>('party');
+
+  const targets = useMemo(() => listAdvisorTargets(state), [state]);
+  const [selectedTargetId, setSelectedTargetId] = useState<string>(() => targets[0]?.id ?? '');
+
+  const selectedTarget: AdvisorTarget | null = useMemo(() => {
+    if (targets.length === 0) return null;
+    return targets.find((t) => t.id === selectedTargetId) ?? targets[0];
+  }, [targets, selectedTargetId]);
+
+  const monByUid = useMemo(() => {
+    const map = new Map<string, OwnedPokemon>();
+    for (const mon of state.collection) {
+      map.set(mon.uid, mon);
+    }
+    return map;
+  }, [state.collection]);
+
+  const optimalReport: OptimalPartyReport | null = useMemo(() => {
+    if (activeTab !== 'party' || !selectedTarget) return null;
+    return findOptimalPartyForTarget(state, selectedTarget);
+  }, [activeTab, state, selectedTarget]);
+
+  const trainingRecs: {
+    trainTop: TrainRecommendation[];
+    catchTop: CatchRecommendation[];
+  } = useMemo(() => {
+    if (activeTab !== 'train' || !selectedTarget) {
+      return { trainTop: [], catchTop: [] };
+    }
+    return buildTrainingRecommendations(state, selectedTarget);
+  }, [activeTab, state, selectedTarget]);
+
+  const weatherAlerts = useMemo(() => findWeatherExclusiveAlerts(state), [state]);
+
+  const farmingRadar = useMemo(() => {
+    if (activeTab !== 'radar') return null;
+    return findBestFarmingRoutes(state);
+  }, [activeTab, state]);
+
+  const missingDexRoutes = useMemo(() => {
+    if (activeTab !== 'radar') return [];
+    return findBestMissingDexRoutes(state, 4);
+  }, [activeTab, state]);
+
+  const rareCandies = Math.max(0, Math.floor(state.candyFactory?.rareCandies ?? 0));
+  const optimalDelta = optimalReport
+    ? optimalReport.optimalSim.winRatePct - optimalReport.currentSim.winRatePct
+    : 0;
+
+  const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
+
+  const targetSelectorBlock =
+    targets.length > 0 && selectedTarget ? (
+      <div className="poke-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <label
+            htmlFor="advisor-target-select"
+            className="text-[10px] font-black text-sky-300 flex items-center gap-1"
+          >
+            <Swords className="w-3 h-3" />
+            <span>模拟挑战目标</span>
+          </label>
+          <span className="px-1.5 py-[0.5px] rounded-md bg-white/8 border border-white/10 text-[9px] font-bold text-slate-300">
+            {renderTargetKindBadge(selectedTarget.kind)}
+          </span>
+        </div>
+
+        <select
+          id="advisor-target-select"
+          value={selectedTarget.id}
+          onChange={(e) => setSelectedTargetId(e.target.value)}
+          className="w-full rounded-xl bg-slate-950/90 border border-sky-400/35 px-2.5 py-2 text-[11.5px] font-bold text-white outline-none focus:border-amber-400/70"
+        >
+          {targets.map((t) => (
+            <option key={t.id} value={t.id} className="bg-[#11182b] text-white">
+              {t.label} · {t.sublabel}
+            </option>
+          ))}
+        </select>
+
+        {selectedTarget.enemies.length > 0 && (
+          <div className="mt-2 flex items-center gap-1.5 overflow-x-auto poke-scroll pb-0.5">
+            {selectedTarget.enemies.slice(0, 6).map((enemy, idx) => (
+              <div
+                key={`${selectedTarget.id}-e-${idx}`}
+                className="shrink-0 flex items-center gap-1 rounded-lg bg-slate-900/80 border border-white/10 px-1.5 py-0.5"
+              >
+                <PokemonSprite
+                  speciesId={enemy.speciesId}
+                  megaId={enemy.megaId}
+                  shiny={enemy.shiny}
+                  size={24}
+                />
+                <div className="leading-tight">
+                  <div className="text-[9px] font-bold text-slate-200 max-w-[54px] truncate">
+                    {enemy.name}
+                  </div>
+                  <div className="text-[8px] font-bold text-slate-400 tabular-nums">
+                    Lv.{enemy.level}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    ) : (
+      <div className="poke-card rounded-2xl p-4 text-center text-xs text-slate-400">
+        当前暂无可模拟的道馆、团战或巅峰挑战目标
+      </div>
+    );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tactical-advisor-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[392px] max-h-[88dvh] flex flex-col rounded-3xl border border-sky-400/35 bg-gradient-to-b from-[#15223d] via-[#10182b] to-[#0a0f1c] shadow-[0_24px_60px_rgba(0,0,0,0.78)] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Header */}
+        <div className="shrink-0 px-3.5 pt-3.5 pb-2.5 border-b border-white/10 bg-gradient-to-r from-[#16294a] via-[#172342] to-[#211b40]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-sky-400/18 border border-sky-400/45 flex items-center justify-center text-sky-300 shrink-0">
+                <Brain className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="tactical-advisor-title"
+                  className="text-[13.5px] font-black text-white truncate"
+                >
+                  🧠 战术助手 · 配队与练宠推荐
+                </h2>
+                <div className="text-[10px] text-slate-400 truncate">
+                  胜率模拟 · 最优配装 · 路线雷达
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭战术助手"
+              className="w-8 h-8 rounded-xl bg-white/6 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white active:scale-95 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 3-Pill Sub-Tab Bar */}
+          <div className="mt-2.5 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-black/35 border border-white/8">
+            <button
+              type="button"
+              onClick={() => setActiveTab('party')}
+              className={`py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 ${
+                activeTab === 'party'
+                  ? 'bg-sky-500/25 border border-sky-400/55 text-sky-100'
+                  : 'text-slate-400 border border-transparent'
+              }`}
+            >
+              <span>⚔️ 胜率与配队</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('train')}
+              className={`py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 ${
+                activeTab === 'train'
+                  ? 'bg-emerald-500/24 border border-emerald-400/55 text-emerald-100'
+                  : 'text-slate-400 border border-transparent'
+              }`}
+            >
+              <span>📈 我该练什么</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('radar')}
+              className={`relative py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 ${
+                activeTab === 'radar'
+                  ? 'bg-amber-400/24 border border-amber-400/55 text-amber-100'
+                  : 'text-slate-400 border border-transparent'
+              }`}
+            >
+              <span>🧭 路线雷达</span>
+              {weatherAlerts.length > 0 && (
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-2.5">
+          {/* ==================== TAB 1: 胜率与配队 ==================== */}
+          {activeTab === 'party' && (
+            <>
+              {targetSelectorBlock}
+
+              {optimalReport && selectedTarget && (
+                <>
+                  {/* Side-by-Side Win Rate Comparison */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <WinRateCard title="当前队伍胜率" sim={optimalReport.currentSim} />
+                    <WinRateCard
+                      title="全箱最优队胜率"
+                      sim={optimalReport.optimalSim}
+                      highlightDelta={optimalDelta}
+                      accent
+                    />
+                  </div>
+
+                  {/* Optimal 6-Pokemon Sprite Strip */}
+                  <div className="poke-card rounded-2xl p-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[10.5px] font-black text-amber-200 flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5 text-amber-300" />
+                        <span>最优出战阵容（{optimalReport.optimalPartyUids.length}/6）</span>
+                      </span>
+                      {optimalReport.isAlreadyOptimal ? (
+                        <span className="px-1.5 py-[0.5px] rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[9px] font-black flex items-center gap-0.5">
+                          <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                          已是最优
+                        </span>
+                      ) : (
+                        <span className="text-[9.5px] font-bold text-slate-400">
+                          按胜率模拟自动选出
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-6 gap-1">
+                      {Array.from({ length: 6 }).map((_, idx) => {
+                        const uid = optimalReport.optimalPartyUids[idx];
+                        const mon = uid ? monByUid.get(uid) : undefined;
+                        if (!mon) {
+                          return (
+                            <div
+                              key={`opt-empty-${idx}`}
+                              className="rounded-xl border border-dashed border-white/12 bg-slate-950/40 flex flex-col items-center justify-center py-2 text-[9px] text-slate-600"
+                            >
+                              空位
+                            </div>
+                          );
+                        }
+                        const sp = POKEDEX[mon.speciesId];
+                        const held = mon.heldItem ? HELD_ITEMS[mon.heldItem] : null;
+                        return (
+                          <div
+                            key={mon.uid}
+                            className="relative rounded-xl border border-white/12 bg-slate-950/65 p-1 flex flex-col items-center min-w-0"
+                          >
+                            {held && (
+                              <span
+                                title={held.name}
+                                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-900 border border-amber-400/50 text-[9px] flex items-center justify-center leading-none z-10"
+                              >
+                                {held.icon}
+                              </span>
+                            )}
+                            <PokemonSprite
+                              speciesId={mon.speciesId}
+                              megaId={mon.megaId}
+                              shiny={mon.shiny}
+                              size={40}
+                            />
+                            <span className="text-[8.5px] font-black text-amber-200 tabular-nums leading-none mt-0.5">
+                              Lv.{mon.level}
+                            </span>
+                            <span className="text-[8px] font-bold text-slate-400 truncate max-w-full mt-0.5">
+                              {sp?.name ?? `#${mon.speciesId}`}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={
+                          optimalReport.isAlreadyOptimal ||
+                          optimalReport.optimalPartyUids.length === 0
+                        }
+                        onClick={() => onApplyOptimalParty(optimalReport.optimalPartyUids)}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+                          optimalReport.isAlreadyOptimal ||
+                          optimalReport.optimalPartyUids.length === 0
+                            ? 'bg-white/6 border border-white/10 text-slate-500 cursor-not-allowed'
+                            : 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_14px_rgba(251,191,36,0.3)] active:scale-95'
+                        }`}
+                      >
+                        <span>⚡ 一键换上最优队</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onAutoEquipItems}
+                        className="py-2 px-2 rounded-xl text-[11px] font-black bg-sky-500/20 border border-sky-400/45 text-sky-100 flex items-center justify-center gap-1 active:scale-95 transition"
+                      >
+                        <Backpack className="w-3.5 h-3.5 shrink-0" />
+                        <span>一键最优配装</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChallengeTarget(selectedTarget);
+                        onClose();
+                      }}
+                      className="mt-1.5 w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 text-white text-xs font-black shadow-[0_6px_18px_rgba(244,63,94,0.3)] flex items-center justify-center gap-1.5 active:scale-[0.985] transition"
+                    >
+                      <span>⚔️ 立即挑战</span>
+                    </button>
+                  </div>
+
+                  {/* Diagnoses Callout Box */}
+                  <div className="rounded-2xl border border-amber-400/30 bg-amber-500/8 p-2.5">
+                    <div className="text-[10.5px] font-black text-amber-200 flex items-center gap-1 mb-1.5">
+                      <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
+                      <span>💡 诊断建议</span>
+                    </div>
+                    {optimalReport.diagnoses.length === 0 ? (
+                      <div className="text-[10.5px] text-slate-300">
+                        当前阵容整体表现均衡，可以直接发起挑战！
+                      </div>
+                    ) : (
+                      <ul className="space-y-1">
+                        {optimalReport.diagnoses.map((line, idx) => (
+                          <li
+                            key={`diag-${idx}`}
+                            className="text-[10.5px] text-slate-200 leading-snug flex items-start gap-1.5"
+                          >
+                            <span className="text-amber-300 shrink-0 mt-[1px]">•</span>
+                            <span>{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {/* ==================== TAB 2: 我该练什么 ==================== */}
+          {activeTab === 'train' && (
+            <>
+              {targetSelectorBlock}
+
+              {selectedTarget && (
+                <>
+                  {/* Existing Box Potential Top 3 */}
+                  <div className="poke-card rounded-2xl p-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-black text-emerald-200 flex items-center gap-1">
+                        <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>已有潜力宠推荐（Top 3）</span>
+                      </span>
+                      <span className="px-1.5 py-[1px] rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 text-[9.5px] font-black tabular-nums">
+                        🍬 神奇糖果 ×{rareCandies}
+                      </span>
+                    </div>
+
+                    {trainingRecs.trainTop.length === 0 ? (
+                      <div className="py-4 text-center text-[10.5px] text-slate-400">
+                        当前宝可梦都已接近上限，或暂无可显著提升胜率的候选
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {trainingRecs.trainTop.map((rec) => {
+                          const mon = monByUid.get(rec.uid);
+                          const curSp = POKEDEX[rec.speciesId];
+                          const projSp = POKEDEX[rec.projectedSpeciesId];
+                          const willEvolve = rec.projectedSpeciesId !== rec.speciesId;
+                          const effBadge = getEffBadge(rec.bestEffMult);
+                          const cannotFeed = rareCandies <= 0 || rec.currentLevel >= rec.targetLevel;
+                          const isFocused =
+                            state.buddyUid === rec.uid && partySet.has(rec.uid);
+
+                          return (
+                            <div
+                              key={rec.uid}
+                              className="rounded-xl border border-white/10 bg-slate-950/60 p-2"
+                            >
+                              <div className="flex items-center gap-2">
+                                {/* Current -> Evolved Sprite */}
+                                <div className="shrink-0 flex items-center gap-0.5 rounded-xl bg-slate-900/80 border border-white/10 px-1 py-0.5">
+                                  <PokemonSprite
+                                    speciesId={rec.speciesId}
+                                    megaId={mon?.megaId}
+                                    shiny={mon?.shiny}
+                                    size={40}
+                                  />
+                                  {willEvolve && (
+                                    <>
+                                      <ArrowRight className="w-3 h-3 text-amber-300 shrink-0" />
+                                      <PokemonSprite
+                                        speciesId={rec.projectedSpeciesId}
+                                        shiny={mon?.shiny}
+                                        size={40}
+                                      />
+                                    </>
+                                  )}
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1 flex-wrap">
+                                    <span className="text-[11.5px] font-black text-white truncate">
+                                      {curSp?.name ?? `#${rec.speciesId}`}
+                                      {willEvolve && projSp ? ` → ${projSp.name}` : ''}
+                                    </span>
+                                    {effBadge && (
+                                      <span
+                                        className={`px-1.5 py-[0.5px] rounded border text-[8.5px] font-black shrink-0 ${effBadge.className}`}
+                                      >
+                                        {effBadge.text}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold tabular-nums flex-wrap">
+                                    <span className="text-sky-300">
+                                      Lv.{rec.currentLevel} → Lv.{rec.targetLevel}
+                                    </span>
+                                    <span className="text-slate-500">|</span>
+                                    <span className="text-slate-200">
+                                      胜率 {rec.currentWinRatePct}% →{' '}
+                                      <span className="text-emerald-300 font-black">
+                                        {rec.projectedWinRatePct}%
+                                      </span>
+                                    </span>
+                                    <span className="px-1 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-black">
+                                      {rec.winRateGain >= 0 ? '+' : ''}
+                                      {rec.winRateGain}%
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <p className="mt-1.5 text-[10px] text-slate-300 leading-snug">
+                                {rec.reason}
+                              </p>
+
+                              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onFocusTrain(rec.uid)}
+                                  className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 ${
+                                    isFocused
+                                      ? 'bg-amber-400/22 border border-amber-400/50 text-amber-200'
+                                      : 'bg-white/8 border border-white/15 text-slate-100 hover:bg-white/12'
+                                  }`}
+                                >
+                                  <Star className="w-3 h-3 shrink-0" />
+                                  <span>{isFocused ? '已入队设搭档' : '入队设搭档'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={cannotFeed}
+                                  onClick={() => onFeedRareCandy(rec.uid)}
+                                  className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+                                    cannotFeed
+                                      ? 'bg-white/5 border border-white/10 text-slate-500 cursor-not-allowed'
+                                      : 'bg-gradient-to-r from-fuchsia-500/80 to-pink-500/80 border border-fuchsia-300/40 text-white active:scale-95'
+                                  }`}
+                                >
+                                  <span>🍬 喂糖+1级</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Missing Counter? Go Catch Top 2 */}
+                  <div className="poke-card rounded-2xl p-2.5">
+                    <div className="text-[11px] font-black text-sky-200 flex items-center gap-1 mb-2">
+                      <MapPin className="w-3.5 h-3.5 text-sky-300" />
+                      <span>缺克制？去哪抓（Top 2）</span>
+                    </div>
+
+                    {trainingRecs.catchTop.length === 0 ? (
+                      <div className="py-3 text-center text-[10.5px] text-slate-400">
+                        你已拥有充足的克制属性宝可梦，优先升级已有主力即可！
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {trainingRecs.catchTop.map((c, idx) => {
+                          const sp = POKEDEX[c.speciesId];
+                          const effBadge = getEffBadge(c.bestEffMult);
+                          return (
+                            <div
+                              key={`${c.routeId}-${c.speciesId}-${idx}`}
+                              className="rounded-xl border border-white/10 bg-slate-950/60 p-2 flex items-center gap-2"
+                            >
+                              <div className="shrink-0 rounded-xl bg-slate-900/80 border border-white/10 p-1">
+                                <PokemonSprite speciesId={c.speciesId} size={42} />
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className="text-[11.5px] font-black text-white truncate">
+                                    {sp?.name ?? `#${c.speciesId}`}
+                                  </span>
+                                  {effBadge && (
+                                    <span
+                                      className={`px-1.5 py-[0.5px] rounded border text-[8.5px] font-black shrink-0 ${effBadge.className}`}
+                                    >
+                                      {effBadge.text}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 text-[10px] font-bold text-sky-300 truncate">
+                                  {c.regionName} · {c.routeName}
+                                </div>
+                                <p className="mt-0.5 text-[9.5px] text-slate-400 leading-snug">
+                                  {c.reason}
+                                </p>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onTravelRoute(c.routeId);
+                                  onClose();
+                                }}
+                                className="shrink-0 px-2.5 py-2 rounded-xl bg-sky-500/24 border border-sky-400/50 text-sky-100 text-[10px] font-black active:scale-95 transition"
+                              >
+                                🗺 一键前往
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {/* ==================== TAB 3: 路线雷达 ==================== */}
+          {activeTab === 'radar' && farmingRadar && (
+            <>
+              {/* Weather-Exclusive Missing Alerts */}
+              {weatherAlerts.length > 0 && (
+                <div className="rounded-2xl border border-amber-400/45 bg-gradient-to-br from-amber-500/14 via-orange-500/8 to-slate-950/60 p-2.5">
+                  <div className="text-[11px] font-black text-amber-200 flex items-center gap-1 mb-2">
+                    <Zap className="w-3.5 h-3.5 text-amber-300" />
+                    <span>⚡ 当前天气限定未收录警报</span>
+                    <span className="ml-auto px-1.5 py-[0.5px] rounded-full bg-amber-400 text-slate-950 text-[9px] font-black tabular-nums">
+                      {weatherAlerts.length} 处
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    {weatherAlerts.map((alert) => (
+                      <div
+                        key={`wa-${alert.routeId}`}
+                        className="rounded-xl border border-amber-400/25 bg-slate-950/65 p-2 flex items-center gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-1.5 py-[0.5px] rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[9px] font-black shrink-0">
+                              {alert.weatherIcon} {alert.weatherName}
+                            </span>
+                            <span className="text-[10.5px] font-black text-white truncate">
+                              {alert.regionName} · {alert.routeName}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-1 overflow-x-auto poke-scroll">
+                            {alert.missingSpeciesIds.slice(0, 6).map((id) => (
+                              <div
+                                key={`wa-sp-${alert.routeId}-${id}`}
+                                title={POKEDEX[id]?.name ?? `#${id}`}
+                                className="shrink-0 rounded-lg bg-slate-900/90 border border-amber-400/35 p-0.5"
+                              >
+                                <PokemonSprite speciesId={id} size={30} />
+                              </div>
+                            ))}
+                            {alert.missingSpeciesIds.length > 6 && (
+                              <span className="text-[9.5px] font-black text-amber-200 shrink-0 pl-0.5 tabular-nums">
+                                +{alert.missingSpeciesIds.length - 6}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onTravelRoute(alert.routeId);
+                            onClose();
+                          }}
+                          className="shrink-0 px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-[10px] font-black active:scale-95 transition"
+                        >
+                          前往
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Best Coin & EXP Farming Routes */}
+              <div className="grid grid-cols-2 gap-2">
+                {/* Best Coin Route */}
+                <div className="poke-card rounded-2xl p-2.5 flex flex-col">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-black text-amber-200 flex items-center gap-1">
+                      <Coins className="w-3 h-3 text-amber-300" />
+                      <span>最佳刷钱路线</span>
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] font-black text-white truncate">
+                    {farmingRadar.bestCoinRoute.regionName} · {farmingRadar.bestCoinRoute.routeName}
+                  </div>
+                  <div className="mt-1 text-base font-black text-amber-300 tabular-nums leading-tight">
+                    {formatHourlyRate(farmingRadar.bestCoinRoute.coinsPerHour)}
+                  </div>
+                  <div className="mt-1">
+                    {farmingRadar.currentRoute.routeId === farmingRadar.bestCoinRoute.routeId ? (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-[0.5px] rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[9px] font-black">
+                        当前最优 ✓
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-1.5 py-[0.5px] rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[9px] font-black tabular-nums">
+                        +{farmingRadar.coinGainPct}% 收益
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      farmingRadar.currentRoute.routeId === farmingRadar.bestCoinRoute.routeId
+                    }
+                    onClick={() => {
+                      onTravelRoute(farmingRadar.bestCoinRoute.routeId);
+                      onClose();
+                    }}
+                    className={`mt-2 w-full py-1.5 rounded-xl text-[10px] font-black transition ${
+                      farmingRadar.currentRoute.routeId === farmingRadar.bestCoinRoute.routeId
+                        ? 'bg-white/6 border border-white/10 text-slate-500 cursor-not-allowed'
+                        : 'bg-amber-400/22 border border-amber-400/50 text-amber-100 active:scale-95'
+                    }`}
+                  >
+                    传送挂机
+                  </button>
+                </div>
+
+                {/* Best EXP Route */}
+                <div className="poke-card rounded-2xl p-2.5 flex flex-col">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-black text-sky-200 flex items-center gap-1">
+                      <Star className="w-3 h-3 text-sky-300" />
+                      <span>最佳刷级路线</span>
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] font-black text-white truncate">
+                    {farmingRadar.bestExpRoute.regionName} · {farmingRadar.bestExpRoute.routeName}
+                  </div>
+                  <div className="mt-1 text-base font-black text-sky-300 tabular-nums leading-tight">
+                    {formatHourlyRate(farmingRadar.bestExpRoute.expPerHour)}
+                  </div>
+                  <div className="mt-1">
+                    {farmingRadar.currentRoute.routeId === farmingRadar.bestExpRoute.routeId ? (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-[0.5px] rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[9px] font-black">
+                        当前最优 ✓
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-1.5 py-[0.5px] rounded-full bg-sky-400/20 border border-sky-400/40 text-sky-200 text-[9px] font-black tabular-nums">
+                        +{farmingRadar.expGainPct}% 经验
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      farmingRadar.currentRoute.routeId === farmingRadar.bestExpRoute.routeId
+                    }
+                    onClick={() => {
+                      onTravelRoute(farmingRadar.bestExpRoute.routeId);
+                      onClose();
+                    }}
+                    className={`mt-2 w-full py-1.5 rounded-xl text-[10px] font-black transition ${
+                      farmingRadar.currentRoute.routeId === farmingRadar.bestExpRoute.routeId
+                        ? 'bg-white/6 border border-white/10 text-slate-500 cursor-not-allowed'
+                        : 'bg-sky-500/22 border border-sky-400/50 text-sky-100 active:scale-95'
+                    }`}
+                  >
+                    传送挂机
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-2 text-[9.5px] text-slate-400 flex items-center justify-between gap-2 tabular-nums">
+                <span className="truncate flex items-center gap-1">
+                  <Compass className="w-3 h-3 shrink-0 text-slate-500" />
+                  当前：{farmingRadar.currentRoute.regionName} · {farmingRadar.currentRoute.routeName}
+                </span>
+                <span className="shrink-0">
+                  Lv.{farmingRadar.currentRoute.avgLevel}
+                </span>
+              </div>
+
+              {/* Best Missing Dex Routes Top 4 */}
+              <div className="poke-card rounded-2xl p-2.5">
+                <div className="text-[11px] font-black text-purple-200 flex items-center gap-1 mb-2">
+                  <BookOpen className="w-3.5 h-3.5 text-purple-300" />
+                  <span>📖 缺图鉴最肥路线 Top 4</span>
+                </div>
+
+                {missingDexRoutes.length === 0 ? (
+                  <div className="py-5 text-center text-[11px] font-bold text-emerald-300">
+                    🎉 当前所有已解锁路线的图鉴均已收录完毕！
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {missingDexRoutes.map((item) => {
+                      const weatherSet = new Set(item.weatherMissingIds);
+                      return (
+                        <div
+                          key={item.routeId}
+                          className="rounded-xl border border-white/10 bg-slate-950/60 p-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[11px] font-black text-white truncate">
+                                  {item.regionName} · {item.routeName}
+                                </span>
+                                <span className="px-1.5 py-[0.5px] rounded-md bg-white/8 border border-white/10 text-[9px] font-bold text-slate-200 shrink-0">
+                                  {item.currentWeatherIcon} {item.currentWeatherName}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-bold">
+                                <span className="text-purple-300 tabular-nums">
+                                  缺 {item.totalMissing} 只未收录
+                                </span>
+                                {item.weatherMissingIds.length > 0 && (
+                                  <span className="px-1 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[8.5px] font-black tabular-nums">
+                                    含天气限定 {item.weatherMissingIds.length}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onTravelRoute(item.routeId);
+                                onClose();
+                              }}
+                              className="shrink-0 px-2.5 py-1.5 rounded-xl bg-purple-500/24 border border-purple-400/50 text-purple-100 text-[10px] font-black active:scale-95 transition"
+                            >
+                              前往补图鉴
+                            </button>
+                          </div>
+
+                          <div className="mt-1.5 flex items-center gap-1 overflow-x-auto poke-scroll pb-0.5">
+                            {item.missingSpeciesIds.slice(0, 6).map((id) => {
+                              const isWeatherMon = weatherSet.has(id);
+                              return (
+                                <div
+                                  key={`${item.routeId}-miss-${id}`}
+                                  title={`${POKEDEX[id]?.name ?? `#${id}`}${isWeatherMon ? '（天气限定）' : ''}`}
+                                  className={`shrink-0 rounded-lg p-0.5 border ${
+                                    isWeatherMon
+                                      ? 'bg-amber-500/12 border-amber-400/50'
+                                      : 'bg-slate-900/85 border-white/10'
+                                  }`}
+                                >
+                                  <PokemonSprite speciesId={id} size={32} />
+                                </div>
+                              );
+                            })}
+                            {item.missingSpeciesIds.length > 6 && (
+                              <span className="px-1.5 text-[9.5px] font-black text-slate-400 tabular-nums shrink-0">
+                                +{item.missingSpeciesIds.length - 6}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

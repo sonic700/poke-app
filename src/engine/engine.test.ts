@@ -50,6 +50,19 @@ import {
 } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 import {
+  applyOptimalParty,
+  autoEquipBestHeldItems,
+  buildTrainingRecommendations,
+  findOptimalPartyForTarget,
+  focusTrainPokemon,
+  listAdvisorTargets,
+} from './advisor';
+import {
+  findBestFarmingRoutes,
+  findBestMissingDexRoutes,
+  findWeatherExclusiveAlerts,
+} from './routeRadar';
+import {
   buyBpShopItem,
   climbBattleTowerBatch,
   startBattleTowerRun,
@@ -669,5 +682,74 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     expect(getShinyDexBonus(oneShiny).bonusPct).toBe(2);
     expect(getShinyDexBonus(oneShiny).statMult).toBeCloseTo(1.02);
+  });
+
+  it('supports Tactical Advisor win-rate simulation, optimal party, training advice, auto-equip held items, and route radar', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      heldItems: { choice_band: 1, choice_specs: 1, lucky_egg_item: 1 },
+      collection: [
+        ...s.collection,
+        {
+          uid: 'adv_squirtle',
+          speciesId: 7,
+          level: 8,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+        {
+          uid: 'adv_bulba',
+          speciesId: 1,
+          level: 10,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+    };
+
+    const targets = listAdvisorTargets(s);
+    expect(targets.length).toBeGreaterThan(0);
+    expect(targets[0].kind).toBe('gym'); // Next undefeated Gym (Brock) first!
+
+    const report = findOptimalPartyForTarget(s, targets[0]);
+    expect(report.currentSim.winRatePct).toBeGreaterThanOrEqual(0);
+    expect(report.currentSim.winRatePct).toBeLessThanOrEqual(100);
+    expect(report.optimalPartyUids.length).toBeGreaterThan(0);
+    expect(report.optimalPartyUids.length).toBeLessThanOrEqual(6);
+
+    const rec = buildTrainingRecommendations(s, targets[0]);
+    expect(rec.trainTop.length).toBeGreaterThan(0);
+    expect(rec.catchTop.length).toBeGreaterThanOrEqual(0);
+
+    s = applyOptimalParty(s, report.optimalPartyUids);
+    expect(s.partyUids).toEqual(report.optimalPartyUids);
+
+    s = focusTrainPokemon(s, 'adv_squirtle');
+    expect(s.buddyUid).toBe('adv_squirtle');
+    expect(s.partyUids).toContain('adv_squirtle');
+
+    s = autoEquipBestHeldItems(s);
+    const equippedCount = s.collection.filter((p) => s.partyUids.includes(p.uid) && p.heldItem).length;
+    expect(equippedCount).toBe(3);
+
+    const missing = findBestMissingDexRoutes(s, 4);
+    expect(missing.length).toBeGreaterThan(0);
+    const farming = findBestFarmingRoutes(s);
+    expect(farming.bestCoinRoute.coinsPerHour).toBeGreaterThanOrEqual(farming.currentRoute.coinsPerHour);
+    const alerts = findWeatherExclusiveAlerts(s);
+    expect(Array.isArray(alerts)).toBe(true);
   });
 });
