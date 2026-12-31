@@ -11,6 +11,7 @@ import { PokemonSprite } from './PokemonSprite';
 interface MegaStudioPanelProps {
   state: GameState;
   onEquipMega: (uid: string, megaId: string | null) => void;
+  onToggleShinyVisual?: (uid: string) => void;
   onOpenRaids?: () => void;
 }
 
@@ -82,7 +83,12 @@ function findOwnedPreEvo(
   return null;
 }
 
-export function MegaStudioPanel({ state, onEquipMega, onOpenRaids }: MegaStudioPanelProps) {
+export function MegaStudioPanel({
+  state,
+  onEquipMega,
+  onToggleShinyVisual,
+  onOpenRaids,
+}: MegaStudioPanelProps) {
   const [filter, setFilter] = useState<MegaFilter>('all');
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
@@ -273,7 +279,20 @@ export function MegaStudioPanel({ state, onEquipMega, onOpenRaids }: MegaStudioP
                       {sourceText}
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-end gap-1.5">
+                    <div className="mt-1.5 flex items-center justify-end gap-1.5 flex-wrap">
+                      {ownedBase?.shiny && onToggleShinyVisual && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleShinyVisual(ownedBase.uid)}
+                          className={`px-2 py-1 rounded-xl border text-[9.5px] font-black active:scale-95 ${
+                            ownedBase.useNormalVisual
+                              ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
+                              : 'bg-amber-400/20 border-amber-400/55 text-amber-200'
+                          }`}
+                        >
+                          {ownedBase.useNormalVisual ? '🎨 通常外观(✨+10%)' : '✨ 闪光外观'}
+                        </button>
+                      )}
                       {canActivate && ownedBase ? (
                         <button
                           type="button"

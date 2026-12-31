@@ -50,8 +50,8 @@ declare global {
   }
 }
 
-export const WEB_VERSION_CODE = 15;
-export const WEB_VERSION_NAME = '3.3.0';
+export const WEB_VERSION_CODE = 16;
+export const WEB_VERSION_NAME = '3.3.1';
 export const DEFAULT_UPDATE_REPO = 'sonic700/poke-app';
 
 const WEB_SOURCE_KEY = 'poke_catch_update_source_v1';

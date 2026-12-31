@@ -225,7 +225,12 @@ export function TeamTab({
       {subTab === 'trade' ? (
         <WonderTradePanel state={state} onWonderTrade={onWonderTrade} />
       ) : subTab === 'mega' ? (
-        <MegaStudioPanel state={state} onEquipMega={onEquipMega} onOpenRaids={onOpenRaids} />
+        <MegaStudioPanel
+          state={state}
+          onEquipMega={onEquipMega}
+          onToggleShinyVisual={onToggleShinyVisual}
+          onOpenRaids={onOpenRaids}
+        />
       ) : subTab === 'daycare' ? (
         <DaycarePanel
           state={state}
@@ -333,6 +338,7 @@ export function TeamTab({
                   size={44}
                 />
                 <div className="text-[10px] font-extrabold text-white truncate max-w-full leading-tight">
+                  {mon.shiny && mon.useNormalVisual ? '✨' : ''}
                   {st.name}
                 </div>
                 <div className="text-[8.5px] text-slate-300 tabular-nums">
@@ -348,14 +354,46 @@ export function TeamTab({
       {selectedMon && selectedStats && selectedSp && (
         <section className="poke-card rounded-2xl p-3">
           <div className="flex items-start gap-2.5">
-            <div className="p-1.5 rounded-2xl bg-black/45 border border-white/10 shrink-0">
-              <PokemonSprite
-                speciesId={selectedMon.speciesId}
-                megaId={selectedMon.megaId}
-                formId={selectedMon.formId}
-                shiny={Boolean(selectedMon.shiny && !selectedMon.useNormalVisual)}
-                size={68}
-              />
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              <div className="p-1.5 rounded-2xl bg-black/45 border border-white/10">
+                <PokemonSprite
+                  speciesId={selectedMon.speciesId}
+                  megaId={selectedMon.megaId}
+                  formId={selectedMon.formId}
+                  shiny={Boolean(selectedMon.shiny && !selectedMon.useNormalVisual)}
+                  size={68}
+                />
+              </div>
+              {selectedMon.shiny && onToggleShinyVisual && (
+                <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-slate-950/90 border border-amber-400/35 w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedMon.useNormalVisual) onToggleShinyVisual(selectedMon.uid);
+                    }}
+                    className={`py-0.5 px-1 rounded text-[8.5px] font-black transition active:scale-95 ${
+                      !selectedMon.useNormalVisual
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-400 hover:text-amber-200'
+                    }`}
+                  >
+                    ✨闪光
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedMon.useNormalVisual) onToggleShinyVisual(selectedMon.uid);
+                    }}
+                    className={`py-0.5 px-1 rounded text-[8.5px] font-black transition active:scale-95 ${
+                      selectedMon.useNormalVisual
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'text-slate-400 hover:text-sky-200'
+                    }`}
+                  >
+                    通常
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="min-w-0 flex-1">
@@ -382,7 +420,7 @@ export function TeamTab({
                 ))}
                 {selectedMon.shiny && (
                   <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8.5px] font-bold">
-                    ✨ 闪光全属性+10%
+                    ✨ 闪光全属性+10%{selectedMon.useNormalVisual ? ' · 通常外观' : ''}
                   </span>
                 )}
                 {selectedMon.pokerus && (
@@ -516,20 +554,6 @@ export function TeamTab({
             >
               {selectedMon.locked ? '🔒 已锁置顶' : '🔓 锁宠置顶'}
             </button>
-
-            {selectedMon.shiny && onToggleShinyVisual && (
-              <button
-                type="button"
-                onClick={() => onToggleShinyVisual(selectedMon.uid)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
-                  selectedMon.useNormalVisual
-                    ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
-                    : 'bg-amber-400/20 border-amber-400/55 text-amber-200'
-                }`}
-              >
-                {selectedMon.useNormalVisual ? '🎨 外观:通常(保留✨+10%)' : '✨ 外观:闪光(可切通常)'}
-              </button>
-            )}
 
             {partySet.has(selectedMon.uid) && (
               <button
@@ -845,6 +869,7 @@ export function TeamTab({
                   size={40}
                 />
                 <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">
+                  {mon.shiny && mon.useNormalVisual ? '✨' : ''}
                   {st.name}
                 </span>
                 <span className="text-[8px] text-slate-400 tabular-nums">
