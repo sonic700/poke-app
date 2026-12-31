@@ -19,7 +19,13 @@ import {
   getMissionProgress,
   getTodayDateKey,
 } from './missions';
-import { nextUid, pushLog, spawnWildBattle } from './simulation';
+import { mergeIvs } from './genetics';
+import {
+  findLinearEvolutionFamilyTargetIndex,
+  nextUid,
+  pushLog,
+  spawnWildBattle,
+} from './simulation';
 import { buildCounterParty, getNextUndefeatedGym, getRegionBadges, isRegionUnlocked } from './stats';
 
 export function travelToRoute(state: GameState, routeId: string): GameState {
@@ -323,6 +329,220 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
   };
 }
 
+function mergePokemonIntoPrimary(
+  primary: GameState['collection'][number],
+  donor: GameState['collection'][number],
+  heldItems: Partial<Record<HeldItemId, number>>
+): { merged: GameState['collection'][number]; overflowDust: number; heldItems: Partial<Record<HeldItemId, number>> } {
+  const sumStars = primary.stars + donor.stars;
+  const overflowStars = Math.max(0, sumStars - 10);
+  const nextHeldItems = { ...heldItems };
+  let primaryItem = primary.heldItem ?? null;
+  if (donor.heldItem) {
+    if (!primaryItem) {
+      primaryItem = donor.heldItem;
+    } else {
+      nextHeldItems[donor.heldItem] = (nextHeldItems[donor.heldItem] ?? 0) + 1;
+    }
+  }
+  return {
+    merged: {
+      ...primary,
+      shiny: primary.shiny || donor.shiny,
+      stars: Math.min(10, sumStars),
+      level: Math.max(primary.level, donor.level),
+      ivs: mergeIvs(primary.ivs, donor.ivs),
+      locked: primary.locked || donor.locked,
+      pokerus: Boolean(primary.pokerus || donor.pokerus),
+      heldItem: primaryItem,
+    },
+    overflowDust: overflowStars * 8,
+    heldItems: nextHeldItems,
+  };
+}
+
+function remapUidAfterMerge(
+  partyUids: string[],
+  pinnedUids: string[] | undefined,
+  buddyUid: string | null,
+  removedUid: string,
+  primaryUid: string
+): { partyUids: string[]; pinnedPartyUids: string[]; buddyUid: string | null } {
+  const nextParty: string[] = [];
+  for (const id of partyUids) {
+    const mapped = id === removedUid ? primaryUid : id;
+    if (!nextParty.includes(mapped)) nextParty.push(mapped);
+  }
+  const nextPinned: string[] = [];
+  for (const id of pinnedUids ?? []) {
+    const mapped = id === removedUid ? primaryUid : id;
+    if (nextParty.includes(mapped) && !nextPinned.includes(mapped)) nextPinned.push(mapped);
+  }
+  const mappedBuddy = buddyUid === removedUid ? primaryUid : buddyUid;
+  const nextBuddy =
+    mappedBuddy && nextParty.includes(mappedBuddy) ? mappedBuddy : nextParty[0] ?? null;
+  return { partyUids: nextParty, pinnedPartyUids: nextPinned, buddyUid: nextBuddy };
+}
+
+function getLinearDescendantIds(speciesId: number): number[] {
+  const out: number[] = [];
+  let curId = speciesId;
+  for (let depth = 1; depth <= 3; depth += 1) {
+    const sp = POKEDEX[curId];
+    if (!sp || sp.evolvesTo.length !== 1) break;
+    const nextId = sp.evolvesTo[0].to;
+    if (out.includes(nextId) || !POKEDEX[nextId]) break;
+    out.push(nextId);
+    curId = nextId;
+  }
+  return out;
+}
+
+export function consolidateDuplicatePokemon(state: GameState): GameState {
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const partySet = new Set(state.partyUids);
+  let nextCollection = state.collection.map((m) => ({ ...m }));
+  let nextHeldItems: Partial<Record<HeldItemId, number>> = { ...(state.heldItems ?? {}) };
+  let nextParty = [...state.partyUids];
+  let nextPinned = [...(state.pinnedPartyUids ?? [])];
+  let nextBuddy = state.buddyUid;
+  let mergedCount = 0;
+  let gainedDust = 0;
+
+  const rankPrimary = (a: (typeof nextCollection)[number], b: (typeof nextCollection)[number]) => {
+    const aParty = partySet.has(a.uid) ? 1 : 0;
+    const bParty = partySet.has(b.uid) ? 1 : 0;
+    if (aParty !== bParty) return bParty - aParty;
+    const aShiny = a.shiny ? 1 : 0;
+    const bShiny = b.shiny ? 1 : 0;
+    if (aShiny !== bShiny) return bShiny - aShiny;
+    if (a.level !== b.level) return b.level - a.level;
+    return b.stars - a.stars;
+  };
+
+  // Pass 1: exact same-species duplicates (keep at most 1 Mega copy + 1 Normal copy if a Mega exists!)
+  const bySpecies = new Map<number, typeof nextCollection>();
+  for (const mon of nextCollection) {
+    if (daycareSet.has(mon.uid)) continue;
+    const arr = bySpecies.get(mon.speciesId) ?? [];
+    arr.push(mon);
+    bySpecies.set(mon.speciesId, arr);
+  }
+
+  const removeUids = new Set<string>();
+  const updatedByUid = new Map<string, (typeof nextCollection)[number]>();
+
+  for (const group of bySpecies.values()) {
+    if (group.length <= 1) continue;
+    const megaGroup = group.filter((m) => Boolean(m.megaId)).sort(rankPrimary);
+    const normalGroup = group.filter((m) => !m.megaId).sort(rankPrimary);
+
+    if (megaGroup.length > 1) {
+      let primaryMega = megaGroup[0];
+      for (let i = 1; i < megaGroup.length; i += 1) {
+        const donor = megaGroup[i];
+        const res = mergePokemonIntoPrimary(primaryMega, donor, nextHeldItems);
+        primaryMega = res.merged;
+        nextHeldItems = res.heldItems;
+        gainedDust += res.overflowDust;
+        mergedCount += 1;
+        removeUids.add(donor.uid);
+        const rm = remapUidAfterMerge(nextParty, nextPinned, nextBuddy, donor.uid, primaryMega.uid);
+        nextParty = rm.partyUids;
+        nextPinned = rm.pinnedPartyUids;
+        nextBuddy = rm.buddyUid;
+      }
+      updatedByUid.set(primaryMega.uid, primaryMega);
+    }
+
+    if (normalGroup.length > 1) {
+      let primaryNorm = normalGroup[0];
+      for (let i = 1; i < normalGroup.length; i += 1) {
+        const donor = normalGroup[i];
+        const res = mergePokemonIntoPrimary(primaryNorm, donor, nextHeldItems);
+        primaryNorm = res.merged;
+        nextHeldItems = res.heldItems;
+        gainedDust += res.overflowDust;
+        mergedCount += 1;
+        removeUids.add(donor.uid);
+        const rm = remapUidAfterMerge(nextParty, nextPinned, nextBuddy, donor.uid, primaryNorm.uid);
+        nextParty = rm.partyUids;
+        nextPinned = rm.pinnedPartyUids;
+        nextBuddy = rm.buddyUid;
+      }
+      updatedByUid.set(primaryNorm.uid, primaryNorm);
+    }
+  }
+
+  nextCollection = nextCollection
+    .filter((m) => !removeUids.has(m.uid))
+    .map((m) => updatedByUid.get(m.uid) ?? m);
+
+  // Pass 2: unlocked, non-Mega, non-daycare linear pre-evos whose evolved form is already owned
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < nextCollection.length; i += 1) {
+      const donor = nextCollection[i];
+      if (daycareSet.has(donor.uid) || donor.locked || donor.megaId) continue;
+      const descIds = getLinearDescendantIds(donor.speciesId);
+      if (descIds.length === 0) continue;
+      const targetIdx = findLinearEvolutionFamilyTargetIndex(
+        nextCollection.filter((m) => m.uid !== donor.uid),
+        donor.speciesId,
+        nextParty
+      );
+      if (targetIdx < 0) continue;
+      const targetCandidates = nextCollection.filter(
+        (m) => m.uid !== donor.uid && descIds.includes(m.speciesId)
+      );
+      if (targetCandidates.length === 0) continue;
+      targetCandidates.sort((a, b) => {
+        const dA = descIds.indexOf(a.speciesId);
+        const dB = descIds.indexOf(b.speciesId);
+        if (dA !== dB) return dB - dA;
+        return rankPrimary(a, b);
+      });
+      const primary = targetCandidates[0];
+      if (daycareSet.has(primary.uid)) continue;
+      const res = mergePokemonIntoPrimary(primary, donor, nextHeldItems);
+      nextHeldItems = res.heldItems;
+      gainedDust += res.overflowDust;
+      mergedCount += 1;
+      nextCollection = nextCollection
+        .filter((m) => m.uid !== donor.uid)
+        .map((m) => (m.uid === primary.uid ? res.merged : m));
+      const rm = remapUidAfterMerge(nextParty, nextPinned, nextBuddy, donor.uid, primary.uid);
+      nextParty = rm.partyUids;
+      nextPinned = rm.pinnedPartyUids;
+      nextBuddy = rm.buddyUid;
+      changed = true;
+      break;
+    }
+  }
+
+  if (mergedCount === 0) return state;
+  return {
+    ...state,
+    stardust: state.stardust + gainedDust,
+    collection: nextCollection,
+    partyUids: nextParty,
+    pinnedPartyUids: nextPinned,
+    buddyUid: nextBuddy,
+    heldItems: nextHeldItems,
+    logs: pushLog(
+      state.logs,
+      'evolve',
+      `🧹 已合并整理 ${mergedCount} 只重复/低阶重复宝可梦（升星保留闪光与最高等级${gainedDust > 0 ? `，溢出转化为 ${gainedDust} 星尘` : ''}）！`
+    ),
+  };
+}
+
+export function countConsolidatableDuplicates(state: GameState): number {
+  const after = consolidateDuplicatePokemon(state);
+  return Math.max(0, state.collection.length - after.collection.length);
+}
+
 export function manualEvolvePokemon(state: GameState, uid: string, targetSpeciesId?: number): GameState {
   const mon = state.collection.find((p) => p.uid === uid);
   if (!mon) return state;
@@ -334,18 +554,54 @@ export function manualEvolvePokemon(state: GameState, uid: string, targetSpecies
 
   const newSp = POKEDEX[evo.to];
   const prevDex = state.pokedex[evo.to];
+  const nextPokedex = {
+    ...state.pokedex,
+    [evo.to]: {
+      seen: true,
+      caught: true,
+      shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+      count: (prevDex?.count ?? 0) + 1,
+    },
+  };
+
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const existingTarget = !mon.megaId
+    ? state.collection.find(
+        (p) => p.uid !== uid && p.speciesId === evo.to && !p.megaId && !daycareSet.has(p.uid)
+      )
+    : undefined;
+  if (existingTarget) {
+    const res = mergePokemonIntoPrimary(existingTarget, { ...mon, speciesId: evo.to }, state.heldItems ?? {});
+    const rm = remapUidAfterMerge(
+      state.partyUids,
+      state.pinnedPartyUids,
+      state.buddyUid,
+      uid,
+      existingTarget.uid
+    );
+    return {
+      ...state,
+      stardust: state.stardust + res.overflowDust,
+      heldItems: res.heldItems,
+      collection: state.collection
+        .filter((p) => p.uid !== uid)
+        .map((p) => (p.uid === existingTarget.uid ? res.merged : p)),
+      partyUids: rm.partyUids,
+      pinnedPartyUids: rm.pinnedPartyUids,
+      buddyUid: rm.buddyUid,
+      pokedex: nextPokedex,
+      logs: pushLog(
+        state.logs,
+        'evolve',
+        `🌟 【${mon.shiny ? '✨' : ''}${sp.name}】进化为【${newSp.name}】并自动融合升星 → ★${res.merged.stars}${res.overflowDust > 0 ? `（+${res.overflowDust} 星尘）` : ''}！`
+      ),
+    };
+  }
+
   return {
     ...state,
     collection: state.collection.map((p) => (p.uid === uid ? { ...p, speciesId: evo.to } : p)),
-    pokedex: {
-      ...state.pokedex,
-      [evo.to]: {
-        seen: true,
-        caught: true,
-        shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
-        count: (prevDex?.count ?? 0) + 1,
-      },
-    },
+    pokedex: nextPokedex,
     logs: pushLog(
       state.logs,
       'evolve',
@@ -356,45 +612,88 @@ export function manualEvolvePokemon(state: GameState, uid: string, targetSpecies
 
 export function evolveAllReadyPokemon(state: GameState): GameState {
   let count = 0;
+  let mergedCount = 0;
+  let gainedDust = 0;
   const names: string[] = [];
   const nextPokedex = { ...state.pokedex };
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  let nextHeldItems: Partial<Record<HeldItemId, number>> = { ...(state.heldItems ?? {}) };
+  let nextParty = [...state.partyUids];
+  let nextPinned = [...(state.pinnedPartyUids ?? [])];
+  let nextBuddy = state.buddyUid;
 
-  const nextCollection = state.collection.map((mon) => {
-    let speciesId = mon.speciesId;
+  const evolvedList: GameState['collection'] = [];
+  for (const rawMon of state.collection) {
+    let speciesId = rawMon.speciesId;
     const startSpeciesId = speciesId;
     const visited = new Set<number>([speciesId]);
     while (true) {
       const sp = POKEDEX[speciesId];
       if (!sp || sp.evolvesTo.length !== 1) break;
       const evo = sp.evolvesTo[0];
-      if (mon.level < evo.level || visited.has(evo.to) || !POKEDEX[evo.to]) break;
+      if (rawMon.level < evo.level || visited.has(evo.to) || !POKEDEX[evo.to]) break;
       visited.add(evo.to);
       speciesId = evo.to;
       const prevDex = nextPokedex[speciesId];
       nextPokedex[speciesId] = {
         seen: true,
         caught: true,
-        shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+        shinyCaught: Boolean(prevDex?.shinyCaught || rawMon.shiny),
         count: (prevDex?.count ?? 0) + 1,
       };
     }
-    if (speciesId === startSpeciesId) return mon;
+    if (speciesId === startSpeciesId) {
+      evolvedList.push(rawMon);
+      continue;
+    }
     count += 1;
     const oldName = POKEDEX[startSpeciesId]?.name ?? `#${startSpeciesId}`;
     const newName = POKEDEX[speciesId]?.name ?? `#${speciesId}`;
     names.push(`${oldName}→${newName}`);
-    return { ...mon, speciesId };
-  });
+    evolvedList.push({ ...rawMon, speciesId });
+  }
 
   if (count === 0) return state;
+
+  // Deduplicate any non-Mega evolved duplicates into their strongest existing copy
+  let finalCollection: GameState['collection'] = [];
+  for (const mon of evolvedList) {
+    if (mon.megaId || daycareSet.has(mon.uid)) {
+      finalCollection.push(mon);
+      continue;
+    }
+    const existingIdx = finalCollection.findIndex(
+      (p) => p.speciesId === mon.speciesId && !p.megaId && !daycareSet.has(p.uid)
+    );
+    if (existingIdx >= 0) {
+      const primary = finalCollection[existingIdx];
+      const res = mergePokemonIntoPrimary(primary, mon, nextHeldItems);
+      nextHeldItems = res.heldItems;
+      gainedDust += res.overflowDust;
+      mergedCount += 1;
+      finalCollection[existingIdx] = res.merged;
+      const rm = remapUidAfterMerge(nextParty, nextPinned, nextBuddy, mon.uid, primary.uid);
+      nextParty = rm.partyUids;
+      nextPinned = rm.pinnedPartyUids;
+      nextBuddy = rm.buddyUid;
+    } else {
+      finalCollection.push(mon);
+    }
+  }
+
   return {
     ...state,
-    collection: nextCollection,
+    stardust: state.stardust + gainedDust,
+    heldItems: nextHeldItems,
+    collection: finalCollection,
+    partyUids: nextParty,
+    pinnedPartyUids: nextPinned,
+    buddyUid: nextBuddy,
     pokedex: nextPokedex,
     logs: pushLog(
       state.logs,
       'evolve',
-      `🌟 一键进化完成：共进化 ${count} 只宝可梦（${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}）！`
+      `🌟 一键进化完成：共进化 ${count} 只宝可梦（${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}）${mergedCount > 0 ? `，自动融合重复 ${mergedCount} 只` : ''}！`
     ),
   };
 }

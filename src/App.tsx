@@ -21,6 +21,7 @@ import {
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimMissionReward,
+  consolidateDuplicatePokemon,
   deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
@@ -773,6 +774,7 @@ export default function App() {
               onToggleShinyVisual={(uid) => setState((prev) => toggleShinyVisual(prev, uid))}
               onTogglePartyPin={(uid) => setState((prev) => togglePartyPin(prev, uid))}
               onEvolveAllReady={() => setState((prev) => evolveAllReadyPokemon(prev))}
+              onConsolidateDuplicates={() => setState((prev) => consolidateDuplicatePokemon(prev))}
               onWonderTrade={handleWonderTrade}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}

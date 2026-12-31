@@ -360,6 +360,54 @@ function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
   return 'poke';
 }
 
+export function findLinearEvolutionFamilyTargetIndex(
+  collection: OwnedPokemon[],
+  speciesId: number,
+  partyUids: string[] = []
+): number {
+  const exactIdx = collection.findIndex((p) => p.speciesId === speciesId);
+  if (exactIdx >= 0) return exactIdx;
+
+  // Follow single-path evolutions forward up to 3 hops (stops before branches like Eevee / Kirlia!)
+  const descendants = new Map<number, number>();
+  let curId = speciesId;
+  for (let depth = 1; depth <= 3; depth += 1) {
+    const sp = POKEDEX[curId];
+    if (!sp || sp.evolvesTo.length !== 1) break;
+    const nextId = sp.evolvesTo[0].to;
+    if (descendants.has(nextId) || !POKEDEX[nextId]) break;
+    descendants.set(nextId, depth);
+    curId = nextId;
+  }
+  if (descendants.size === 0) return -1;
+
+  const partySet = new Set(partyUids);
+  let bestIdx = -1;
+  let bestRank = -1;
+  let bestParty = -1;
+  let bestLv = -1;
+  let bestStars = -1;
+  for (let i = 0; i < collection.length; i += 1) {
+    const mon = collection[i];
+    const depth = descendants.get(mon.speciesId);
+    if (depth === undefined) continue;
+    const inParty = partySet.has(mon.uid) ? 1 : 0;
+    if (
+      depth > bestRank ||
+      (depth === bestRank && inParty > bestParty) ||
+      (depth === bestRank && inParty === bestParty && mon.level > bestLv) ||
+      (depth === bestRank && inParty === bestParty && mon.level === bestLv && mon.stars > bestStars)
+    ) {
+      bestIdx = i;
+      bestRank = depth;
+      bestParty = inParty;
+      bestLv = mon.level;
+      bestStars = mon.stars;
+    }
+  }
+  return bestIdx;
+}
+
 export function registerCapture(
   state: GameState,
   enemy: EnemyUnit,
@@ -379,9 +427,13 @@ export function registerCapture(
     },
   };
 
-  // Duplicate fusion: if we already own this species (or its evolved form? No, exact species fusion),
-  // fuse into Stars (★1..★10) + upgrade to Shiny if the new catch is Shiny!
-  const existingIdx = state.collection.findIndex((p) => p.speciesId === enemy.speciesId);
+  // Duplicate fusion: exact species match OR linear evolution family descendant (e.g. Gastly -> Gengar)!
+  // Stops before branched evolutions (Eevee, Kirlia, etc.) so players can still evolve every branch.
+  const existingIdx = findLinearEvolutionFamilyTargetIndex(
+    state.collection,
+    enemy.speciesId,
+    state.partyUids
+  );
   let nextCollection = [...state.collection];
   let nextParty = [...state.partyUids];
   let wasFusion = false;
@@ -410,18 +462,24 @@ export function registerCapture(
     };
     nextCollection[existingIdx] = updated;
     bonusStardust += old.stars >= 10 ? 12 : 6;
+    const targetSpName = POKEDEX[old.speciesId]?.name ?? sp.name;
+    const isFamilyFusion = old.speciesId !== enemy.speciesId;
     if (upgradedShiny) {
       nextLogs = pushLog(
         nextLogs,
         'shiny',
-        `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`,
+        isFamilyFusion
+          ? `✨ 捕获【闪光 ${sp.name}】！已自动升华【${targetSpName}】为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`
+          : `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`,
         now
       );
     } else if (wasNewDex || nextStars > old.stars) {
       nextLogs = pushLog(
         nextLogs,
         'catch',
-        `🔴 捕获【${sp.name}】融合升星 → ★${nextStars}（+${bonusStardust} 星尘）！`,
+        isFamilyFusion
+          ? `🔴 捕获【${sp.name}】自动融合至【${targetSpName}】升星 → ★${nextStars}（+${bonusStardust} 星尘）！`
+          : `🔴 捕获【${sp.name}】融合升星 → ★${nextStars}（+${bonusStardust} 星尘）！`,
         now
       );
     }

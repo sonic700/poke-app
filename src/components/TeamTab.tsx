@@ -5,6 +5,7 @@ import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
+import { countConsolidatableDuplicates } from '../engine/actions';
 import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
@@ -39,6 +40,7 @@ interface TeamTabProps {
   onToggleShinyVisual?: (uid: string) => void;
   onTogglePartyPin?: (uid: string) => void;
   onEvolveAllReady?: () => void;
+  onConsolidateDuplicates?: () => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
@@ -77,6 +79,7 @@ export function TeamTab({
   onToggleShinyVisual,
   onTogglePartyPin,
   onEvolveAllReady,
+  onConsolidateDuplicates,
   onWonderTrade,
   onToggleDaycareSlot,
   onBuyEgg,
@@ -106,6 +109,10 @@ export function TeamTab({
     const evos = POKEDEX[p.speciesId]?.evolvesTo;
     return evos && evos.length === 1 && p.level >= evos[0].level;
   }).length;
+  const consolidatableCount = useMemo(
+    () => (onConsolidateDuplicates ? countConsolidatableDuplicates(state) : 0),
+    [state, onConsolidateDuplicates]
+  );
   const levelCap = getCurrentLevelCap(state);
   const nextGym = getNextUndefeatedGym(state);
 
@@ -861,6 +868,15 @@ export function TeamTab({
                 className="px-2 py-0.5 rounded-lg bg-emerald-500/28 border border-emerald-400 text-[9.5px] font-black text-emerald-100 active:scale-95 shadow-[0_0_10px_rgba(16,185,129,0.25)]"
               >
                 🌟 一键进化({readySingleEvoCount})
+              </button>
+            )}
+            {consolidatableCount > 0 && onConsolidateDuplicates && (
+              <button
+                type="button"
+                onClick={onConsolidateDuplicates}
+                className="px-2 py-0.5 rounded-lg bg-amber-500/25 border border-amber-400/70 text-[9.5px] font-black text-amber-100 active:scale-95"
+              >
+                🧹 合并重复({consolidatableCount})
               </button>
             )}
           </div>

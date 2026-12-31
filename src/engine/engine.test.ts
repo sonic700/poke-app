@@ -15,6 +15,7 @@ import {
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimMissionReward,
+  consolidateDuplicatePokemon,
   deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
@@ -38,6 +39,7 @@ import {
   abandonPausedShiny,
   autoRestockBalls,
   computeOfflineProgress,
+  findLinearEvolutionFamilyTargetIndex,
   getHuntingChainBonus,
   RAID_MASTER_GAUGE_MAX,
   RAID_MASTER_GAUGE_PER_MISS,
@@ -1618,5 +1620,70 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     cruise = stepGameState(cruise, 500, () => 0.1, 3000);
     expect(cruise.activeRouteId).not.toBe('kanto_r1');
+  });
+
+  it('fuses linear pre-evolution catches (Gastly->Gengar), consolidates duplicates safely, and guarantees Advisor never regresses win rate', () => {
+    // 1. Catching wild Gastly (#92) when already owning Gengar (#94) fuses directly into Gengar
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'gengar_main', speciesId: 94, level: 50, exp: 0, shiny: false, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'espeon_main', speciesId: 196, level: 40, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'johto' as const, locked: false },
+      ],
+    };
+    expect(findLinearEvolutionFamilyTargetIndex(s.collection, 92, s.partyUids)).toBeGreaterThanOrEqual(0);
+    const afterGastly = registerCapture(s, buildEnemyUnit(92, 40, '野生'), 2000);
+    expect(afterGastly.wasFusion).toBe(true);
+    expect(afterGastly.state.collection.filter((p) => p.speciesId === 92)).toHaveLength(0);
+    expect(afterGastly.state.collection.find((p) => p.uid === 'gengar_main')?.stars).toBe(3);
+
+    // Branched evolution (Eevee #133) when owning Espeon (#196) MUST still keep Eevee
+    expect(findLinearEvolutionFamilyTargetIndex(s.collection, 133, s.partyUids)).toBe(-1);
+    const afterEevee = registerCapture(afterGastly.state, buildEnemyUnit(133, 20, '野生'), 2100);
+    expect(afterEevee.wasFusion).toBe(false);
+    expect(afterEevee.state.collection.filter((p) => p.speciesId === 133)).toHaveLength(1);
+
+    // 2. Consolidate existing duplicate Gastlys/Haunters/Gengars while preserving Mega+Normal Gardevoir pair
+    const messy = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'gastly_dup', speciesId: 92, level: 30, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'haunter_dup', speciesId: 93, level: 35, exp: 0, shiny: true, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'garde_m', speciesId: 282, level: 70, exp: 0, shiny: false, stars: 2, megaId: 'mega_gardevoir', supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+        { uid: 'garde_n', speciesId: 282, level: 65, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+    };
+    const cleaned = consolidateDuplicatePokemon(messy);
+    expect(cleaned.collection.filter((p) => p.speciesId === 92)).toHaveLength(0);
+    expect(cleaned.collection.filter((p) => p.speciesId === 93)).toHaveLength(0);
+    const mainGengar = cleaned.collection.find((p) => p.uid === 'gengar_main')!;
+    expect(mainGengar.stars).toBe(5);
+    expect(mainGengar.shiny).toBe(true);
+    // Preserves Mega Gardevoir + Normal Gardevoir pair!
+    expect(cleaned.collection.filter((p) => p.speciesId === 282)).toHaveLength(2);
+
+    // 3. Tactical Advisor strict no-regression guarantee
+    const advState = {
+      ...s,
+      defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3'],
+      collection: [
+        { uid: 'p1', speciesId: 6, level: 65, exp: 0, shiny: true, stars: 4, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false, heldItem: 'life_orb' as const },
+        { uid: 'p2', speciesId: 149, level: 65, exp: 0, shiny: false, stars: 3, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false, heldItem: 'choice_band' as const },
+        { uid: 'p3', speciesId: 94, level: 62, exp: 0, shiny: false, stars: 3, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false, heldItem: 'choice_specs' as const },
+        { uid: 'p4', speciesId: 130, level: 55, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'p5', speciesId: 143, level: 55, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'p6', speciesId: 131, level: 55, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'weak_cnt', speciesId: 76, level: 48, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
+    };
+    const targets = listAdvisorTargets(advState);
+    for (const target of targets.slice(0, 6)) {
+      const report = findOptimalPartyForTarget(advState, target);
+      expect(report.optimalSim.winRatePct).toBeGreaterThanOrEqual(report.currentSim.winRatePct);
+    }
   });
 });
