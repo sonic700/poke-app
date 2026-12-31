@@ -1,0 +1,397 @@
+import { ArrowUpCircle, Crown, Gem, Shield, Sparkles, Star } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
+import { TYPE_META } from '../data/types';
+import { getPartyPokemon } from '../engine/simulation';
+import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
+import type { GameState, OwnedPokemon } from '../types/game';
+import { PokemonSprite } from './PokemonSprite';
+
+interface TeamTabProps {
+  state: GameState;
+  onToggleParty: (uid: string) => void;
+  onSetBuddy: (uid: string) => void;
+  onEquipMega: (uid: string, megaId: string | null) => void;
+  onManualEvolve: (uid: string, targetId?: number) => void;
+  onUpgradeSupreme: (uid: string) => void;
+  onAutoCounterTeam: () => void;
+}
+
+type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
+type BoxSort = 'power' | 'level' | 'dex';
+
+export function TeamTab({
+  state,
+  onToggleParty,
+  onSetBuddy,
+  onEquipMega,
+  onManualEvolve,
+  onUpgradeSupreme,
+  onAutoCounterTeam,
+}: TeamTabProps) {
+  const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
+  const [filter, setFilter] = useState<BoxFilter>('all');
+  const [sortBy, setSortBy] = useState<BoxSort>('power');
+
+  const party = getPartyPokemon(state);
+  const partySet = new Set(state.partyUids);
+  const levelCap = getCurrentLevelCap(state);
+  const nextGym = getNextUndefeatedGym(state);
+
+  const selectedMon: OwnedPokemon | null =
+    state.collection.find((p) => p.uid === selectedUid) ?? party[0] ?? null;
+  const selectedStats = selectedMon ? computePokemonStats(selectedMon) : null;
+  const selectedSp = selectedMon ? POKEDEX[selectedMon.speciesId] : null;
+  const availableMegas = selectedMon ? MEGA_BY_SPECIES[selectedMon.speciesId] ?? [] : [];
+
+  const filteredBox = useMemo(() => {
+    const list = state.collection.filter((p) => {
+      const sp = POKEDEX[p.speciesId];
+      if (filter === 'shiny') return p.shiny;
+      if (filter === 'legendary') return Boolean(sp?.isLegendary || sp?.isMythical);
+      if (filter === 'mega') return Boolean(MEGA_BY_SPECIES[p.speciesId]?.length);
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'level') return b.level - a.level || computePokemonStats(b).power - computePokemonStats(a).power;
+      if (sortBy === 'dex') return a.speciesId - b.speciesId;
+      return computePokemonStats(b).power - computePokemonStats(a).power;
+    });
+  }, [state.collection, filter, sortBy]);
+
+  return (
+    <div className="flex flex-col gap-3 p-3 pb-4">
+      {/* 1. Active 6-Pokémon Party Showcase */}
+      <section className="poke-card-active rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <div className="text-xs font-black text-amber-200 flex items-center gap-1">
+              <Crown className="w-3.5 h-3.5" />
+              出战主力小队 ({party.length}/6)
+            </div>
+            <div className="text-[9.5px] text-slate-400">
+              当前等级上限 Lv.{levelCap} · 全队限带 1 只 Mega 核心
+            </div>
+          </div>
+          {nextGym && (
+            <button
+              type="button"
+              onClick={onAutoCounterTeam}
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/55 text-[10px] font-black text-sky-200 flex items-center gap-1 active:scale-95 shrink-0"
+            >
+              <Shield className="w-3 h-3" />
+              克制{nextGym.leaderName}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          {Array.from({ length: 6 }).map((_, idx) => {
+            const mon = party[idx];
+            if (!mon) {
+              return (
+                <div
+                  key={idx}
+                  className="h-20 rounded-xl bg-black/30 border border-dashed border-white/10 flex items-center justify-center text-[10px] text-slate-500"
+                >
+                  空槽位
+                </div>
+              );
+            }
+            const st = computePokemonStats(mon);
+            const active = selectedMon?.uid === mon.uid;
+            return (
+              <button
+                key={mon.uid}
+                type="button"
+                onClick={() => setSelectedUid(mon.uid)}
+                className={`relative p-1.5 rounded-xl border text-left transition active:scale-95 flex flex-col items-center ${
+                  active
+                    ? 'bg-amber-400/20 border-amber-400'
+                    : 'bg-black/40 border-white/10'
+                }`}
+              >
+                {state.buddyUid === mon.uid && (
+                  <span className="absolute top-1 left-1 text-[9px]" title="搭档 +30% EXP">
+                    ⭐
+                  </span>
+                )}
+                {mon.megaId && (
+                  <span className="absolute top-1 right-1 text-[9px]" title="Mega 激活">
+                    💎
+                  </span>
+                )}
+                <PokemonSprite
+                  speciesId={mon.speciesId}
+                  megaId={mon.megaId}
+                  shiny={mon.shiny}
+                  size={44}
+                />
+                <div className="text-[10px] font-extrabold text-white truncate max-w-full leading-tight">
+                  {st.name}
+                </div>
+                <div className="text-[8.5px] text-slate-300 tabular-nums">
+                  Lv.{mon.level} · ★{mon.stars}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. Selected Pokémon Inspector Card */}
+      {selectedMon && selectedStats && selectedSp && (
+        <section className="poke-card rounded-2xl p-3">
+          <div className="flex items-start gap-2.5">
+            <div className="p-1.5 rounded-2xl bg-black/45 border border-white/10 shrink-0">
+              <PokemonSprite
+                speciesId={selectedMon.speciesId}
+                megaId={selectedMon.megaId}
+                shiny={selectedMon.shiny}
+                size={68}
+              />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <div className="text-sm font-black text-white truncate">
+                  {selectedMon.shiny ? '✨ ' : ''}
+                  {selectedStats.name}
+                  <span className="ml-1 text-[10px] text-amber-300">★{selectedMon.stars}</span>
+                </div>
+                <span className="text-xs font-black text-sky-300 tabular-nums shrink-0">
+                  战力 {selectedStats.power}
+                </span>
+              </div>
+
+              <div className="mt-1 flex items-center gap-1 flex-wrap">
+                {selectedStats.types.map((t) => (
+                  <span
+                    key={t}
+                    className="px-1.5 py-[0.5px] rounded text-[9px] font-bold"
+                    style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                  >
+                    {TYPE_META[t].name}
+                  </span>
+                ))}
+                {selectedMon.shiny && (
+                  <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8.5px] font-bold">
+                    ✨ 闪光全属性+25%
+                  </span>
+                )}
+                {(selectedSp.isLegendary || selectedSp.isMythical) && (
+                  <span className="px-1.5 py-[0.5px] rounded bg-purple-500/25 text-purple-200 text-[8.5px] font-bold">
+                    👑 传说
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1.5 grid grid-cols-4 gap-1 text-center text-[9.5px] tabular-nums">
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">HP</div>
+                  <div className="font-bold text-emerald-300">{selectedStats.maxHp}</div>
+                </div>
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">攻击</div>
+                  <div className="font-bold text-amber-200">{selectedStats.attack}</div>
+                </div>
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">防御</div>
+                  <div className="font-bold text-sky-300">{selectedStats.defense}</div>
+                </div>
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">速度</div>
+                  <div className="font-bold text-purple-300">{selectedStats.speed}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => onToggleParty(selectedMon.uid)}
+              className={`px-3 py-1.5 rounded-xl text-[10.5px] font-black active:scale-95 ${
+                partySet.has(selectedMon.uid)
+                  ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
+                  : 'bg-emerald-500 text-slate-950'
+              }`}
+            >
+              {partySet.has(selectedMon.uid) ? '移回宝可梦箱' : '加入出战队伍'}
+            </button>
+
+            {partySet.has(selectedMon.uid) && (
+              <button
+                type="button"
+                disabled={state.buddyUid === selectedMon.uid}
+                onClick={() => onSetBuddy(selectedMon.uid)}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/50 disabled:opacity-45 text-[10.5px] font-bold text-amber-200 flex items-center gap-1 active:scale-95"
+              >
+                <Star className="w-3 h-3" />
+                {state.buddyUid === selectedMon.uid ? '当前搭档' : '设为搭档(+30%EXP)'}
+              </button>
+            )}
+
+            {selectedSp.evolvesTo.map((evo) => {
+              const ready = selectedMon.level >= evo.level;
+              return (
+                <button
+                  key={evo.to}
+                  type="button"
+                  disabled={!ready}
+                  onClick={() => onManualEvolve(selectedMon.uid, evo.to)}
+                  className="px-2.5 py-1.5 rounded-xl bg-sky-500/22 border border-sky-400/55 disabled:opacity-40 text-[10.5px] font-bold text-sky-200 flex items-center gap-1 active:scale-95"
+                >
+                  <ArrowUpCircle className="w-3 h-3" />
+                  进化→{POKEDEX[evo.to]?.name} (Lv.{evo.level})
+                </button>
+              );
+            })}
+
+            {(selectedSp.isLegendary || selectedSp.isMythical) && selectedMon.supremeRank < 5 && (
+              <button
+                type="button"
+                disabled={state.supremeGems < selectedMon.supremeRank + 1}
+                onClick={() => onUpgradeSupreme(selectedMon.uid)}
+                className="px-2.5 py-1.5 rounded-xl bg-purple-500/25 border border-purple-400/55 disabled:opacity-40 text-[10.5px] font-bold text-purple-200 flex items-center gap-1 active:scale-95"
+              >
+                <Sparkles className="w-3 h-3" />
+                至尊突破+{selectedMon.supremeRank + 1} ({selectedMon.supremeRank + 1}💠)
+              </button>
+            )}
+          </div>
+
+          {/* Mega Stone Equipment Row */}
+          {availableMegas.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold text-purple-300 flex items-center gap-1">
+                <Gem className="w-3 h-3" />
+                超级进化：
+              </span>
+              {availableMegas.map((m) => {
+                const equipped = selectedMon.megaId === m.id;
+                const unlocked = m.isLegendaryMega || state.ownedMegaStones.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => onEquipMega(selectedMon.uid, equipped ? null : m.id)}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold active:scale-95 ${
+                      equipped
+                        ? 'bg-purple-500 text-white border-purple-300'
+                        : unlocked
+                          ? 'bg-purple-500/18 border-purple-400/50 text-purple-200'
+                          : 'bg-black/30 border-white/10 text-slate-500'
+                    }`}
+                  >
+                    {equipped ? `✓ ${m.name}(点击卸下)` : unlocked ? `装备 ${m.stoneName}` : `🔒 ${m.stoneName}(天气战掉落)`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 3. Unlimited PC Box */}
+      <section className="poke-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span className="text-xs font-extrabold text-white">
+            📦 宝可梦箱 ({state.collection.length} 只)
+          </span>
+          <div className="flex items-center gap-1 text-[9.5px]">
+            {(
+              [
+                ['power', '战力'],
+                ['level', '等级'],
+                ['dex', '图鉴'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSortBy(k)}
+                className={`px-1.5 py-0.5 rounded border font-bold ${
+                  sortBy === k
+                    ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                    : 'bg-black/30 border-white/10 text-slate-400'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex gap-1 mb-2">
+          {(
+            [
+              ['all', '全部'],
+              ['shiny', '✨闪光'],
+              ['legendary', '👑传说'],
+              ['mega', '💎可Mega'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setFilter(k)}
+              className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                filter === k
+                  ? 'bg-sky-500/22 border-sky-400/60 text-sky-200'
+                  : 'bg-black/30 border-white/8 text-slate-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 max-h-[340px] overflow-y-auto poke-scroll">
+          {filteredBox.map((mon) => {
+            const st = computePokemonStats(mon);
+            const inParty = partySet.has(mon.uid);
+            const selected = selectedMon?.uid === mon.uid;
+            return (
+              <button
+                key={mon.uid}
+                type="button"
+                onClick={() => setSelectedUid(mon.uid)}
+                className={`relative p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 ${
+                  selected
+                    ? 'bg-amber-400/20 border-amber-400'
+                    : inParty
+                      ? 'bg-emerald-500/12 border-emerald-400/45'
+                      : 'bg-black/35 border-white/8'
+                }`}
+              >
+                {inParty && (
+                  <span className="absolute top-0.5 left-1 text-[7.5px] font-black text-emerald-300">
+                    队
+                  </span>
+                )}
+                {mon.megaId && (
+                  <span className="absolute top-0.5 right-1 text-[8px]">💎</span>
+                )}
+                <PokemonSprite
+                  speciesId={mon.speciesId}
+                  megaId={mon.megaId}
+                  shiny={mon.shiny}
+                  size={40}
+                />
+                <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">
+                  {st.name}
+                </span>
+                <span className="text-[8px] text-slate-400 tabular-nums">
+                  Lv.{mon.level} ★{mon.stars}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

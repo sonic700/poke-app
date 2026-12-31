@@ -1,0 +1,40 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies & web build output
+node_modules
+dist
+dist-ssr
+*.local
+
+# Android transient build artifacts & local versioned apk archive
+android/
+android-shell/app/build/
+android-shell/app/src/main/assets/web/
+dist-apk/
+mh-wilds-idle-pwa-dist.zip
+
+# Keep OTA release artifacts & assets tracked in Git!
+!app/MHWildsIdle-latest.apk
+!app/version.json
+!app/sos_hunters.json
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+.cache_sprites/
+dist-apk/

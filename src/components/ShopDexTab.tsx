@@ -1,0 +1,449 @@
+import { BookOpen, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  BALL_ORDER,
+  BALLS,
+  BERRIES,
+  BERRY_ORDER,
+  UPGRADE_ORDER,
+  UPGRADES,
+  upgradeCost,
+} from '../data/items';
+import { POKEDEX } from '../data/pokedex';
+import { REGIONS } from '../data/regions';
+import { countRegionDex, countTotalDex } from '../engine/stats';
+import { exportSaveCode } from '../engine/storage';
+import type {
+  AutoCatchSettings,
+  BallId,
+  BerryId,
+  GameState,
+  RegionId,
+  UpgradeId,
+} from '../types/game';
+import { PokeballIcon, PokemonSprite } from './PokemonSprite';
+
+interface ShopDexTabProps {
+  state: GameState;
+  onBuyBall: (ballId: BallId, qty: number) => void;
+  onBuyBerry: (berryId: BerryId, qty: number) => void;
+  onActivateBerry: (berryId: BerryId) => void;
+  onBuyUpgrade: (id: UpgradeId) => void;
+  onUpdateAutoCatch: (patch: Partial<AutoCatchSettings>) => void;
+  onImportSave: (code: string) => boolean;
+  onResetSave: () => void;
+  onSimulateOffline: () => void;
+}
+
+export function ShopDexTab({
+  state,
+  onBuyBall,
+  onBuyBerry,
+  onActivateBerry,
+  onBuyUpgrade,
+  onUpdateAutoCatch,
+  onImportSave,
+  onResetSave,
+  onSimulateOffline,
+}: ShopDexTabProps) {
+  const [sub, setSub] = useState<'shop' | 'dex' | 'settings'>('shop');
+  const [dexRegion, setDexRegion] = useState<RegionId>('kanto');
+  const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
+  const [saveCodeInput, setSaveCodeInput] = useState('');
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+
+  const totalDex = countTotalDex(state);
+  const activeRegDef = REGIONS.find((r) => r.id === dexRegion) ?? REGIONS[0];
+  const regDex = countRegionDex(state, dexRegion);
+
+  const dexIds = useMemo(() => {
+    const out: number[] = [];
+    for (let id = activeRegDef.dexStart; id <= activeRegDef.dexEnd; id++) {
+      const rec = state.pokedex[id];
+      if (dexFilter === 'uncaught' && rec?.caught) continue;
+      if (dexFilter === 'shiny' && !rec?.shinyCaught) continue;
+      out.push(id);
+    }
+    return out;
+  }, [activeRegDef, dexFilter, state.pokedex]);
+
+  return (
+    <div className="flex flex-col gap-3 p-3 pb-4">
+      {/* 3 Sub-Tabs */}
+      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setSub('shop')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+            sub === 'shop' ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100' : 'text-slate-400'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          商店养成
+        </button>
+        <button
+          type="button"
+          onClick={() => setSub('dex')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+            sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          图鉴 {totalDex.caught}/721
+        </button>
+        <button
+          type="button"
+          onClick={() => setSub('settings')}
+          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+            sub === 'settings' ? 'bg-purple-500/22 border border-purple-400/55 text-purple-100' : 'text-slate-400'
+          }`}
+        >
+          <Settings className="w-3.5 h-3.5" />
+          挂机/存档
+        </button>
+      </div>
+
+      {/* ===== SHOP & TRAINER UPGRADES ===== */}
+      {sub === 'shop' && (
+        <>
+          {/* Pokéballs */}
+          <section className="poke-card rounded-2xl p-2.5">
+            <div className="text-xs font-black text-amber-200 mb-2">🔴 精灵球补给</div>
+            <div className="flex flex-col gap-1.5">
+              {BALL_ORDER.map((bid) => {
+                const b = BALLS[bid];
+                const isMaster = bid === 'master';
+                const qty = state.balls[bid] ?? 0;
+                const price1 = isMaster ? 220 : b.price;
+                const can1 = isMaster ? state.stardust >= price1 : state.coins >= price1;
+                const can10 = !isMaster && state.coins >= price1 * 10;
+                return (
+                  <div
+                    key={bid}
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <PokeballIcon ballId={bid} size={26} />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                          <span>{b.name}</span>
+                          <span className="text-[10px] text-emerald-300 tabular-nums">持有 {qty}</span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 truncate">{b.desc}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!can1}
+                        onClick={() => onBuyBall(bid, 1)}
+                        className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                      >
+                        ×1 ({price1}{isMaster ? '星尘' : '金'})
+                      </button>
+                      {!isMaster && (
+                        <button
+                          type="button"
+                          disabled={!can10}
+                          onClick={() => onBuyBall(bid, 10)}
+                          className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 disabled:opacity-35 text-[9.5px] font-black tabular-nums active:scale-95"
+                        >
+                          ×10
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Berries */}
+          <section className="poke-card rounded-2xl p-2.5">
+            <div className="text-xs font-black text-emerald-200 mb-2">🍓 狙击树果与道具</div>
+            <div className="flex flex-col gap-1.5">
+              {BERRY_ORDER.map((bid) => {
+                const b = BERRIES[bid];
+                const qty = state.berries[bid] ?? 0;
+                return (
+                  <div
+                    key={bid}
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
+                        <span>{b.icon}</span>
+                        <span>{b.name}</span>
+                        <span className="text-[10px] text-sky-300 tabular-nums">持有 {qty}</span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 leading-snug">{b.desc}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {qty > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onActivateBerry(bid)}
+                          className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] font-bold text-emerald-200 active:scale-95"
+                        >
+                          使用
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={state.coins < b.price}
+                        onClick={() => onBuyBerry(bid, 1)}
+                        className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                      >
+                        买({b.price}金)
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Permanent Trainer Upgrades */}
+          <section className="poke-card rounded-2xl p-2.5">
+            <div className="text-xs font-black text-purple-200 mb-2 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              训练家永久升级
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {UPGRADE_ORDER.map((uid) => {
+                const u = UPGRADES[uid];
+                const lv = state.upgrades[uid] ?? 0;
+                const maxed = lv >= u.maxLevel;
+                const cost = upgradeCost(uid, lv);
+                const canAfford =
+                  !maxed && (u.currency === 'coins' ? state.coins >= cost : state.stardust >= cost);
+                return (
+                  <div
+                    key={uid}
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
+                        <span>{u.icon}</span>
+                        <span>{u.name}</span>
+                        <span className="text-[10px] text-amber-300 tabular-nums">
+                          Lv.{lv}/{u.maxLevel}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 leading-snug">{u.desc(lv)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyUpgrade(uid)}
+                      className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-35 text-slate-950 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
+                    >
+                      {maxed ? '已满级' : `${cost}${u.currency === 'coins' ? '金' : '星尘'}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ===== 721 REGIONAL POKEDEX ===== */}
+      {sub === 'dex' && (
+        <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-black text-white">
+              全国图鉴 {totalDex.caught}/721 · ✨闪光 {totalDex.shiny}
+            </span>
+            <span className="text-[10px] text-amber-300 font-bold">
+              集齐单地区 → 该地区闪光率 ×2!
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            {REGIONS.map((r) => {
+              const d = countRegionDex(state, r.id);
+              const act = dexRegion === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setDexRegion(r.id)}
+                  className={`py-1 px-1.5 rounded-lg border text-[10px] font-bold ${
+                    act
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                      : 'bg-black/35 border-white/8 text-slate-400'
+                  }`}
+                >
+                  {r.name.replace('地区', '')} {d.caught}/{d.total}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-1 text-[10px]">
+            <div className="flex gap-1">
+              {(
+                [
+                  ['all', `全部(${regDex.total})`],
+                  ['uncaught', `未收录(${regDex.total - regDex.caught})`],
+                  ['shiny', `✨闪光(${regDex.shiny})`],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setDexFilter(k)}
+                  className={`px-2 py-0.5 rounded-lg border font-bold ${
+                    dexFilter === k
+                      ? 'bg-amber-400/20 border-amber-400/55 text-amber-200'
+                      : 'bg-black/30 border-white/8 text-slate-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5 max-h-[430px] overflow-y-auto poke-scroll">
+            {dexIds.map((id) => {
+              const rec = state.pokedex[id];
+              const caught = Boolean(rec?.caught);
+              const shinyCaught = Boolean(rec?.shinyCaught);
+              const sp = POKEDEX[id];
+              return (
+                <div
+                  key={id}
+                  className={`p-1 rounded-xl border flex flex-col items-center ${
+                    shinyCaught
+                      ? 'bg-amber-400/15 border-amber-400/60'
+                      : caught
+                        ? 'bg-slate-800/70 border-white/12'
+                        : 'bg-black/35 border-white/5 opacity-60'
+                  }`}
+                >
+                  <PokemonSprite
+                    speciesId={id}
+                    shiny={shinyCaught}
+                    silhouette={!caught}
+                    size={40}
+                  />
+                  <span className="text-[8px] text-slate-300 truncate max-w-full leading-tight">
+                    {caught ? sp?.name : `#${id}`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ===== AUTO-CATCH SETTINGS & SAVE BACKUP ===== */}
+      {sub === 'settings' && (
+        <>
+          <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
+            <div className="font-black text-amber-200">🤖 自动挂机抓宠规则</div>
+            {(
+              [
+                ['enabled', '开启自动投球抓宠'],
+                ['catchUncaught', '自动抓未收录新图鉴'],
+                ['catchDuplicates', '自动抓重复宠（自动融合升 ★星 + 星尘）'],
+                ['alwaysCatchShiny', '遇到 ✨闪光必用稀有球抓捕'],
+                ['autoEvolve', '达到进化等级自动进化'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-200">
+                <span>{label}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.autoCatch[key])}
+                  onChange={(e) => onUpdateAutoCatch({ [key]: e.target.checked })}
+                />
+              </label>
+            ))}
+
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300">稀有/闪光/传说优先球：</span>
+              <select
+                value={state.autoCatch.rareBall}
+                onChange={(e) => onUpdateAutoCatch({ rareBall: e.target.value as BallId })}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-amber-200 font-bold"
+              >
+                {BALL_ORDER.map((bid) => (
+                  <option key={bid} value={bid}>
+                    {BALLS[bid].name} ({state.balls[bid]})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
+          <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
+            <div className="font-black text-sky-200">💾 本地存档与离线测试</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const code = exportSaveCode(state);
+                  setSaveCodeInput(code);
+                  try {
+                    await navigator.clipboard.writeText(code);
+                    setSaveMsg('已复制存档码到剪贴板！');
+                  } catch {
+                    setSaveMsg('已生成存档码，请手动复制。');
+                  }
+                }}
+                className="py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold flex items-center justify-center gap-1 active:scale-95"
+              >
+                <Download className="w-3.5 h-3.5" />
+                导出存档码
+              </button>
+              <button
+                type="button"
+                onClick={onSimulateOffline}
+                className="py-2 rounded-xl bg-purple-500/20 border border-purple-400/50 text-purple-200 font-bold flex items-center justify-center gap-1 active:scale-95"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                模拟离线 1h
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={saveCodeInput}
+              onChange={(e) => setSaveCodeInput(e.target.value)}
+              placeholder="在此粘贴存档码以恢复..."
+              className="w-full p-2 rounded-xl bg-black/50 border border-white/10 text-[10px] text-slate-200 font-mono"
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = onImportSave(saveCodeInput);
+                  setSaveMsg(ok ? '✓ 存档恢复成功！' : '✗ 存档码无效');
+                }}
+                className="py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-bold flex items-center justify-center gap-1 active:scale-95"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                导入存档
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('确定清空存档从真新镇重新开始？')) {
+                    onResetSave();
+                    setSaveMsg('已重置新存档。');
+                  }
+                }}
+                className="py-2 rounded-xl bg-rose-500/20 border border-rose-400/45 text-rose-200 font-bold active:scale-95"
+              >
+                清空重开
+              </button>
+            </div>
+            {saveMsg && <div className="text-[10px] text-amber-200">{saveMsg}</div>}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

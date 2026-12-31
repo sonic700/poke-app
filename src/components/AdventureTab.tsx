@@ -1,0 +1,539 @@
+import { Award, FastForward, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
+import { REGION_MAP, ROUTE_MAP } from '../data/regions';
+import { TYPE_META } from '../data/types';
+import { getActiveBerryLabel, getPartyPokemon } from '../engine/simulation';
+import {
+  computeCaptureChancePct,
+  computePokemonStats,
+  computeShinyChance,
+  expForLevel,
+  getCurrentLevelCap,
+  getNextUndefeatedGym,
+} from '../engine/stats';
+import type { BallId, BerryId, GameState } from '../types/game';
+import { PokeballIcon, PokemonSprite } from './PokemonSprite';
+
+interface AdventureTabProps {
+  state: GameState;
+  onChallengeGym: (gymId: string) => void;
+  onAutoCounterTeam: (gymId?: string) => void;
+  onActivateBerry: (berryId: BerryId) => void;
+  onSetPreferredBall: (ballId: BallId) => void;
+  onToggleSpeed: () => void;
+  onOpenMap: () => void;
+  onOpenRaids: () => void;
+}
+
+const LOG_COLOR: Record<string, string> = {
+  shiny: 'text-amber-300 font-bold',
+  gym: 'text-emerald-300 font-bold',
+  raid: 'text-purple-300 font-bold',
+  evolve: 'text-sky-300 font-semibold',
+  catch: 'text-slate-200',
+  battle: 'text-rose-300',
+  system: 'text-slate-400',
+};
+
+export function AdventureTab({
+  state,
+  onChallengeGym,
+  onAutoCounterTeam,
+  onActivateBerry,
+  onSetPreferredBall,
+  onToggleSpeed,
+  onOpenMap,
+  onOpenRaids,
+}: AdventureTabProps) {
+  const battle = state.battle;
+  const party = getPartyPokemon(state);
+  const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
+  const activeMon = party[activeSlot] ?? party[0];
+  const activeStats = activeMon ? computePokemonStats(activeMon) : null;
+  const enemy = battle ? battle.enemyQueue[battle.enemyIndex] : null;
+
+  const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const region = REGION_MAP[state.activeRegionId];
+  const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
+  const weatherMeta = WEATHER_META[weather];
+  const levelCap = getCurrentLevelCap(state);
+  const nextGym = getNextUndefeatedGym(state);
+  const berryLabel = getActiveBerryLabel(state);
+  const shinyPct = (computeShinyChance(state, state.activeRegionId) * 100).toFixed(2);
+
+  const playerHp = battle?.partyHp[activeSlot] ?? activeStats?.maxHp ?? 100;
+  const playerMaxHp = battle?.partyMaxHp[activeSlot] ?? activeStats?.maxHp ?? 100;
+  const enemyHpPct = enemy ? Math.max(0, Math.min(100, (enemy.hp / Math.max(1, enemy.maxHp)) * 100)) : 0;
+  const playerHpPct = Math.max(0, Math.min(100, (playerHp / Math.max(1, playerMaxHp)) * 100));
+  const expPct =
+    activeMon && activeMon.level < levelCap
+      ? Math.min(100, Math.round((activeMon.exp / expForLevel(activeMon.level)) * 100))
+      : 100;
+
+  const isEnemyUncaught = enemy ? !state.pokedex[enemy.speciesId]?.caught : false;
+  const estCatchPct = enemy
+    ? computeCaptureChancePct(state, enemy.speciesId, state.autoCatch.preferredBall, {
+        isRaid: battle?.kind === 'raid_legendary',
+        weather,
+        shiny: enemy.shiny,
+      })
+    : 0;
+
+  const now = Date.now();
+  const playerAttacking = Boolean(battle?.lastPlayerHitAt && now - battle.lastPlayerHitAt < 340);
+  const enemyAttacking = Boolean(battle?.lastEnemyHitAt && now - battle.lastEnemyHitAt < 340);
+
+  return (
+    <div className="flex flex-col gap-2.5 p-3 pb-4">
+      {/* 1. Location + Weather + Speed Strip */}
+      <section className="poke-card rounded-2xl p-2.5 flex items-center justify-between gap-2">
+        <button type="button" onClick={onOpenMap} className="min-w-0 flex-1 text-left">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-100">
+            <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: region.accent }} />
+            <span className="truncate">
+              {region.name} · {route.name}
+            </span>
+          </div>
+          <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-400 tabular-nums">
+            <span style={{ color: weatherMeta.color }} className="font-bold">
+              {weatherMeta.icon} {weatherMeta.name}
+            </span>
+            <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
+            <span className="text-amber-300">✨{shinyPct}%</span>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleSpeed}
+            className={`px-2 py-1.5 rounded-xl border text-[10px] font-black flex items-center gap-0.5 active:scale-95 ${
+              state.gameSpeed === 2
+                ? 'bg-amber-400/22 border-amber-400/60 text-amber-200'
+                : 'bg-white/5 border-white/10 text-slate-300'
+            }`}
+          >
+            <FastForward className="w-3 h-3" />
+            {state.gameSpeed}x
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRaids}
+            className="px-2 py-1.5 rounded-xl bg-purple-500/20 border border-purple-400/50 text-[10px] font-black text-purple-200 active:scale-95"
+          >
+            🔥传说({state.raidTickets})
+          </button>
+        </div>
+      </section>
+
+      {/* 2. Live Animated Pixel Battle & Capture Stage */}
+      <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">
+        {/* Stage Header */}
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 font-bold text-slate-200 truncate">
+            {battle?.kind === 'wild'
+              ? `🌿 野外自动巡逻`
+              : battle?.kind === 'gym' || battle?.kind === 'league'
+                ? `🏆 ${battle.title} (${(battle.enemyIndex ?? 0) + 1}/${battle.enemyQueue.length})`
+                : `🔥 ${battle?.title}`}
+          </span>
+          {berryLabel && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold shrink-0">
+              {berryLabel}
+            </span>
+          )}
+        </div>
+
+        {/* Enemy Row (Top Right) */}
+        {enemy && (
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 bg-black/40 border border-white/10 rounded-xl p-2">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-black text-white truncate">
+                    {enemy.shiny ? '✨' : ''}
+                    {enemy.name}
+                  </span>
+                  {isEnemyUncaught && battle?.kind === 'wild' && (
+                    <span className="px-1 py-[0.5px] rounded bg-amber-400 text-[#1a1004] text-[8px] font-black shrink-0">
+                      NEW
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
+                  Lv.{enemy.level}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center gap-1 flex-wrap">
+                {enemy.types.map((t) => (
+                  <span
+                    key={t}
+                    className="px-1.5 py-[0.5px] rounded text-[8.5px] font-bold"
+                    style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                  >
+                    {TYPE_META[t].name}
+                  </span>
+                ))}
+                <span className="text-[8.5px] text-slate-400 ml-auto">{enemy.tag}</span>
+              </div>
+              <div className="mt-1.5 h-2 rounded-full bg-slate-900/90 overflow-hidden border border-white/10">
+                <div
+                  className="h-full transition-all duration-200"
+                  style={{
+                    width: `${enemyHpPct}%`,
+                    background:
+                      enemyHpPct > 50
+                        ? 'linear-gradient(90deg,#22c55e,#4ade80)'
+                        : enemyHpPct > 22
+                          ? 'linear-gradient(90deg,#eab308,#facc15)'
+                          : 'linear-gradient(90deg,#ef4444,#fb7185)',
+                  }}
+                />
+              </div>
+              <div className="mt-0.5 flex justify-between text-[9px] text-slate-400 tabular-nums">
+                <span>
+                  HP {enemy.hp}/{enemy.maxHp}
+                </span>
+                {battle?.kind === 'wild' && <span>预估捕获 {estCatchPct}%</span>}
+              </div>
+            </div>
+
+            {/* Enemy Sprite or Wobbling Pokéball Capture Animation */}
+            <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+              <div className="absolute bottom-2 w-18 h-4 rounded-full bg-black/45 blur-[2px]" />
+              {battle?.capturePhase ? (
+                <div className="flex flex-col items-center gap-1">
+                  <PokeballIcon
+                    ballId={battle.capturePhase.ballId}
+                    size={42}
+                    className={
+                      battle.capturePhase.result === 'shaking' ? 'animate-ball-wobble' : ''
+                    }
+                  />
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-black whitespace-nowrap ${
+                      battle.capturePhase.result === 'caught'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : battle.capturePhase.result === 'escaped'
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-black/65 text-amber-200'
+                    }`}
+                  >
+                    {battle.capturePhase.result === 'shaking'
+                      ? `摇晃中 ${battle.capturePhase.chancePct}%`
+                      : battle.capturePhase.result === 'caught'
+                        ? battle.capturePhase.wasNewDex
+                          ? '✨ 新图鉴捕获!'
+                          : battle.capturePhase.wasFusion
+                            ? '★ 捕获升星!'
+                            : '✓ 捕获成功!'
+                        : '💨 挣脱逃跑!'}
+                  </span>
+                </div>
+              ) : (
+                <div
+                  className={
+                    playerAttacking
+                      ? 'animate-poke-hit'
+                      : enemyAttacking
+                        ? 'animate-poke-lunge-left'
+                        : 'animate-poke-bob'
+                  }
+                >
+                  <PokemonSprite
+                    speciesId={enemy.speciesId}
+                    megaId={enemy.megaId}
+                    shiny={enemy.shiny}
+                    size={88}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Center Combat Move Toast */}
+        <div className="my-1 min-h-[18px] flex items-center justify-center">
+          {battle?.lastEffectText && (
+            <span
+              className="px-2.5 py-0.5 rounded-full bg-black/55 border border-white/10 text-[10px] font-extrabold tabular-nums"
+              style={{ color: battle.lastEffectColor ?? '#f8fafc' }}
+            >
+              ⚡ {battle.lastEffectText}
+            </span>
+          )}
+        </div>
+
+        {/* Player Active Pokémon Row (Bottom Left) */}
+        {activeMon && activeStats && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+              <div className="absolute bottom-2 w-18 h-4 rounded-full bg-black/45 blur-[2px]" />
+              <div
+                className={
+                  playerAttacking
+                    ? 'animate-poke-lunge-right'
+                    : enemyAttacking
+                      ? 'animate-poke-hit'
+                      : 'animate-poke-bob'
+                }
+              >
+                <PokemonSprite
+                  speciesId={activeMon.speciesId}
+                  megaId={activeMon.megaId}
+                  shiny={activeMon.shiny}
+                  size={88}
+                  flip
+                />
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-1 bg-black/45 border border-white/10 rounded-xl p-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-black text-white truncate">
+                  {activeMon.shiny ? '✨' : ''}
+                  {activeStats.name}
+                  {activeMon.stars > 1 ? (
+                    <span className="ml-1 text-[9.5px] text-amber-300">★{activeMon.stars}</span>
+                  ) : null}
+                </span>
+                <span className="text-[10px] font-bold text-sky-300 tabular-nums shrink-0">
+                  Lv.{activeMon.level}
+                  {activeMon.level >= levelCap && (
+                    <span className="ml-1 text-amber-300">MAX</span>
+                  )}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center gap-1 flex-wrap">
+                {activeStats.types.map((t) => (
+                  <span
+                    key={t}
+                    className="px-1.5 py-[0.5px] rounded text-[8.5px] font-bold"
+                    style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                  >
+                    {TYPE_META[t].name}
+                  </span>
+                ))}
+                {state.buddyUid === activeMon.uid && (
+                  <span className="px-1 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8px] font-bold">
+                    ⭐搭档+30%EXP
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 h-2 rounded-full bg-slate-900/90 overflow-hidden border border-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-200"
+                  style={{ width: `${playerHpPct}%` }}
+                />
+              </div>
+              <div className="mt-1 h-1 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-sky-400 transition-all duration-300"
+                  style={{ width: `${expPct}%` }}
+                />
+              </div>
+              <div className="mt-0.5 flex justify-between text-[9px] text-slate-400 tabular-nums">
+                <span>
+                  HP {playerHp}/{playerMaxHp}
+                </span>
+                <span>
+                  {activeMon.level >= levelCap
+                    ? `道馆等级锁 Lv.${levelCap}`
+                    : `EXP ${expPct}%`}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active 6-Pokémon Party Mini Strip */}
+        <div className="mt-2.5 grid grid-cols-6 gap-1">
+          {Array.from({ length: 6 }).map((_, idx) => {
+            const mon = party[idx];
+            if (!mon) {
+              return (
+                <div
+                  key={idx}
+                  className="h-12 rounded-xl bg-black/30 border border-dashed border-white/10 flex items-center justify-center text-[9px] text-slate-600"
+                >
+                  空位
+                </div>
+              );
+            }
+            const hp = battle?.partyHp[idx] ?? 1;
+            const maxHp = battle?.partyMaxHp[idx] ?? 1;
+            const pct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
+            const isActive = idx === activeSlot;
+            return (
+              <div
+                key={mon.uid}
+                className={`relative rounded-xl p-1 flex flex-col items-center border transition ${
+                  isActive
+                    ? 'bg-amber-400/18 border-amber-400/75'
+                    : hp <= 0
+                      ? 'bg-black/45 border-rose-500/30 opacity-45'
+                      : 'bg-black/35 border-white/10'
+                }`}
+              >
+                <PokemonSprite
+                  speciesId={mon.speciesId}
+                  megaId={mon.megaId}
+                  shiny={mon.shiny}
+                  size={30}
+                />
+                <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden mt-0.5">
+                  <div
+                    className="h-full bg-emerald-400"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="text-[7.5px] text-slate-300 font-bold tabular-nums leading-none mt-0.5">
+                  {state.buddyUid === mon.uid ? '⭐' : ''}Lv.{mon.level}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Next Gym / League Progression Banner (Level Cap Gate!) */}
+      {nextGym && (
+        <section className="poke-card-active rounded-2xl p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-200">
+                <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">
+                  {nextGym.isLeague ? '👑 地区联盟：' : '🏛 下一道馆：'}
+                  {nextGym.leaderName}（{nextGym.badgeName}）
+                </span>
+              </div>
+              <div className="mt-0.5 text-[10px] text-slate-300 flex items-center gap-1.5 flex-wrap">
+                <span>
+                  专精：
+                  <strong
+                    style={{
+                      color:
+                        nextGym.specialty === 'mixed'
+                          ? '#facc15'
+                          : TYPE_META[nextGym.specialty].color,
+                    }}
+                  >
+                    {nextGym.specialty === 'mixed' ? '全属性冠军队' : `${TYPE_META[nextGym.specialty].name}系`}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span className="text-amber-300 font-bold tabular-nums">
+                  击败后等级上限 Lv.{nextGym.levelCapBefore} → Lv.{nextGym.levelCapAfter}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onAutoCounterTeam(nextGym.id)}
+                title="自动选出克制此道馆的最强 6 人队"
+                className="px-2 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-[10px] font-bold text-sky-200 active:scale-95"
+              >
+                <Shield className="w-3 h-3 inline mr-0.5" />
+                克制配队
+              </button>
+              <button
+                type="button"
+                disabled={battle?.kind !== 'wild'}
+                onClick={() => onChallengeGym(nextGym.id)}
+                className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black flex items-center gap-0.5 active:scale-95"
+              >
+                <Swords className="w-3 h-3" />
+                挑战
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4. Quick Ball & Berry Bar */}
+      <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-1 text-[10px]">
+          <span className="font-bold text-slate-200 flex items-center gap-1">
+            <Zap className="w-3 h-3 text-amber-300" />
+            常用精灵球（自动投球）
+          </span>
+          <span className="text-slate-400">
+            稀有/闪光优先用：{BALLS[state.autoCatch.rareBall].name} ({state.balls[state.autoCatch.rareBall]})
+          </span>
+        </div>
+        <div className="grid grid-cols-5 gap-1">
+          {(['poke', 'great', 'ultra', 'dusk', 'timer'] as BallId[]).map((bid) => {
+            const active = state.autoCatch.preferredBall === bid;
+            const qty = state.balls[bid] ?? 0;
+            return (
+              <button
+                key={bid}
+                type="button"
+                onClick={() => onSetPreferredBall(bid)}
+                className={`py-1 px-1 rounded-xl border flex flex-col items-center gap-0.5 transition active:scale-95 ${
+                  active
+                    ? 'bg-amber-400/20 border-amber-400/70 text-amber-100'
+                    : 'bg-black/30 border-white/8 text-slate-300'
+                }`}
+              >
+                <PokeballIcon ballId={bid} size={18} />
+                <span className="text-[8.5px] font-bold leading-none">{BALLS[bid].name.replace('球', '')}</span>
+                <span className="text-[8.5px] tabular-nums text-slate-400 leading-none">{qty}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quick Berries */}
+        <div className="flex items-center gap-1 overflow-x-auto poke-scroll pt-0.5">
+          {BERRY_ORDER.map((bid) => {
+            const b = BERRIES[bid];
+            const qty = state.berries[bid] ?? 0;
+            const active = state.activeBerry === bid && state.activeBerryRemaining > 0;
+            return (
+              <button
+                key={bid}
+                type="button"
+                disabled={qty <= 0}
+                onClick={() => onActivateBerry(bid)}
+                className={`px-2 py-1 rounded-xl border text-[9.5px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                  active
+                    ? 'bg-amber-400/25 border-amber-400 text-amber-100'
+                    : qty > 0
+                      ? 'bg-white/6 border-white/12 text-slate-200'
+                      : 'bg-black/25 border-white/5 text-slate-500 opacity-55'
+                }`}
+              >
+                <span>{b.icon}</span>
+                <span>{b.name}</span>
+                <span className="tabular-nums text-[8.5px] opacity-80">×{qty}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. Live Catch / Shiny / Gym Adventure Feed */}
+      <section className="poke-card rounded-2xl p-2.5">
+        <div className="text-[10px] font-bold text-slate-300 flex items-center justify-between mb-1.5">
+          <span className="flex items-center gap-1">
+            <Sparkles className="w-3 h-3 text-amber-300" />
+            冒险实况日志
+          </span>
+          <span className="text-slate-400 tabular-nums">
+            已抓 {state.stats.totalCaught} · ✨闪光 {state.stats.totalShinies}
+          </span>
+        </div>
+        <div className="max-h-36 overflow-y-auto poke-scroll flex flex-col gap-1">
+          {state.logs.slice(0, 14).map((l) => (
+            <div key={l.id} className={`text-[10px] leading-snug ${LOG_COLOR[l.kind] ?? 'text-slate-300'}`}>
+              {l.text}
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

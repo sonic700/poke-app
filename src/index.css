@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #080b12;
+  color: #f1f5f9;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.poke-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.poke-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}
+
+.poke-card {
+  background: linear-gradient(180deg, rgba(24, 31, 46, 0.94), rgba(15, 20, 32, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.poke-card-active {
+  background: linear-gradient(180deg, rgba(31, 41, 64, 0.96), rgba(17, 23, 38, 0.98));
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.12);
+}
+
+@keyframes poke-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes poke-lunge-right {
+  0% { transform: translateX(0px) scale(1); }
+  40% { transform: translateX(18px) scale(1.08); }
+  100% { transform: translateX(0px) scale(1); }
+}
+
+@keyframes poke-lunge-left {
+  0% { transform: translateX(0px) scale(1); }
+  40% { transform: translateX(-18px) scale(1.08); }
+  100% { transform: translateX(0px) scale(1); }
+}
+
+@keyframes poke-hit {
+  0%, 100% { filter: brightness(1); transform: translateX(0); }
+  25% { filter: brightness(2.2); transform: translateX(5px); }
+  60% { filter: brightness(1.5); transform: translateX(-5px); }
+}
+
+@keyframes ball-wobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-22deg); }
+  55% { transform: rotate(22deg); }
+  80% { transform: rotate(-10deg); }
+}
+
+@keyframes float-up {
+  0% { opacity: 1; transform: translateY(0px) scale(0.95); }
+  25% { opacity: 1; transform: translateY(-12px) scale(1.08); }
+  100% { opacity: 0; transform: translateY(-34px) scale(0.96); }
+}
+
+@keyframes shiny-sparkle {
+  0%, 100% { opacity: 0.4; transform: scale(0.85) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.2) rotate(20deg); }
+}
+
+.animate-poke-bob { animation: poke-bob 1.8s ease-in-out infinite; }
+.animate-poke-lunge-right { animation: poke-lunge-right 0.34s ease-out; }
+.animate-poke-lunge-left { animation: poke-lunge-left 0.34s ease-out; }
+.animate-poke-hit { animation: poke-hit 0.32s ease-out; }
+.animate-ball-wobble { animation: ball-wobble 0.55s ease-in-out infinite; }
+.animate-float-up { animation: float-up 0.95s ease-out forwards; }
+.animate-shiny-sparkle { animation: shiny-sparkle 1.3s ease-in-out infinite; }

@@ -1,0 +1,212 @@
+import type { GameState } from '../types/game';
+import { nextUid, spawnWildBattle } from './simulation';
+
+const STORAGE_KEY = 'pokecatch_idle_save_v1';
+
+export function createInitialGameState(now = Date.now()): GameState {
+  const starter1 = {
+    uid: nextUid('mon'),
+    speciesId: 4, // 小火龙
+    level: 5,
+    exp: 0,
+    shiny: false,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    caughtAt: now,
+    caughtRegion: 'kanto' as const,
+    locked: true,
+  };
+  const starter2 = {
+    uid: nextUid('mon'),
+    speciesId: 25, // 皮卡丘
+    level: 4,
+    exp: 0,
+    shiny: false,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    caughtAt: now,
+    caughtRegion: 'kanto' as const,
+    locked: true,
+  };
+
+  const base: GameState = {
+    version: 1,
+    trainerName: '真新镇训练家',
+    startedAt: now,
+    lastTickAt: now,
+    gameSpeed: 1,
+
+    coins: 600,
+    stardust: 30,
+    raidTickets: 4,
+    supremeGems: 0,
+
+    activeRegionId: 'kanto',
+    activeRouteId: 'kanto_r1',
+    weatherByRegion: {
+      kanto: 'clear',
+      johto: 'rain',
+      hoenn: 'gale',
+      sinnoh: 'blizzard',
+      unova: 'thunderstorm',
+      kalos: 'clear',
+    },
+    weatherTimerMs: 180_000,
+
+    collection: [starter1, starter2],
+    partyUids: [starter1.uid, starter2.uid],
+    buddyUid: starter1.uid,
+
+    pokedex: {
+      4: { seen: true, caught: true, shinyCaught: false, count: 1 },
+      25: { seen: true, caught: true, shinyCaught: false, count: 1 },
+    },
+
+    defeatedGymIds: [],
+    clearedRegions: [],
+    ownedMegaStones: [],
+
+    balls: {
+      poke: 35,
+      great: 8,
+      ultra: 2,
+      dusk: 1,
+      timer: 1,
+      master: 0,
+    },
+    berries: {
+      razz: 2,
+      golden_razz: 1,
+      enigma: 1,
+      starf: 1,
+      lucky_egg: 1,
+    },
+    activeBerry: null,
+    activeBerryRemaining: 0,
+    upgrades: {
+      catch_charm: 0,
+      shiny_charm: 0,
+      exp_share: 0,
+      battle_speed: 0,
+      ball_saver: 0,
+      raid_power: 0,
+    },
+
+    autoCatch: {
+      enabled: true,
+      catchUncaught: true,
+      catchDuplicates: true,
+      alwaysCatchShiny: true,
+      alwaysCatchLegendary: true,
+      autoEvolve: true,
+      preferredBall: 'poke',
+      rareBall: 'ultra',
+    },
+
+    battle: null,
+    raidCooldownMs: 90_000,
+    raidRotationSeed: 1,
+
+    stats: {
+      totalBattles: 0,
+      totalCaught: 2,
+      totalShinies: 0,
+      totalRaidsWon: 0,
+    },
+
+    logs: [
+      {
+        id: 'log_init',
+        ts: now,
+        kind: 'system',
+        text: '🔴 欢迎来到《宝可梦远征》！小火龙与皮卡丘已就位，开始在关都 1 号道路自动巡逻抓宠吧！',
+      },
+    ],
+    pendingOfflineReport: null,
+    soundEnabled: true,
+  };
+
+  base.battle = spawnWildBattle(base);
+  return base;
+}
+
+export function saveGameState(state: GameState): void {
+  try {
+    const slim = { ...state, pendingOfflineReport: null };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadGameState(): GameState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialGameState();
+    const parsed = JSON.parse(raw) as Partial<GameState>;
+    if (!parsed || !Array.isArray(parsed.collection) || parsed.collection.length === 0) {
+      return createInitialGameState();
+    }
+    const fresh = createInitialGameState();
+    const merged: GameState = {
+      ...fresh,
+      ...parsed,
+      balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
+      berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
+      upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
+      weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
+      autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
+      stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      pendingOfflineReport: null,
+    };
+    if (!merged.battle) merged.battle = spawnWildBattle(merged);
+    return merged;
+  } catch {
+    return createInitialGameState();
+  }
+}
+
+export function exportSaveCode(state: GameState): string {
+  const json = JSON.stringify({ ...state, pendingOfflineReport: null, battle: null });
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+export function importSaveCode(code: string): GameState | null {
+  try {
+    const bin = atob(code.trim());
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(json) as Partial<GameState>;
+    if (!parsed || !Array.isArray(parsed.collection) || parsed.collection.length === 0) return null;
+    const fresh = createInitialGameState();
+    const merged: GameState = {
+      ...fresh,
+      ...parsed,
+      balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
+      berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
+      upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
+      weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
+      autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
+      stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      pendingOfflineReport: null,
+    };
+    merged.battle = spawnWildBattle(merged);
+    return merged;
+  } catch {
+    return null;
+  }
+}
+
+export function resetGameState(): GameState {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return createInitialGameState();
+}

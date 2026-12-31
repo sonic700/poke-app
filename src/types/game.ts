@@ -1,0 +1,195 @@
+export type PokemonType =
+  | 'normal'
+  | 'fire'
+  | 'water'
+  | 'electric'
+  | 'grass'
+  | 'ice'
+  | 'fighting'
+  | 'poison'
+  | 'ground'
+  | 'flying'
+  | 'psychic'
+  | 'bug'
+  | 'rock'
+  | 'ghost'
+  | 'dragon'
+  | 'dark'
+  | 'steel'
+  | 'fairy';
+
+export type RegionId = 'kanto' | 'johto' | 'hoenn' | 'sinnoh' | 'unova' | 'kalos';
+
+export type WeatherType = 'clear' | 'rain' | 'thunderstorm' | 'gale' | 'blizzard' | 'sandstorm';
+
+export type BallId = 'poke' | 'great' | 'ultra' | 'dusk' | 'timer' | 'master';
+
+export type BerryId = 'razz' | 'golden_razz' | 'enigma' | 'starf' | 'lucky_egg';
+
+export type UpgradeId =
+  | 'catch_charm'
+  | 'shiny_charm'
+  | 'exp_share'
+  | 'battle_speed'
+  | 'ball_saver'
+  | 'raid_power';
+
+export interface OwnedPokemon {
+  uid: string;
+  speciesId: number;
+  level: number;
+  exp: number;
+  shiny: boolean;
+  /** Fusion star rank 1..10 (gained automatically when catching duplicates!) */
+  stars: number;
+  /** Equipped Mega Stone ID (only 1 Mega allowed in active party of 6!) */
+  megaId: string | null;
+  /** Supreme Gem enhancement rank for Legendary Megas (0..5) */
+  supremeRank: number;
+  caughtAt: number;
+  caughtRegion: RegionId;
+  locked: boolean;
+}
+
+export interface EnemyUnit {
+  speciesId: number;
+  name: string;
+  types: PokemonType[];
+  level: number;
+  hp: number;
+  maxHp: number;
+  attack: number;
+  defense: number;
+  speed: number;
+  shiny: boolean;
+  megaId?: string | null;
+  isLegendary: boolean;
+  isMythical: boolean;
+  catchRate: number;
+  /** Label e.g. '野生' / '道馆馆主·小刚' / '四天王·科拿' / '传说团体战' */
+  tag: string;
+}
+
+export type BattleKind = 'wild' | 'gym' | 'league' | 'raid_legendary' | 'raid_mega';
+
+export interface ActiveBattle {
+  id: string;
+  kind: BattleKind;
+  title: string;
+  routeId?: string;
+  gymId?: string;
+  raidId?: string;
+  /** Multi-Pokémon queue for Gym / League battles */
+  enemyQueue: EnemyUnit[];
+  enemyIndex: number;
+  /** Current active party HP array aligned with state.partyUids */
+  partyHp: number[];
+  partyMaxHp: number[];
+  activeSlot: number;
+  elapsedMs: number;
+  timeLimitMs: number;
+  nextPlayerAttackMs: number;
+  nextEnemyAttackMs: number;
+  /** Capture animation phase when a wild / legendary enemy is defeated */
+  capturePhase: null | {
+    ballId: BallId;
+    chancePct: number;
+    shakesLeft: number;
+    timerMs: number;
+    result: 'shaking' | 'caught' | 'escaped';
+    wasNewDex: boolean;
+    wasFusion: boolean;
+  };
+  lastEffectText?: string;
+  lastEffectColor?: string;
+  lastPlayerHitAt?: number;
+  lastEnemyHitAt?: number;
+  rewardSummary?: string;
+}
+
+export interface LogEntry {
+  id: string;
+  ts: number;
+  kind: 'catch' | 'shiny' | 'battle' | 'gym' | 'raid' | 'evolve' | 'system';
+  text: string;
+}
+
+export interface OfflineReport {
+  elapsedSec: number;
+  battlesWon: number;
+  caughtCount: number;
+  newDexCount: number;
+  shiniesFound: number;
+  coinsGained: number;
+  stardustGained: number;
+  expPerParty: number;
+  notableNames: string[];
+}
+
+export interface AutoCatchSettings {
+  enabled: boolean;
+  catchUncaught: boolean;
+  catchDuplicates: boolean;
+  alwaysCatchShiny: boolean;
+  alwaysCatchLegendary: boolean;
+  autoEvolve: boolean;
+  preferredBall: BallId;
+  rareBall: BallId;
+}
+
+export interface GameState {
+  version: number;
+  trainerName: string;
+  startedAt: number;
+  lastTickAt: number;
+  gameSpeed: 1 | 2;
+
+  coins: number;
+  stardust: number;
+  raidTickets: number;
+  supremeGems: number;
+
+  activeRegionId: RegionId;
+  activeRouteId: string;
+  weatherByRegion: Record<RegionId, WeatherType>;
+  weatherTimerMs: number;
+
+  /** Owned Pokémon collection (active party + unlimited PC box) */
+  collection: OwnedPokemon[];
+  /** Up to 6 UIDs forming the active party */
+  partyUids: string[];
+  /** Optional Buddy UID (+30% EXP boost, iconic Poke'Catch mechanic!) */
+  buddyUid: string | null;
+
+  /** Pokédex tracking: speciesId -> { caught, shinyCaught, seen, count } */
+  pokedex: Record<number, { seen: boolean; caught: boolean; shinyCaught: boolean; count: number }>;
+
+  /** Defeated Gym IDs (each lifts the Level Cap!) and Cleared Region League IDs */
+  defeatedGymIds: string[];
+  clearedRegions: RegionId[];
+  /** Unlocked Mega Stone IDs */
+  ownedMegaStones: string[];
+
+  /** Inventory */
+  balls: Record<BallId, number>;
+  berries: Record<BerryId, number>;
+  activeBerry: BerryId | null;
+  activeBerryRemaining: number;
+  upgrades: Record<UpgradeId, number>;
+
+  autoCatch: AutoCatchSettings;
+  battle: ActiveBattle | null;
+  raidCooldownMs: number;
+  raidRotationSeed: number;
+
+  stats: {
+    totalBattles: number;
+    totalCaught: number;
+    totalShinies: number;
+    totalRaidsWon: number;
+  };
+
+  logs: LogEntry[];
+  pendingOfflineReport: OfflineReport | null;
+  soundEnabled: boolean;
+}

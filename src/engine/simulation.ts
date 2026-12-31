@@ -1,0 +1,908 @@
+import { ALL_WEATHERS, BALLS, BERRIES, WEATHER_META } from '../data/items';
+import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
+import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
+import type {
+  ActiveBattle,
+  BallId,
+  EnemyUnit,
+  GameState,
+  LogEntry,
+  OfflineReport,
+  OwnedPokemon,
+  RegionId,
+} from '../types/game';
+import {
+  calculateDamage,
+  computeCaptureChancePct,
+  computePokemonStats,
+  computeShinyChance,
+  expForLevel,
+  getCurrentLevelCap,
+} from './stats';
+
+const MAX_LOGS = 60;
+const WEATHER_DURATION_MS = 180_000; // 3 min dynamic region weather cycle
+const RAID_TICKET_REGEN_MS = 90_000; // 1 ticket every 90s up to 5 max
+
+let uidSeq = 1;
+export function nextUid(prefix = 'pk'): string {
+  uidSeq += 1;
+  return `${prefix}_${Date.now().toString(36)}_${uidSeq}`;
+}
+
+export function pushLog(
+  logs: LogEntry[],
+  kind: LogEntry['kind'],
+  text: string,
+  now = Date.now()
+): LogEntry[] {
+  const next = [{ id: nextUid('log'), ts: now, kind, text }, ...logs];
+  return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
+}
+
+export function getPartyPokemon(state: GameState): OwnedPokemon[] {
+  const byId = new Map(state.collection.map((p) => [p.uid, p]));
+  return state.partyUids
+    .map((id) => byId.get(id))
+    .filter((p): p is OwnedPokemon => Boolean(p))
+    .slice(0, 6);
+}
+
+export function buildEnemyUnit(
+  speciesId: number,
+  level: number,
+  tag: string,
+  options: { shiny?: boolean; megaId?: string | null; hpMult?: number } = {}
+): EnemyUnit {
+  const sp = POKEDEX[speciesId] ?? POKEDEX[25];
+  const mega = options.megaId ? MEGA_FORMS[options.megaId] : null;
+  const fakeOwned: OwnedPokemon = {
+    uid: 'enemy',
+    speciesId,
+    level,
+    exp: 0,
+    shiny: Boolean(options.shiny),
+    stars: 1,
+    megaId: options.megaId ?? null,
+    supremeRank: 0,
+    caughtAt: 0,
+    caughtRegion: 'kanto',
+    locked: false,
+  };
+  const st = computePokemonStats(fakeOwned);
+  const maxHp = Math.max(20, Math.round(st.maxHp * (options.hpMult ?? 1)));
+  return {
+    speciesId,
+    name: mega ? mega.name : sp.name,
+    types: mega ? mega.types : sp.types,
+    level,
+    hp: maxHp,
+    maxHp,
+    attack: st.attack,
+    defense: st.defense,
+    speed: st.speed,
+    shiny: Boolean(options.shiny),
+    megaId: options.megaId ?? null,
+    isLegendary: sp.isLegendary,
+    isMythical: sp.isMythical,
+    catchRate: sp.catchRate,
+    tag,
+  };
+}
+
+function makeBattleShell(
+  state: GameState,
+  kind: ActiveBattle['kind'],
+  title: string,
+  enemyQueue: EnemyUnit[],
+  extra: Partial<Pick<ActiveBattle, 'routeId' | 'gymId' | 'raidId' | 'timeLimitMs'>> = {}
+): ActiveBattle {
+  const party = getPartyPokemon(state);
+  const statsList = party.map((p) => computePokemonStats(p));
+  const partyMaxHp = statsList.map((s) => s.maxHp);
+  return {
+    id: nextUid('btl'),
+    kind,
+    title,
+    enemyQueue,
+    enemyIndex: 0,
+    partyHp: [...partyMaxHp],
+    partyMaxHp,
+    activeSlot: 0,
+    elapsedMs: 0,
+    timeLimitMs: extra.timeLimitMs ?? (kind === 'wild' ? 28_000 : kind.startsWith('raid') ? 65_000 : 90_000),
+    nextPlayerAttackMs: 420,
+    nextEnemyAttackMs: 880,
+    capturePhase: null,
+    routeId: extra.routeId,
+    gymId: extra.gymId,
+    raidId: extra.raidId,
+  };
+}
+
+export function spawnWildBattle(state: GameState, rng: () => number = Math.random): ActiveBattle {
+  const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const weather = state.weatherByRegion[route.regionId] ?? 'clear';
+
+  // Weighted spawn table: common (weight 10), rare (weight 2.5), weather exclusives (weight 4.5)
+  // Enigma Berry triples weights of UNCAUGHT Pokédex species!
+  const enigmaActive = state.activeBerry === 'enigma' && state.activeBerryRemaining > 0;
+  const pool: Array<{ id: number; weight: number }> = [];
+
+  for (const id of route.spawns) {
+    const uncaught = !state.pokedex[id]?.caught;
+    pool.push({ id, weight: 10 * (enigmaActive && uncaught ? 3 : 1) });
+  }
+  for (const id of route.rareSpawns) {
+    const uncaught = !state.pokedex[id]?.caught;
+    pool.push({ id, weight: 2.6 * (enigmaActive && uncaught ? 3 : 1) });
+  }
+  const wSpawns = route.weatherSpawns?.[weather] ?? [];
+  for (const id of wSpawns) {
+    const uncaught = !state.pokedex[id]?.caught;
+    pool.push({ id, weight: 4.5 * (enigmaActive && uncaught ? 3 : 1) });
+  }
+
+  const totalW = pool.reduce((s, x) => s + x.weight, 0);
+  let roll = rng() * totalW;
+  let pickedId = route.spawns[0] ?? 16;
+  for (const entry of pool) {
+    roll -= entry.weight;
+    if (roll <= 0) {
+      pickedId = entry.id;
+      break;
+    }
+  }
+
+  const level =
+    route.minLevel + Math.floor(rng() * Math.max(1, route.maxLevel - route.minLevel + 1));
+  const shiny = rng() < computeShinyChance(state, route.regionId);
+  const tag = shiny ? '✨ 野生闪光' : wSpawns.includes(pickedId) ? `${WEATHER_META[weather].icon} 天气限定` : '野生';
+
+  const enemy = buildEnemyUnit(pickedId, level, tag, { shiny, hpMult: 0.72 });
+  return makeBattleShell(state, 'wild', `${route.name}`, [enemy], { routeId: route.id });
+}
+
+function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
+  const isUncaught = !state.pokedex[enemy.speciesId]?.caught;
+  const isSpecial = enemy.shiny || enemy.isLegendary || enemy.isMythical || isUncaught;
+
+  if (!state.autoCatch.enabled && !enemy.isLegendary && !enemy.isMythical) return null;
+  if (enemy.shiny && !state.autoCatch.alwaysCatchShiny) return null;
+  if (!enemy.shiny && !enemy.isLegendary && !enemy.isMythical) {
+    if (isUncaught && !state.autoCatch.catchUncaught) return null;
+    if (!isUncaught && !state.autoCatch.catchDuplicates) return null;
+  }
+
+  const tryOrder: BallId[] = isSpecial
+    ? [state.autoCatch.rareBall, 'ultra', 'dusk', 'timer', 'great', 'poke']
+    : [state.autoCatch.preferredBall, 'poke', 'great', 'ultra'];
+
+  for (const bid of tryOrder) {
+    if (bid === 'master' && !enemy.shiny && !enemy.isLegendary && !enemy.isMythical) continue;
+    if ((state.balls[bid] ?? 0) > 0) return bid;
+  }
+  return null;
+}
+
+export function registerCapture(
+  state: GameState,
+  enemy: EnemyUnit,
+  now: number
+): { state: GameState; wasNewDex: boolean; wasFusion: boolean } {
+  const sp = POKEDEX[enemy.speciesId];
+  const prevDex = state.pokedex[enemy.speciesId];
+  const wasNewDex = !prevDex?.caught;
+
+  const nextPokedex = {
+    ...state.pokedex,
+    [enemy.speciesId]: {
+      seen: true,
+      caught: true,
+      shinyCaught: Boolean(prevDex?.shinyCaught || enemy.shiny),
+      count: (prevDex?.count ?? 0) + 1,
+    },
+  };
+
+  // Duplicate fusion: if we already own this species (or its evolved form? No, exact species fusion),
+  // fuse into Stars (★1..★10) + upgrade to Shiny if the new catch is Shiny!
+  const existingIdx = state.collection.findIndex((p) => p.speciesId === enemy.speciesId);
+  let nextCollection = [...state.collection];
+  let nextParty = [...state.partyUids];
+  let wasFusion = false;
+  let bonusStardust = enemy.shiny ? 25 : enemy.isLegendary ? 40 : 4;
+  let nextLogs = state.logs;
+
+  if (existingIdx >= 0 && !enemy.isLegendary && !enemy.isMythical) {
+    wasFusion = true;
+    const old = nextCollection[existingIdx];
+    const upgradedShiny = !old.shiny && enemy.shiny;
+    const nextStars = Math.min(10, old.stars + 1);
+    const updated: OwnedPokemon = {
+      ...old,
+      shiny: old.shiny || enemy.shiny,
+      stars: nextStars,
+      megaId: old.megaId ?? enemy.megaId ?? null,
+    };
+    nextCollection[existingIdx] = updated;
+    bonusStardust += old.stars >= 10 ? 12 : 6;
+    if (upgradedShiny) {
+      nextLogs = pushLog(
+        nextLogs,
+        'shiny',
+        `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+25% · ★${nextStars}）！`,
+        now
+      );
+    } else if (wasNewDex || nextStars > old.stars) {
+      nextLogs = pushLog(
+        nextLogs,
+        'catch',
+        `🔴 捕获【${sp.name}】融合升星 → ★${nextStars}（+${bonusStardust} 星尘）！`,
+        now
+      );
+    }
+  } else {
+    const fresh: OwnedPokemon = {
+      uid: nextUid('mon'),
+      speciesId: enemy.speciesId,
+      level: enemy.level,
+      exp: 0,
+      shiny: enemy.shiny,
+      stars: 1,
+      megaId: enemy.megaId ?? null,
+      supremeRank: 0,
+      caughtAt: now,
+      caughtRegion: state.activeRegionId,
+      locked: enemy.shiny || enemy.isLegendary || enemy.isMythical,
+    };
+    nextCollection.push(fresh);
+    if (nextParty.length < 6) {
+      nextParty.push(fresh.uid);
+    }
+    if (enemy.shiny) {
+      nextLogs = pushLog(
+        nextLogs,
+        'shiny',
+        `✨ 奇迹出货！成功捕获【闪光 ${enemy.name}】Lv.${enemy.level}（全属性永久 +25%）！`,
+        now
+      );
+    } else if (enemy.isLegendary || enemy.isMythical) {
+      nextLogs = pushLog(
+        nextLogs,
+        'raid',
+        `👑 传说降临！成功收服【${enemy.name}】Lv.${enemy.level} 加入你的队伍/宝可梦箱！`,
+        now
+      );
+    } else if (wasNewDex) {
+      nextLogs = pushLog(
+        nextLogs,
+        'catch',
+        `📖 新图鉴点亮！捕获【${sp.name}】Lv.${enemy.level}！`,
+        now
+      );
+    }
+  }
+
+  return {
+    wasNewDex,
+    wasFusion,
+    state: {
+      ...state,
+      collection: nextCollection,
+      partyUids: nextParty,
+      pokedex: nextPokedex,
+      stardust: state.stardust + bonusStardust,
+      stats: {
+        ...state.stats,
+        totalCaught: state.stats.totalCaught + 1,
+        totalShinies: state.stats.totalShinies + (enemy.shiny ? 1 : 0),
+      },
+      logs: nextLogs,
+    },
+  };
+}
+
+function awardPartyExp(
+  state: GameState,
+  baseExp: number,
+  now: number
+): GameState {
+  const cap = getCurrentLevelCap(state);
+  const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
+  const luckyEggMult =
+    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.8 : 1.0;
+
+  let nextLogs = state.logs;
+  const nextPokedex = { ...state.pokedex };
+  const partySet = new Set(state.partyUids);
+
+  const nextCollection = state.collection.map((mon) => {
+    if (!partySet.has(mon.uid)) return mon;
+    if (mon.level >= cap) return mon; // Strict Gym Level Cap!
+    const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
+    let level = mon.level;
+    let exp = mon.exp + Math.max(4, Math.round(baseExp * expShareMult * luckyEggMult * buddyMult));
+    let speciesId = mon.speciesId;
+
+    while (level < cap && exp >= expForLevel(level)) {
+      exp -= expForLevel(level);
+      level += 1;
+      if (state.autoCatch.autoEvolve) {
+        const sp = POKEDEX[speciesId];
+        const evo = sp?.evolvesTo?.find((e) => level >= e.level);
+        if (evo && POKEDEX[evo.to]) {
+          const oldName = sp.name;
+          speciesId = evo.to;
+          const newSp = POKEDEX[speciesId];
+          const prevDex = nextPokedex[speciesId];
+          nextPokedex[speciesId] = {
+            seen: true,
+            caught: true,
+            shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+            count: (prevDex?.count ?? 0) + 1,
+          };
+          nextLogs = pushLog(
+            nextLogs,
+            'evolve',
+            `🌟 进化成功！【${mon.shiny ? '✨' : ''}${oldName}】进化为了【${newSp.name}】(Lv.${level})！`,
+            now
+          );
+        }
+      }
+    }
+    if (level >= cap) exp = 0;
+    return { ...mon, level, exp, speciesId };
+  });
+
+  return { ...state, collection: nextCollection, pokedex: nextPokedex, logs: nextLogs };
+}
+
+function consumeBerryCharge(state: GameState): GameState {
+  if (!state.activeBerry || state.activeBerryRemaining <= 0) return state;
+  const rem = state.activeBerryRemaining - 1;
+  return {
+    ...state,
+    activeBerry: rem > 0 ? state.activeBerry : null,
+    activeBerryRemaining: rem,
+  };
+}
+
+export function stepGameState(
+  prev: GameState,
+  rawDeltaMs: number,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  const speedBoost = 1 + (prev.upgrades.battle_speed ?? 0) * 0.1;
+  const deltaMs = Math.min(800, Math.max(16, rawDeltaMs)) * prev.gameSpeed * speedBoost;
+
+  let state: GameState = { ...prev, lastTickAt: now };
+
+  // 1. Dynamic Weather Rotation across all 6 regions
+  state.weatherTimerMs -= rawDeltaMs;
+  if (state.weatherTimerMs <= 0) {
+    state.weatherTimerMs = WEATHER_DURATION_MS;
+    const nextWeather = { ...state.weatherByRegion };
+    for (const r of Object.keys(nextWeather) as RegionId[]) {
+      nextWeather[r] = ALL_WEATHERS[Math.floor(rng() * ALL_WEATHERS.length)];
+    }
+    state.weatherByRegion = nextWeather;
+  }
+
+  // 2. Raid Ticket passive regeneration (up to 5 tickets)
+  if (state.raidTickets < 5) {
+    state.raidCooldownMs -= rawDeltaMs;
+    if (state.raidCooldownMs <= 0) {
+      state.raidTickets = Math.min(5, state.raidTickets + 1);
+      state.raidCooldownMs = RAID_TICKET_REGEN_MS;
+    }
+  } else {
+    state.raidCooldownMs = RAID_TICKET_REGEN_MS;
+  }
+
+  // Ensure an active battle exists
+  const party = getPartyPokemon(state);
+  if (party.length === 0) return state;
+  if (!state.battle) {
+    state.battle = spawnWildBattle(state, rng);
+    const enemy = state.battle.enemyQueue[0];
+    if (enemy && !state.pokedex[enemy.speciesId]?.seen) {
+      state.pokedex = {
+        ...state.pokedex,
+        [enemy.speciesId]: { seen: true, caught: false, shinyCaught: false, count: 0 },
+      };
+    }
+    return state;
+  }
+
+  const battle: ActiveBattle = {
+    ...state.battle,
+    enemyQueue: state.battle.enemyQueue.map((e) => ({ ...e })),
+    partyHp: [...state.battle.partyHp],
+    partyMaxHp: [...state.battle.partyMaxHp],
+  };
+
+  // 3. Handle Capture Shake Animation Phase (wild or legendary raid capture!)
+  if (battle.capturePhase) {
+    const cp = { ...battle.capturePhase, timerMs: battle.capturePhase.timerMs - deltaMs };
+    battle.capturePhase = cp;
+    if (cp.timerMs <= 0) {
+      if (cp.result === 'shaking') {
+        const enemy = battle.enemyQueue[battle.enemyIndex];
+        const caught = rng() * 100 < cp.chancePct;
+        if (caught) {
+          const capRes = registerCapture(state, enemy, now);
+          state = capRes.state;
+          cp.result = 'caught';
+          cp.wasNewDex = capRes.wasNewDex;
+          cp.wasFusion = capRes.wasFusion;
+          cp.timerMs = 520;
+        } else {
+          // Ball Saver refund check
+          const saverChance = (state.upgrades.ball_saver ?? 0) * 0.08;
+          if (cp.ballId !== 'master' && rng() < saverChance) {
+            state.balls = { ...state.balls, [cp.ballId]: (state.balls[cp.ballId] ?? 0) + 1 };
+          }
+          cp.result = 'escaped';
+          cp.timerMs = 450;
+          if (enemy.shiny || enemy.isLegendary) {
+            state.logs = pushLog(
+              state.logs,
+              'battle',
+              `💨 【${enemy.shiny ? '✨闪光 ' : ''}${enemy.name}】挣脱了 ${BALLS[cp.ballId].name} 逃走了！`,
+              now
+            );
+          }
+        }
+        battle.capturePhase = cp;
+      } else {
+        // Done with capture celebration/escape -> immediately spawn next wild encounter!
+        state.battle = spawnWildBattle(state, rng);
+        const nextEnemy = state.battle.enemyQueue[0];
+        if (nextEnemy && !state.pokedex[nextEnemy.speciesId]?.seen) {
+          state.pokedex = {
+            ...state.pokedex,
+            [nextEnemy.speciesId]: { seen: true, caught: false, shinyCaught: false, count: 0 },
+          };
+        }
+        return state;
+      }
+    }
+    state.battle = battle;
+    return state;
+  }
+
+  // 4. Active Combat Tick
+  battle.elapsedMs += deltaMs;
+  battle.nextPlayerAttackMs -= deltaMs;
+  battle.nextEnemyAttackMs -= deltaMs;
+
+  const activeEnemy = battle.enemyQueue[battle.enemyIndex];
+  const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
+
+  // Ensure activeSlot points to an alive party member
+  if ((battle.partyHp[battle.activeSlot] ?? 0) <= 0) {
+    const nextAlive = battle.partyHp.findIndex((hp) => hp > 0);
+    if (nextAlive >= 0) battle.activeSlot = nextAlive;
+  }
+
+  // Player Attack Turn
+  if (battle.nextPlayerAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
+    const activeMon = party[battle.activeSlot] ?? party[0];
+    const pStats = computePokemonStats(activeMon);
+    const isRaid = battle.kind === 'raid_legendary' || battle.kind === 'raid_mega';
+    const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
+    // In Raids, all alive teammates contribute 28% assist damage alongside the active attacker!
+    const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
+    const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * 0.28 : 1.0;
+
+    const hit = calculateDamage(
+      { types: pStats.types, attack: pStats.attack, level: activeMon.level },
+      { types: activeEnemy.types, defense: activeEnemy.defense },
+      weather,
+      raidMult * teamAssistMult
+    );
+    activeEnemy.hp = Math.max(0, activeEnemy.hp - hit.damage);
+    battle.lastPlayerHitAt = now;
+    battle.nextPlayerAttackMs = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
+
+    if (hit.mult >= 4) {
+      battle.lastEffectText = `${hit.moveName} · 4× 超级绝佳! -${hit.damage}`;
+      battle.lastEffectColor = '#fde047';
+    } else if (hit.mult >= 2) {
+      battle.lastEffectText = `${hit.moveName} · 效果绝佳! -${hit.damage}`;
+      battle.lastEffectColor = '#4ade80';
+    } else if (hit.mult <= 0.5) {
+      battle.lastEffectText = `${hit.moveName} · 效果微弱 -${hit.damage}`;
+      battle.lastEffectColor = '#94a3b8';
+    } else {
+      battle.lastEffectText = `${hit.moveName} -${hit.damage}`;
+      battle.lastEffectColor = '#f8fafc';
+    }
+  }
+
+  // Enemy Attack Turn (if still alive)
+  if (battle.nextEnemyAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
+    const activeMon = party[battle.activeSlot] ?? party[0];
+    const pStats = computePokemonStats(activeMon);
+    const enemyDmgScale = battle.kind === 'wild' ? 0.52 : battle.kind.startsWith('raid') ? 0.88 : 0.78;
+    const hit = calculateDamage(
+      { types: activeEnemy.types, attack: activeEnemy.attack, level: activeEnemy.level },
+      { types: pStats.types, defense: pStats.defense },
+      weather,
+      enemyDmgScale
+    );
+    battle.partyHp[battle.activeSlot] = Math.max(0, (battle.partyHp[battle.activeSlot] ?? 0) - hit.damage);
+    battle.lastEnemyHitAt = now;
+    battle.nextEnemyAttackMs = Math.max(520, 960 - Math.min(240, activeEnemy.speed * 0.6));
+
+    // Switch to next alive party member if active fainted
+    if (battle.partyHp[battle.activeSlot] <= 0) {
+      const nextAlive = battle.partyHp.findIndex((hp) => hp > 0);
+      if (nextAlive >= 0) {
+        battle.activeSlot = nextAlive;
+      }
+    }
+  }
+
+  // Check Party Wipe or Raid Timeout
+  const allFainted = battle.partyHp.every((hp) => hp <= 0);
+  const timedOut = battle.elapsedMs >= battle.timeLimitMs;
+  if (allFainted || timedOut) {
+    if (battle.kind === 'gym' || battle.kind === 'league') {
+      state.logs = pushLog(
+        state.logs,
+        'gym',
+        `💀 【${battle.title}】挑战失败！建议调整克制属性配队、把主力升到当前等级上限或装备 Mega 石再战！`,
+        now
+      );
+    } else if (battle.kind.startsWith('raid')) {
+      state.logs = pushLog(
+        state.logs,
+        'raid',
+        `💀 【${battle.title}】${timedOut ? '团体战超时' : '全队阵亡'}！建议升级「传说讨伐徽章」或换克制 6 人队再战！`,
+        now
+      );
+    }
+    state.battle = spawnWildBattle(state, rng);
+    return state;
+  }
+
+  // Check Enemy Defeated
+  if (activeEnemy && activeEnemy.hp <= 0) {
+    // Advance multi-Pokémon queue (Gym / League)
+    if (battle.enemyIndex + 1 < battle.enemyQueue.length) {
+      battle.enemyIndex += 1;
+      battle.nextEnemyAttackMs = 750;
+      state.battle = battle;
+      return state;
+    }
+
+    // Whole encounter / Gym / Raid WON!
+    state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
+
+    if (battle.kind === 'wild') {
+      const coinGain = Math.round(14 + activeEnemy.level * 3.8);
+      const expGain = Math.round(16 + activeEnemy.level * 7.2);
+      state.coins += coinGain;
+      state = awardPartyExp(state, expGain, now);
+      state = consumeBerryCharge(state);
+
+      const ballId = chooseBallForEnemy(state, activeEnemy);
+      if (ballId && (state.balls[ballId] ?? 0) > 0) {
+        state.balls = { ...state.balls, [ballId]: state.balls[ballId] - 1 };
+        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, ballId, {
+          weather,
+          shiny: activeEnemy.shiny,
+        });
+        battle.capturePhase = {
+          ballId,
+          chancePct,
+          shakesLeft: 3,
+          timerMs: 560,
+          result: 'shaking',
+          wasNewDex: !state.pokedex[activeEnemy.speciesId]?.caught,
+          wasFusion: state.collection.some((p) => p.speciesId === activeEnemy.speciesId),
+        };
+        state.battle = battle;
+        return state;
+      }
+
+      // No ball thrown -> next wild right away
+      state.battle = spawnWildBattle(state, rng);
+      return state;
+    }
+
+    if (battle.kind === 'gym' || battle.kind === 'league') {
+      const gym = battle.gymId ? GYM_MAP[battle.gymId] : null;
+      if (gym) {
+        const firstClear = !state.defeatedGymIds.includes(gym.id);
+        const nextGyms = firstClear ? [...state.defeatedGymIds, gym.id] : state.defeatedGymIds;
+        let nextCleared = state.clearedRegions;
+        let extraMsg = '';
+        if (gym.isLeague && !nextCleared.includes(gym.regionId)) {
+          nextCleared = [...nextCleared, gym.regionId];
+          extraMsg = ' 🎉 已解禁下一大地区冒险！';
+        }
+        state = {
+          ...state,
+          defeatedGymIds: nextGyms,
+          clearedRegions: nextCleared,
+          coins: state.coins + gym.rewardCoins,
+          stardust: state.stardust + gym.rewardStardust,
+          balls: {
+            ...state.balls,
+            great: state.balls.great + (firstClear ? 5 : 0),
+            ultra: state.balls.ultra + (firstClear && gym.order >= 4 ? 3 : 0),
+            master: state.balls.master + (firstClear && gym.isLeague ? 1 : 0),
+          },
+          logs: pushLog(
+            state.logs,
+            'gym',
+            `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gym.rewardCoins}金币 +${gym.rewardStardust}星尘${
+              firstClear && gym.isLeague ? ' +1大师球' : ''
+            }${extraMsg}`,
+            now
+          ),
+        };
+        state = awardPartyExp(state, Math.round(gym.levelCapBefore * 18), now);
+      }
+      state.battle = spawnWildBattle(state, rng);
+      return state;
+    }
+
+    if (battle.kind === 'raid_mega') {
+      const raid = WEATHER_MEGA_RAIDS.find((r) => r.id === battle.raidId);
+      if (raid) {
+        const megaDef = MEGA_FORMS[raid.megaId];
+        const newStone = !state.ownedMegaStones.includes(raid.megaId);
+        state = {
+          ...state,
+          ownedMegaStones: newStone ? [...state.ownedMegaStones, raid.megaId] : state.ownedMegaStones,
+          coins: state.coins + raid.rewardCoins,
+          stardust: state.stardust + raid.rewardStardust,
+          stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
+          logs: pushLog(
+            state.logs,
+            'raid',
+            `💎 【天气 Mega 团体战胜利】击破【${megaDef.name}】！${
+              newStone ? `获得【${megaDef.stoneName}】（可在队伍中装备）！` : '已拥有该进化石，折算额外星尘！'
+            } +${raid.rewardCoins}金币 +${raid.rewardStardust}星尘`,
+            now
+          ),
+        };
+        state = awardPartyExp(state, Math.round(raid.level * 15), now);
+      }
+      state.battle = spawnWildBattle(state, rng);
+      return state;
+    }
+
+    if (battle.kind === 'raid_legendary') {
+      const raid = LEGENDARY_RAIDS.find((r) => r.id === battle.raidId);
+      if (raid) {
+        state = {
+          ...state,
+          coins: state.coins + raid.rewardCoins,
+          stardust: state.stardust + raid.rewardStardust,
+          supremeGems: state.supremeGems + raid.rewardSupremeGems,
+          stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
+          logs: pushLog(
+            state.logs,
+            'raid',
+            `🔥 【传说团体战胜利】击破【${activeEnemy.name}】！+${raid.rewardCoins}金币 +${raid.rewardStardust}星尘${
+              raid.rewardSupremeGems > 0 ? ` +${raid.rewardSupremeGems} 至尊宝石` : ''
+            }，正在投球收服！`,
+            now
+          ),
+        };
+        state = awardPartyExp(state, Math.round(raid.level * 20), now);
+        state = consumeBerryCharge(state);
+
+        // Automatically throw best ball for Legendary Capture!
+        const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great', 'poke'];
+        const chosenBall = ballOrder.find((b) => (state.balls[b] ?? 0) > 0) ?? 'poke';
+        if ((state.balls[chosenBall] ?? 0) > 0) {
+          state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
+        }
+        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
+          isRaid: true,
+          weather,
+          shiny: activeEnemy.shiny,
+        });
+        battle.capturePhase = {
+          ballId: chosenBall,
+          chancePct,
+          shakesLeft: 3,
+          timerMs: 640,
+          result: 'shaking',
+          wasNewDex: !state.pokedex[activeEnemy.speciesId]?.caught,
+          wasFusion: false,
+        };
+        state.battle = battle;
+        return state;
+      }
+      state.battle = spawnWildBattle(state, rng);
+      return state;
+    }
+  }
+
+  state.battle = battle;
+  return state;
+}
+
+/** 8-Hour Offline Farming Calculator (authentic Poke'Catch 8h idle window!) */
+export function computeOfflineProgress(
+  state: GameState,
+  rawElapsedSec: number,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { nextState: GameState; report: OfflineReport } | null {
+  const cappedSec = Math.min(8 * 3600, Math.floor(rawElapsedSec));
+  if (cappedSec < 30) return null;
+
+  const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const speedMult = 1 + (state.upgrades.battle_speed ?? 0) * 0.1;
+  const battlesWon = Math.min(4500, Math.max(1, Math.floor((cappedSec / 3.4) * speedMult)));
+
+  let cur = { ...state, lastTickAt: now };
+  const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
+  const coinsGained = Math.round(battlesWon * (14 + avgLv * 3.8));
+  cur.coins += coinsGained;
+
+  const expPerParty = Math.round(battlesWon * (16 + avgLv * 7.2) * 0.85);
+  cur = awardPartyExp(cur, expPerParty, now);
+
+  // Sample up to 160 catch rolls to keep offline compute fast & authentic
+  const sampleRolls = Math.min(battlesWon, 160);
+  const scaleFactor = battlesWon / Math.max(1, sampleRolls);
+  let caughtCount = 0;
+  let newDexCount = 0;
+  let shiniesFound = 0;
+  const notableNames: string[] = [];
+  const shinyChance = computeShinyChance(cur, route.regionId);
+  const allSpawns = [...route.spawns, ...route.rareSpawns];
+
+  const startDust = cur.stardust;
+  for (let i = 0; i < sampleRolls; i++) {
+    const sid = allSpawns[Math.floor(rng() * allSpawns.length)];
+    const isShiny = rng() < shinyChance * Math.min(4, scaleFactor * 0.35);
+    const enemy = buildEnemyUnit(sid, avgLv, '野生', { shiny: isShiny });
+    const bid = chooseBallForEnemy(cur, enemy);
+    if (!bid || (cur.balls[bid] ?? 0) <= 0) continue;
+    cur.balls = { ...cur.balls, [bid]: cur.balls[bid] - 1 };
+    const pct = computeCaptureChancePct(cur, sid, bid, { shiny: isShiny });
+    if (rng() * 100 < pct) {
+      const res = registerCapture(cur, enemy, now);
+      cur = res.state;
+      caughtCount += 1;
+      if (res.wasNewDex) {
+        newDexCount += 1;
+        if (notableNames.length < 6) notableNames.push(POKEDEX[sid].name);
+      }
+      if (isShiny) {
+        shiniesFound += 1;
+        notableNames.unshift(`✨${POKEDEX[sid].name}`);
+      }
+    }
+  }
+
+  cur.stats = {
+    ...cur.stats,
+    totalBattles: cur.stats.totalBattles + battlesWon,
+  };
+
+  const report: OfflineReport = {
+    elapsedSec: cappedSec,
+    battlesWon,
+    caughtCount,
+    newDexCount,
+    shiniesFound,
+    coinsGained,
+    stardustGained: Math.max(0, cur.stardust - startDust),
+    expPerParty,
+    notableNames: notableNames.slice(0, 6),
+  };
+
+  cur.pendingOfflineReport = report;
+  cur.logs = pushLog(
+    cur.logs,
+    'system',
+    `🌙 离线挂机 ${Math.floor(cappedSec / 60)} 分钟：连胜 ${battlesWon} 场 · 捕获 ${caughtCount} 只${
+      shiniesFound > 0 ? `（含 ✨闪光×${shiniesFound}！）` : ''
+    } · +${coinsGained}金币！`,
+    now
+  );
+
+  return { nextState: cur, report };
+}
+
+export function startGymBattle(state: GameState, gymId: string): GameState {
+  const gym = GYM_MAP[gymId];
+  if (!gym) return state;
+  const reg = REGION_MAP[gym.regionId];
+  const prevGym = reg.gyms.find((g) => g.order === gym.order - 1);
+  if (prevGym && !state.defeatedGymIds.includes(prevGym.id)) return state;
+
+  const queue = gym.team.map((m) =>
+    buildEnemyUnit(m.speciesId, m.level, gym.isLeague ? `冠军·${gym.leaderName}` : `馆主·${gym.leaderName}`, {
+      megaId: m.megaId ?? null,
+      hpMult: gym.isLeague ? 1.45 : 1.25,
+    })
+  );
+  return {
+    ...state,
+    activeRegionId: gym.regionId,
+    battle: makeBattleShell(
+      state,
+      gym.isLeague ? 'league' : 'gym',
+      `${gym.leaderName} · ${gym.badgeName}`,
+      queue,
+      { gymId: gym.id, timeLimitMs: 95_000 }
+    ),
+    logs: pushLog(state.logs, 'gym', `⚔ 正式向【${gym.leaderName}】发起道馆挑战！`),
+  };
+}
+
+export function startLegendaryRaid(
+  state: GameState,
+  raidId: string,
+  rng: () => number = Math.random
+): GameState {
+  const raid = LEGENDARY_RAIDS.find((r) => r.id === raidId);
+  if (!raid || state.raidTickets < raid.ticketCost) return state;
+  const shiny = rng() < computeShinyChance(state, raid.regionId) * 2.5;
+  const enemy = buildEnemyUnit(
+    raid.speciesId,
+    raid.level,
+    raid.tier === 'legendary_mega' ? '👑 传说Mega团体战' : '🔥 传说团体战',
+    { shiny, megaId: raid.megaId ?? null, hpMult: raid.hpMult }
+  );
+  return {
+    ...state,
+    raidTickets: state.raidTickets - raid.ticketCost,
+    battle: makeBattleShell(
+      state,
+      'raid_legendary',
+      `${enemy.name} 团体战`,
+      [enemy],
+      { raidId: raid.id, timeLimitMs: 75_000 }
+    ),
+    logs: pushLog(
+      state.logs,
+      'raid',
+      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level}！`
+    ),
+  };
+}
+
+export function startWeatherMegaRaid(state: GameState, raidId: string): GameState {
+  const raid = WEATHER_MEGA_RAIDS.find((r) => r.id === raidId);
+  if (!raid || state.raidTickets < raid.ticketCost) return state;
+  const enemy = buildEnemyUnit(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
+    megaId: raid.megaId,
+    hpMult: raid.hpMult,
+  });
+  return {
+    ...state,
+    raidTickets: state.raidTickets - raid.ticketCost,
+    battle: makeBattleShell(
+      state,
+      'raid_mega',
+      `${enemy.name} · Mega石战`,
+      [enemy],
+      { raidId: raid.id, timeLimitMs: 70_000 }
+    ),
+    logs: pushLog(
+      state.logs,
+      'raid',
+      `💎 天气共鸣！消耗 ${raid.ticketCost} 张团体战券挑战【${enemy.name}】争夺进化石！`
+    ),
+  };
+}
+
+export function getActiveBerryLabel(state: GameState): string | null {
+  if (!state.activeBerry || state.activeBerryRemaining <= 0) return null;
+  const b = BERRIES[state.activeBerry];
+  return `${b.icon} ${b.name} (${state.activeBerryRemaining})`;
+}
