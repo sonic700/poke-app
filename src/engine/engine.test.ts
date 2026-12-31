@@ -1,15 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
+import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
 import {
   autoBuildPartyForNextGym,
   buyBall,
+  chooseStarterPokemon,
+  claimAllMissionRewards,
+  claimMissionReward,
   equipMegaStone,
+  getMissionClaimKey,
   manualEvolvePokemon,
   setBuddyPokemon,
   togglePartyMember,
 } from './actions';
+import {
+  getDailyFeaturedRaids,
+  getMissionProgress,
+  getRaidDailyBonuses,
+} from './missions';
 import {
   computeOfflineProgress,
   registerCapture,
@@ -19,7 +30,7 @@ import {
   stepGameState,
   buildEnemyUnit,
 } from './simulation';
-import { computePokemonStats, getCurrentLevelCap, isRegionUnlocked } from './stats';
+import { calculateDamage, computePokemonStats, getCurrentLevelCap, isRegionUnlocked } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 
 describe('PokéCatch Idle Gen 1-6 Engine', () => {
@@ -140,5 +151,90 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const restored = importSaveCode(code)!;
     expect(restored.pokedex[144]?.caught).toBe(true);
     expect(restored.ownedMegaStones).toContain('mega_pidgeot');
+  });
+
+  it('supports signature moves, drainPct, starter picker, daily missions/achievements, and daily featured raids', () => {
+    // 1. Signature moves mapped accurately & factored into calculateDamage
+    expect(SIGNATURE_MOVES[25]?.name).toBe('伏特攻击');
+    expect(SIGNATURE_MOVES[384]?.name).toBe('画龙点睛');
+    expect(SIGNATURE_MOVES[493]?.name).toBe('制裁光砾');
+
+    const pikaMove = pickBestMoveForTarget(25, ['electric'], 40, ['water']);
+    expect(pikaMove.move.name).toBe('伏特攻击');
+    expect(pikaMove.effectiveness).toBe(2);
+
+    const rayMove = pickBestMoveForTarget(384, ['dragon', 'flying'], 70, ['fighting']);
+    expect(rayMove.move.name).toBe('画龙点睛');
+
+    const arcMove = pickBestMoveForTarget(493, ['normal'], 80, ['normal']);
+    expect(arcMove.move.name).toBe('制裁光砾');
+
+    const yveltalHit = calculateDamage(
+      { speciesId: 717, types: ['dark', 'flying'], attack: 200, level: 80 },
+      { types: ['grass'], defense: 100 },
+      'gale',
+      1.0,
+      () => 0.99
+    );
+    expect(yveltalHit.moveName).toBe('死亡之翼');
+    expect(yveltalHit.drainPct).toBeGreaterThan(0);
+
+    // 2. Starter selection sets chosen species, trainer name, and starterChosen flag
+    const fresh = createInitialGameState(1000);
+    expect(fresh.starterChosen).toBe(false);
+    const chosen = chooseStarterPokemon(fresh, 7, '小智', 2000);
+    expect(chosen.starterChosen).toBe(true);
+    expect(chosen.trainerName).toBe('小智');
+    expect(chosen.collection[0].speciesId).toBe(7);
+    expect(chosen.pokedex[7]?.caught).toBe(true);
+
+    // 3. Daily Featured Raids rotate two distinct legendary raids with 2x reward & 3x shiny multipliers
+    const now = Date.parse('2026-12-31T08:00:00Z');
+    const featured = getDailyFeaturedRaids(now);
+    expect(featured.legendaryRaidId).toBeTruthy();
+    expect(featured.shinyBoostRaidId).toBeTruthy();
+    expect(featured.legendaryRaidId).not.toBe(featured.shinyBoostRaidId);
+
+    const rewBonus = getRaidDailyBonuses(featured.legendaryRaidId, now);
+    expect(rewBonus.isRewardBoost).toBe(true);
+    expect(rewBonus.rewardMult).toBe(2);
+
+    const shinyBonus = getRaidDailyBonuses(featured.shinyBoostRaidId, now);
+    expect(shinyBonus.isShinyBoost).toBe(true);
+    expect(shinyBonus.shinyMult).toBe(3);
+
+    // 4. Daily missions & achievements progress, single claim, and claim-all deduplication
+    const progressed = {
+      ...chosen,
+      coins: 0,
+      stardust: 0,
+      daily: {
+        dateKey: getMissionClaimKey(ALL_MISSIONS.find((m) => m.category === 'daily')!.id, now).split(':')[0],
+        battlesWon: 20,
+        catches: 15,
+        raidsWon: 2,
+        berriesUsed: 2,
+        gymsWon: 1,
+      },
+      defeatedGymIds: ['kanto_g1'],
+      ownedMegaStones: ['mega_pidgeot'],
+    };
+    const firstDaily = ALL_MISSIONS.find((m) => m.category === 'daily')!;
+    const prog = getMissionProgress(progressed, firstDaily, now);
+    expect(prog.completed).toBe(true);
+
+    const singleClaimed = claimMissionReward(progressed, firstDaily.id, now);
+    expect(singleClaimed.claimedMissions).toContain(getMissionClaimKey(firstDaily.id, now));
+    const coinsAfterFirst = singleClaimed.coins;
+    expect(coinsAfterFirst).toBeGreaterThanOrEqual(MISSION_MAP[firstDaily.id].reward.coins ?? 0);
+
+    // Re-claiming same mission does nothing
+    const dupeClaim = claimMissionReward(singleClaimed, firstDaily.id, now);
+    expect(dupeClaim.coins).toBe(coinsAfterFirst);
+
+    // Claim all collects remaining completed dailies & achievements cleanly
+    const allClaimed = claimAllMissionRewards(singleClaimed, now);
+    expect(allClaimed.coins).toBeGreaterThan(coinsAfterFirst);
+    expect(allClaimed.claimedMissions!.length).toBeGreaterThan(singleClaimed.claimedMissions!.length);
   });
 });

@@ -1,5 +1,6 @@
 import { ArrowUpCircle, Crown, Gem, Shield, Sparkles, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
 import { getPartyPokemon } from '../engine/simulation';
@@ -205,6 +206,36 @@ export function TeamTab({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Unlocked Signature & Type Moves */}
+          <div className="mt-2 flex flex-wrap gap-1">
+            {getPokemonMovePool(selectedMon.speciesId, selectedStats.types, selectedMon.level).map(
+              (mv) => {
+                const isSig = SIGNATURE_MOVES[selectedMon.speciesId]?.id === mv.id;
+                const tMeta = TYPE_META[mv.type];
+                return (
+                  <span
+                    key={mv.id}
+                    title={mv.desc}
+                    className="px-1.5 py-0.5 rounded-lg border text-[9px] font-bold flex items-center gap-1 tabular-nums"
+                    style={{
+                      color: tMeta.color,
+                      backgroundColor: tMeta.bg,
+                      borderColor: isSig ? '#facc15' : `${tMeta.color}45`,
+                    }}
+                  >
+                    <span>
+                      {isSig ? '★' : ''}
+                      {mv.name}
+                    </span>
+                    <span className="opacity-80">威力{mv.power}</span>
+                    {mv.drainPct ? <span className="text-emerald-300">吸</span> : null}
+                    {mv.critBonus ? <span className="text-amber-300">暴</span> : null}
+                  </span>
+                );
+              }
+            )}
           </div>
 
           {/* Action Buttons */}

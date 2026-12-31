@@ -1,9 +1,9 @@
-﻿{
-    "versionCode":  1,
-    "versionName":  "1.0.0",
-    "apkFile":  "app/PokeCatchIdle-v1.0.0.apk",
-    "sizeBytes":  2561842,
-    "sha256":  "88c779e83afd0d5fdcbca3ccc81fc73287260faf1545653ffc2600504381737f",
-    "updatedAt":  "2026-12-31T15:06:28+08:00",
-    "changelog":  "v1.0.0: 宝可梦远征首发版——关都至卡洛斯6大地区、721只宝可梦(普通+闪光)+30种Mega离线像素图集、自动巡逻抓宠融合升星、道馆等级锁、动态天气与树果狙击、传说神兽\u0026天气Mega石团体战、8小时离线收益。"
+{
+    "versionCode":  2,
+    "versionName":  "1.1.0",
+    "apkFile":  "app/PokeCatchIdle-v1.1.0.apk",
+    "sizeBytes":  2594678,
+    "sha256":  "53a7df409d4ae52ae424418e34fc77bcae316a7496fecf224f5620c07b1e91e5",
+    "updatedAt":  "2026-12-31T15:14:00+08:00",
+    "changelog":  "v1.1.0: 移植宝大师同款多源GitHub一键OTA自动更新壳、Web Audio宝可梦复古音效、18属性36招+30招牌专属技与吸血暴击、每日任务与成就里程碑、今日限定2×奖励/3×闪光传说团战、6天气战斗特效舞台与大木博士御三家自选开局"
 }

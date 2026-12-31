@@ -1,4 +1,5 @@
 import { ALL_WEATHERS, BALLS, BERRIES, UPGRADES, upgradeCost, WEATHER_META } from '../data/items';
+import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
 import type {
@@ -9,7 +10,13 @@ import type {
   RegionId,
   UpgradeId,
 } from '../types/game';
-import { pushLog, spawnWildBattle } from './simulation';
+import {
+  ensureTodayDailyProgress,
+  formatMissionReward,
+  getMissionProgress,
+  getTodayDateKey,
+} from './missions';
+import { nextUid, pushLog, spawnWildBattle } from './simulation';
 import { buildCounterParty, getNextUndefeatedGym, getRegionBadges, isRegionUnlocked } from './stats';
 
 export function travelToRoute(state: GameState, routeId: string): GameState {
@@ -213,15 +220,17 @@ export function buyBerry(state: GameState, berryId: BerryId, qty = 1): GameState
   };
 }
 
-export function activateBerry(state: GameState, berryId: BerryId): GameState {
+export function activateBerry(state: GameState, berryId: BerryId, now = Date.now()): GameState {
   if ((state.berries[berryId] ?? 0) <= 0) return state;
   const def = BERRIES[berryId];
+  const d = ensureTodayDailyProgress(state.daily, now);
   return {
     ...state,
     berries: { ...state.berries, [berryId]: state.berries[berryId] - 1 },
     activeBerry: berryId,
     activeBerryRemaining: def.charges,
-    logs: pushLog(state.logs, 'system', `${def.icon} 使用了【${def.name}】！${def.desc}`),
+    daily: { ...d, berriesUsed: d.berriesUsed + 1 },
+    logs: pushLog(state.logs, 'system', `${def.icon} 使用了【${def.name}】！${def.desc}`, now),
   };
 }
 
@@ -286,4 +295,115 @@ export function updateAutoCatch(state: GameState, patch: Partial<AutoCatchSettin
     ...state,
     autoCatch: { ...state.autoCatch, ...patch },
   };
+}
+
+export function chooseStarterPokemon(
+  state: GameState,
+  speciesId: 1 | 4 | 7,
+  trainerName: string,
+  now = Date.now()
+): GameState {
+  const cleanName = trainerName.trim().slice(0, 12) || '真新镇训练家';
+  const sp = POKEDEX[speciesId];
+  const starter = {
+    uid: nextUid('mon'),
+    speciesId,
+    level: 5,
+    exp: 0,
+    shiny: false,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    caughtAt: now,
+    caughtRegion: 'kanto' as const,
+    locked: true,
+  };
+  const pika = {
+    uid: nextUid('mon'),
+    speciesId: 25,
+    level: 4,
+    exp: 0,
+    shiny: false,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    caughtAt: now,
+    caughtRegion: 'kanto' as const,
+    locked: true,
+  };
+  const next: GameState = {
+    ...state,
+    trainerName: cleanName,
+    starterChosen: true,
+    collection: [starter, pika],
+    partyUids: [starter.uid, pika.uid],
+    buddyUid: starter.uid,
+    pokedex: {
+      [speciesId]: { seen: true, caught: true, shinyCaught: false, count: 1 },
+      25: { seen: true, caught: true, shinyCaught: false, count: 1 },
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🔴 【${cleanName}】领取了初始伙伴【${sp.name}】与【皮卡丘】，踏上六大地区宝可梦大师之旅！`,
+      now
+    ),
+  };
+  next.battle = spawnWildBattle(next);
+  return next;
+}
+
+export function getMissionClaimKey(missionId: string, now = Date.now()): string {
+  const m = MISSION_MAP[missionId];
+  if (m?.category === 'daily') return `${getTodayDateKey(now)}:${missionId}`;
+  return missionId;
+}
+
+export function claimMissionReward(state: GameState, missionId: string, now = Date.now()): GameState {
+  const m = MISSION_MAP[missionId];
+  if (!m) return state;
+  const key = getMissionClaimKey(missionId, now);
+  const claimed = state.claimedMissions ?? [];
+  if (claimed.includes(key)) return state;
+  const prog = getMissionProgress(state, m, now);
+  if (!prog.completed) return state;
+
+  const r = m.reward;
+  const nextBalls = { ...state.balls };
+  if (r.balls) {
+    for (const [bid, qty] of Object.entries(r.balls) as Array<[BallId, number]>) {
+      nextBalls[bid] = (nextBalls[bid] ?? 0) + qty;
+    }
+  }
+  const nextBerries = { ...state.berries };
+  if (r.berries) {
+    for (const [bid, qty] of Object.entries(r.berries) as Array<[BerryId, number]>) {
+      nextBerries[bid] = (nextBerries[bid] ?? 0) + qty;
+    }
+  }
+
+  return {
+    ...state,
+    coins: state.coins + (r.coins ?? 0),
+    stardust: state.stardust + (r.stardust ?? 0),
+    raidTickets: Math.min(20, state.raidTickets + (r.raidTickets ?? 0)),
+    supremeGems: state.supremeGems + (r.supremeGems ?? 0),
+    balls: nextBalls,
+    berries: nextBerries,
+    claimedMissions: [...claimed, key],
+    logs: pushLog(
+      state.logs,
+      'gym',
+      `🎁 领取【${m.title}】奖励：${formatMissionReward(r)}！`,
+      now
+    ),
+  };
+}
+
+export function claimAllMissionRewards(state: GameState, now = Date.now()): GameState {
+  let cur = state;
+  for (const m of ALL_MISSIONS) {
+    cur = claimMissionReward(cur, m.id, now);
+  }
+  return cur;
 }

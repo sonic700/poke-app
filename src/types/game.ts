@@ -137,9 +137,19 @@ export interface AutoCatchSettings {
   rareBall: BallId;
 }
 
+export interface DailyProgress {
+  dateKey: string;
+  battlesWon: number;
+  catches: number;
+  raidsWon: number;
+  berriesUsed: number;
+  gymsWon: number;
+}
+
 export interface GameState {
   version: number;
   trainerName: string;
+  starterChosen?: boolean;
   startedAt: number;
   lastTickAt: number;
   gameSpeed: 1 | 2;
@@ -188,6 +198,8 @@ export interface GameState {
     totalShinies: number;
     totalRaidsWon: number;
   };
+  daily?: DailyProgress;
+  claimedMissions?: string[];
 
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;

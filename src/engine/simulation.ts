@@ -2,6 +2,7 @@ import { ALL_WEATHERS, BALLS, BERRIES, WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
+import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
 import type {
   ActiveBattle,
   BallId,
@@ -284,6 +285,7 @@ export function registerCapture(
     }
   }
 
+  const nextDaily = ensureTodayDailyProgress(state.daily, now);
   return {
     wasNewDex,
     wasFusion,
@@ -293,6 +295,7 @@ export function registerCapture(
       partyUids: nextParty,
       pokedex: nextPokedex,
       stardust: state.stardust + bonusStardust,
+      daily: { ...nextDaily, catches: nextDaily.catches + 1 },
       stats: {
         ...state.stats,
         totalCaught: state.stats.totalCaught + 1,
@@ -498,27 +501,36 @@ export function stepGameState(
     const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * 0.28 : 1.0;
 
     const hit = calculateDamage(
-      { types: pStats.types, attack: pStats.attack, level: activeMon.level },
+      { speciesId: activeMon.speciesId, types: pStats.types, attack: pStats.attack, level: activeMon.level },
       { types: activeEnemy.types, defense: activeEnemy.defense },
       weather,
-      raidMult * teamAssistMult
+      raidMult * teamAssistMult,
+      rng
     );
     activeEnemy.hp = Math.max(0, activeEnemy.hp - hit.damage);
+    if (hit.drainPct > 0) {
+      const heal = Math.max(2, Math.round(hit.damage * hit.drainPct));
+      battle.partyHp[battle.activeSlot] = Math.min(
+        battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp,
+        (battle.partyHp[battle.activeSlot] ?? 0) + heal
+      );
+    }
     battle.lastPlayerHitAt = now;
     battle.nextPlayerAttackMs = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
 
+    const critTag = hit.isCrit ? '💥暴击 ' : '';
     if (hit.mult >= 4) {
-      battle.lastEffectText = `${hit.moveName} · 4× 超级绝佳! -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 4× 超级绝佳! -${hit.damage}`;
       battle.lastEffectColor = '#fde047';
     } else if (hit.mult >= 2) {
-      battle.lastEffectText = `${hit.moveName} · 效果绝佳! -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 效果绝佳! -${hit.damage}`;
       battle.lastEffectColor = '#4ade80';
     } else if (hit.mult <= 0.5) {
-      battle.lastEffectText = `${hit.moveName} · 效果微弱 -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 效果微弱 -${hit.damage}`;
       battle.lastEffectColor = '#94a3b8';
     } else {
-      battle.lastEffectText = `${hit.moveName} -${hit.damage}`;
-      battle.lastEffectColor = '#f8fafc';
+      battle.lastEffectText = `${critTag}${hit.moveName} -${hit.damage}`;
+      battle.lastEffectColor = hit.isCrit ? '#fde047' : '#f8fafc';
     }
   }
 
@@ -528,10 +540,11 @@ export function stepGameState(
     const pStats = computePokemonStats(activeMon);
     const enemyDmgScale = battle.kind === 'wild' ? 0.52 : battle.kind.startsWith('raid') ? 0.88 : 0.78;
     const hit = calculateDamage(
-      { types: activeEnemy.types, attack: activeEnemy.attack, level: activeEnemy.level },
+      { speciesId: activeEnemy.speciesId, types: activeEnemy.types, attack: activeEnemy.attack, level: activeEnemy.level },
       { types: pStats.types, defense: pStats.defense },
       weather,
-      enemyDmgScale
+      enemyDmgScale,
+      rng
     );
     battle.partyHp[battle.activeSlot] = Math.max(0, (battle.partyHp[battle.activeSlot] ?? 0) - hit.damage);
     battle.lastEnemyHitAt = now;
@@ -580,6 +593,8 @@ export function stepGameState(
     }
 
     // Whole encounter / Gym / Raid WON!
+    const dailyCur = ensureTodayDailyProgress(state.daily, now);
+    state.daily = { ...dailyCur, battlesWon: dailyCur.battlesWon + 1 };
     state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
 
     if (battle.kind === 'wild') {
@@ -625,10 +640,12 @@ export function stepGameState(
           nextCleared = [...nextCleared, gym.regionId];
           extraMsg = ' 🎉 已解禁下一大地区冒险！';
         }
+        const dNow = ensureTodayDailyProgress(state.daily, now);
         state = {
           ...state,
           defeatedGymIds: nextGyms,
           clearedRegions: nextCleared,
+          daily: { ...dNow, gymsWon: dNow.gymsWon + 1 },
           coins: state.coins + gym.rewardCoins,
           stardust: state.stardust + gym.rewardStardust,
           balls: {
@@ -657,11 +674,13 @@ export function stepGameState(
       if (raid) {
         const megaDef = MEGA_FORMS[raid.megaId];
         const newStone = !state.ownedMegaStones.includes(raid.megaId);
+        const dNow = ensureTodayDailyProgress(state.daily, now);
         state = {
           ...state,
           ownedMegaStones: newStone ? [...state.ownedMegaStones, raid.megaId] : state.ownedMegaStones,
           coins: state.coins + raid.rewardCoins,
           stardust: state.stardust + raid.rewardStardust,
+          daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
@@ -681,16 +700,21 @@ export function stepGameState(
     if (battle.kind === 'raid_legendary') {
       const raid = LEGENDARY_RAIDS.find((r) => r.id === battle.raidId);
       if (raid) {
+        const dailyBonus = getRaidDailyBonuses(raid.id, now);
+        const rCoins = raid.rewardCoins * dailyBonus.rewardMult;
+        const rDust = raid.rewardStardust * dailyBonus.rewardMult;
+        const dNow = ensureTodayDailyProgress(state.daily, now);
         state = {
           ...state,
-          coins: state.coins + raid.rewardCoins,
-          stardust: state.stardust + raid.rewardStardust,
+          coins: state.coins + rCoins,
+          stardust: state.stardust + rDust,
           supremeGems: state.supremeGems + raid.rewardSupremeGems,
+          daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
             'raid',
-            `🔥 【传说团体战胜利】击破【${activeEnemy.name}】！+${raid.rewardCoins}金币 +${raid.rewardStardust}星尘${
+            `🔥 【传说团体战胜利${dailyBonus.isRewardBoost ? '·今日2×奖励' : ''}】击破【${activeEnemy.name}】！+${rCoins}金币 +${rDust}星尘${
               raid.rewardSupremeGems > 0 ? ` +${raid.rewardSupremeGems} 至尊宝石` : ''
             }，正在投球收服！`,
             now
@@ -847,11 +871,13 @@ export function startGymBattle(state: GameState, gymId: string): GameState {
 export function startLegendaryRaid(
   state: GameState,
   raidId: string,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  now: number = Date.now()
 ): GameState {
   const raid = LEGENDARY_RAIDS.find((r) => r.id === raidId);
   if (!raid || state.raidTickets < raid.ticketCost) return state;
-  const shiny = rng() < computeShinyChance(state, raid.regionId) * 2.5;
+  const dailyBonus = getRaidDailyBonuses(raid.id, now);
+  const shiny = rng() < computeShinyChance(state, raid.regionId) * 2.5 * dailyBonus.shinyMult;
   const enemy = buildEnemyUnit(
     raid.speciesId,
     raid.level,

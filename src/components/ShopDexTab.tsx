@@ -1,4 +1,4 @@
-import { BookOpen, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload } from 'lucide-react';
+import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload, Volume2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   BALL_ORDER,
@@ -13,6 +13,13 @@ import { POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
 import { countRegionDex, countTotalDex } from '../engine/stats';
 import { exportSaveCode } from '../engine/storage';
+import {
+  getAppInfo,
+  saveUpdateConfig,
+  triggerCheckUpdate,
+  triggerDownloadAndInstall,
+  type UpdateCheckResult,
+} from '../engine/updater';
 import type {
   AutoCatchSettings,
   BallId,
@@ -25,6 +32,12 @@ import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
 interface ShopDexTabProps {
   state: GameState;
+  updateCheck: UpdateCheckResult | null;
+  updateChecking: boolean;
+  downloadProgress: { percent: number; text: string } | null;
+  updateMessage: string | null;
+  onStartCheckUpdate: () => void;
+  onToggleSound: () => void;
   onBuyBall: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
@@ -37,6 +50,12 @@ interface ShopDexTabProps {
 
 export function ShopDexTab({
   state,
+  updateCheck,
+  updateChecking,
+  downloadProgress,
+  updateMessage,
+  onStartCheckUpdate,
+  onToggleSound,
   onBuyBall,
   onBuyBerry,
   onActivateBerry,
@@ -51,6 +70,8 @@ export function ShopDexTab({
   const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [repoSource, setRepoSource] = useState(() => getAppInfo().source);
+  const appInfo = getAppInfo();
 
   const totalDex = countTotalDex(state);
   const activeRegDef = REGIONS.find((r) => r.id === dexRegion) ?? REGIONS[0];
@@ -342,6 +363,72 @@ export function ShopDexTab({
       {/* ===== AUTO-CATCH SETTINGS & SAVE BACKUP ===== */}
       {sub === 'settings' && (
         <>
+          <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
+            <div className="font-black text-amber-200">☁️ 在线自动更新 & 音效</div>
+            <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <span>当前版本</span>
+              <span className="font-bold text-amber-300 tabular-nums">
+                v{appInfo.versionName} (code {appInfo.versionCode})
+              </span>
+            </div>
+            <label className="flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-200">
+              <span className="flex items-center gap-1">
+                <Volume2 className="w-3.5 h-3.5 text-sky-300" />
+                启用宝可梦战斗/抓捕/闪光音效
+              </span>
+              <input type="checkbox" checked={state.soundEnabled} onChange={onToggleSound} />
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={repoSource}
+                onChange={(e) => setRepoSource(e.target.value)}
+                placeholder={`更新源（默认 ${appInfo.defaultSource}）`}
+                className="flex-1 min-w-0 px-2 py-1.5 rounded-xl bg-black/50 border border-white/10 text-[10px] text-slate-200"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  saveUpdateConfig(repoSource.trim(), '');
+                  setSaveMsg('已保存更新源配置。');
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[10px] font-bold text-slate-200 shrink-0"
+              >
+                保存
+              </button>
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={updateChecking}
+                onClick={() => {
+                  onStartCheckUpdate();
+                  void triggerCheckUpdate();
+                }}
+                className="flex-1 py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 disabled:opacity-45 text-sky-200 font-bold flex items-center justify-center gap-1 active:scale-95"
+              >
+                <CloudDownload className="w-3.5 h-3.5" />
+                {updateChecking ? '检查中...' : '检查更新'}
+              </button>
+              {updateCheck?.hasUpdate && (
+                <button
+                  type="button"
+                  onClick={() => triggerDownloadAndInstall()}
+                  className="flex-1 py-2 rounded-xl bg-amber-400 text-slate-950 font-black active:scale-95"
+                >
+                  一键更新 v{updateCheck.info?.versionName}
+                </button>
+              )}
+            </div>
+            {(downloadProgress || updateMessage || updateCheck?.errorMessage) && (
+              <div className="text-[10px] text-amber-200 leading-snug">
+                {downloadProgress
+                  ? `${downloadProgress.text} (${downloadProgress.percent}%)`
+                  : updateMessage ?? updateCheck?.errorMessage}
+              </div>
+            )}
+          </section>
+
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
             <div className="font-black text-amber-200">🤖 自动挂机抓宠规则</div>
             {(

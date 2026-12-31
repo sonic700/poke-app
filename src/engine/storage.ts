@@ -1,4 +1,5 @@
 import type { GameState } from '../types/game';
+import { createEmptyDailyProgress } from './missions';
 import { nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
@@ -34,6 +35,7 @@ export function createInitialGameState(now = Date.now()): GameState {
   const base: GameState = {
     version: 1,
     trainerName: '真新镇训练家',
+    starterChosen: false,
     startedAt: now,
     lastTickAt: now,
     gameSpeed: 1,
@@ -115,6 +117,8 @@ export function createInitialGameState(now = Date.now()): GameState {
       totalShinies: 0,
       totalRaidsWon: 0,
     },
+    daily: createEmptyDailyProgress(now),
+    claimedMissions: [],
 
     logs: [
       {
@@ -153,6 +157,9 @@ export function loadGameState(): GameState {
     const merged: GameState = {
       ...fresh,
       ...parsed,
+      starterChosen: parsed.starterChosen ?? true,
+      claimedMissions: parsed.claimedMissions ?? [],
+      daily: parsed.daily ?? createEmptyDailyProgress(),
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
@@ -187,6 +194,9 @@ export function importSaveCode(code: string): GameState | null {
     const merged: GameState = {
       ...fresh,
       ...parsed,
+      starterChosen: parsed.starterChosen ?? true,
+      claimedMissions: parsed.claimedMissions ?? [],
+      daily: parsed.daily ?? createEmptyDailyProgress(),
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },

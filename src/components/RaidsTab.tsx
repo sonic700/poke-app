@@ -5,6 +5,7 @@ import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
+import { getDailyFeaturedRaids } from '../engine/missions';
 import { computeCaptureChancePct, getRegionBadges, isRegionUnlocked } from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
@@ -26,6 +27,9 @@ export function RaidsTab({
 }: RaidsTabProps) {
   const [tab, setTab] = useState<'legendary' | 'mega'>('legendary');
   const kalosCleared = state.clearedRegions.includes('kalos');
+  const dailyFeatured = getDailyFeaturedRaids();
+  const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
+  const shinyBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.shinyBoostRaidId);
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
@@ -51,6 +55,37 @@ export function RaidsTab({
           <Ticket className="w-3 h-3" />
           买券(450金)
         </button>
+      </section>
+
+      {/* Daily Featured Legendary Raid Rotation */}
+      <section className="rounded-2xl p-2.5 bg-gradient-to-r from-amber-950/60 via-slate-900 to-fuchsia-950/55 border border-amber-400/40">
+        <div className="text-[10.5px] font-black text-amber-200 mb-1.5">
+          🌟 今日限定传说轮换（每日 00:00 自动刷新）
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 text-[9.5px]">
+          {rewardBoostRaid && (
+            <div className="p-1.5 rounded-xl bg-black/40 border border-amber-400/35 flex items-center gap-1.5 min-w-0">
+              <PokemonSprite speciesId={rewardBoostRaid.speciesId} megaId={rewardBoostRaid.megaId} size={32} />
+              <div className="min-w-0">
+                <div className="text-amber-300 font-black">🔥 今日 2× 奖励</div>
+                <div className="text-white font-bold truncate">
+                  {rewardBoostRaid.megaId ? MEGA_FORMS[rewardBoostRaid.megaId].name : POKEDEX[rewardBoostRaid.speciesId]?.name}
+                </div>
+              </div>
+            </div>
+          )}
+          {shinyBoostRaid && (
+            <div className="p-1.5 rounded-xl bg-black/40 border border-fuchsia-400/35 flex items-center gap-1.5 min-w-0">
+              <PokemonSprite speciesId={shinyBoostRaid.speciesId} megaId={shinyBoostRaid.megaId} size={32} shiny />
+              <div className="min-w-0">
+                <div className="text-fuchsia-300 font-black">✨ 今日 3× 闪光</div>
+                <div className="text-white font-bold truncate">
+                  {shinyBoostRaid.megaId ? MEGA_FORMS[shinyBoostRaid.megaId].name : POKEDEX[shinyBoostRaid.speciesId]?.name}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Sub-tab Switcher */}
@@ -99,6 +134,8 @@ export function RaidsTab({
             );
             const canFight = unlocked && state.raidTickets >= raid.ticketCost;
             const types = mega ? mega.types : sp.types;
+            const isDailyReward = raid.id === dailyFeatured.legendaryRaidId;
+            const isDailyShiny = raid.id === dailyFeatured.shinyBoostRaidId;
 
             return (
               <div
@@ -106,7 +143,9 @@ export function RaidsTab({
                 className={`rounded-2xl p-2.5 border transition ${
                   raid.tier === 'legendary_mega'
                     ? 'bg-gradient-to-r from-purple-950/60 via-slate-900 to-amber-950/45 border-amber-400/55'
-                    : 'poke-card'
+                    : isDailyReward || isDailyShiny
+                      ? 'bg-gradient-to-r from-amber-950/45 via-slate-900 to-fuchsia-950/35 border-amber-400/50'
+                      : 'poke-card'
                 } ${!unlocked ? 'opacity-55' : ''}`}
               >
                 <div className="flex items-start gap-2.5">
@@ -114,18 +153,29 @@ export function RaidsTab({
                     <PokemonSprite
                       speciesId={raid.speciesId}
                       megaId={raid.megaId}
+                      shiny={isDailyShiny}
                       size={56}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1 min-w-0">
+                      <div className="flex items-center gap-1 min-w-0 flex-wrap">
                         <span className="text-xs font-black text-white truncate">
                           {mega ? mega.name : sp.name}
                         </span>
                         <span className="text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
                           Lv.{raid.level}
                         </span>
+                        {isDailyReward && (
+                          <span className="px-1 py-[0.5px] rounded bg-amber-400 text-slate-950 text-[8px] font-black shrink-0">
+                            今日2×奖
+                          </span>
+                        )}
+                        {isDailyShiny && (
+                          <span className="px-1 py-[0.5px] rounded bg-fuchsia-400 text-slate-950 text-[8px] font-black shrink-0">
+                            ✨3×闪光
+                          </span>
+                        )}
                         {caught && (
                           <span className="px-1 py-[0.5px] rounded bg-emerald-500/20 text-emerald-300 text-[8px] font-bold shrink-0">
                             已收服

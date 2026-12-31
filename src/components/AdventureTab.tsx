@@ -1,4 +1,4 @@
-import { Award, FastForward, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { Award, FastForward, Gift, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
@@ -12,10 +12,13 @@ import {
   getNextUndefeatedGym,
 } from '../engine/stats';
 import type { BallId, BerryId, GameState } from '../types/game';
+import { BattleStageBackdrop } from './BattleStageBackdrop';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
 interface AdventureTabProps {
   state: GameState;
+  claimableMissionsCount?: number;
+  onOpenMissions?: () => void;
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
   onActivateBerry: (berryId: BerryId) => void;
@@ -37,6 +40,8 @@ const LOG_COLOR: Record<string, string> = {
 
 export function AdventureTab({
   state,
+  claimableMissionsCount = 0,
+  onOpenMissions,
   onChallengeGym,
   onAutoCounterTeam,
   onActivateBerry,
@@ -103,7 +108,22 @@ export function AdventureTab({
           </div>
         </button>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {onOpenMissions && (
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              className="relative px-2 py-1.5 rounded-xl bg-amber-400/18 border border-amber-400/45 text-[10px] font-black text-amber-200 flex items-center gap-0.5 active:scale-95"
+            >
+              <Gift className="w-3 h-3" />
+              任务
+              {claimableMissionsCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                  {claimableMissionsCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleSpeed}
@@ -128,6 +148,13 @@ export function AdventureTab({
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">
+        <BattleStageBackdrop
+          weather={weather}
+          regionId={state.activeRegionId}
+          isBoss={Boolean(battle && battle.kind !== 'wild')}
+          isShiny={Boolean(enemy?.shiny)}
+        />
+        <div className="relative z-10">
         {/* Stage Header */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 font-bold text-slate-200 truncate">
@@ -393,6 +420,7 @@ export function AdventureTab({
               </div>
             );
           })}
+        </div>
         </div>
       </section>
 

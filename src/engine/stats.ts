@@ -1,4 +1,5 @@
 import { BALLS } from '../data/items';
+import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
@@ -176,27 +177,48 @@ export function computeCaptureChancePct(
 }
 
 export function calculateDamage(
-  attacker: { types: PokemonType[]; attack: number; level: number },
+  attacker: { speciesId?: number; types: PokemonType[]; attack: number; level: number },
   defender: { types: PokemonType[]; defense: number },
   weather: WeatherType,
-  bonusMult = 1.0
-): { damage: number; mult: number; moveName: string; attackType: PokemonType } {
-  const best = bestAttackType(attacker.types, defender.types);
-  const stab = attacker.types.includes(best.type) ? 1.35 : 1.0;
-  const wMult = weatherDamageMult(best.type, weather);
+  bonusMult = 1.0,
+  rng: () => number = Math.random
+): {
+  damage: number;
+  mult: number;
+  moveName: string;
+  attackType: PokemonType;
+  isCrit: boolean;
+  drainPct: number;
+} {
+  const picked = pickBestMoveForTarget(
+    attacker.speciesId ?? 0,
+    attacker.types,
+    attacker.level,
+    defender.types
+  );
+  const wMult = weatherDamageMult(picked.move.type, weather);
   const levelFactor = 0.65 + attacker.level * 0.018;
+  const powerScale = picked.move.power / 80;
+  const critChance = 0.06 + (picked.move.critBonus ?? 0);
+  const isCrit = rng() < critChance;
+  const critMult = isCrit ? 1.45 : 1.0;
+
   const raw =
     ((attacker.attack * levelFactor) / Math.max(12, defender.defense * 0.68)) *
     12 *
-    stab *
-    best.mult *
+    powerScale *
+    picked.stab *
+    picked.effectiveness *
     wMult *
+    critMult *
     bonusMult;
   return {
     damage: Math.max(2, Math.round(raw)),
-    mult: best.mult,
-    moveName: best.moveName,
-    attackType: best.type,
+    mult: picked.effectiveness,
+    moveName: picked.move.name,
+    attackType: picked.move.type,
+    isCrit,
+    drainPct: picked.move.drainPct ?? 0,
   };
 }
 
