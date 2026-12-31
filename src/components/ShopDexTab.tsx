@@ -12,6 +12,7 @@ import {
 import { POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
 import { countRegionDex, countTotalDex } from '../engine/stats';
+import { playVolumePreviewSfx, setMasterVolume } from '../engine/soundFx';
 import { exportSaveCode } from '../engine/storage';
 import {
   getAppInfo,
@@ -38,6 +39,7 @@ interface ShopDexTabProps {
   updateMessage: string | null;
   onStartCheckUpdate: () => void;
   onToggleSound: () => void;
+  onSetSoundVolume: (vol: number) => void;
   onRenameTrainer: (name: string) => void;
   onBuyBall: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
@@ -57,6 +59,7 @@ export function ShopDexTab({
   updateMessage,
   onStartCheckUpdate,
   onToggleSound,
+  onSetSoundVolume,
   onRenameTrainer,
   onBuyBall,
   onBuyBerry,
@@ -416,6 +419,38 @@ export function ShopDexTab({
               </span>
               <input type="checkbox" checked={state.soundEnabled} onChange={onToggleSound} />
             </label>
+            <div className="flex flex-col gap-1.5 rounded-xl bg-black/35 border border-white/8 p-2">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="font-bold text-slate-300">音效音量</span>
+                <span className="font-black text-amber-300 tabular-nums">
+                  {Math.round((state.soundEnabled ? state.soundVolume : 0) * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round((state.soundEnabled ? state.soundVolume : 0) * 100)}
+                  onChange={(e) => onSetSoundVolume(Number(e.target.value) / 100)}
+                  aria-label="设置页音效音量滑块"
+                  className="flex-1 min-w-0 accent-sky-400 h-2 rounded-lg bg-slate-800 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  disabled={!state.soundEnabled || state.soundVolume <= 0}
+                  onClick={() => {
+                    const vol = state.soundEnabled ? state.soundVolume : 0;
+                    setMasterVolume(vol);
+                    playVolumePreviewSfx();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[10px] font-black text-amber-200 shrink-0 active:scale-95"
+                >
+                  试听
+                </button>
+              </div>
+            </div>
             <div className="flex gap-1.5">
               <input
                 type="text"

@@ -130,6 +130,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     ],
     pendingOfflineReport: null,
     soundEnabled: true,
+    soundVolume: 0.7,
   };
 
   base.battle = spawnWildBattle(base);
@@ -166,6 +167,10 @@ export function loadGameState(): GameState {
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
       stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      soundVolume:
+        typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
+          ? Math.max(0, Math.min(1, parsed.soundVolume))
+          : 0.7,
       pendingOfflineReport: null,
     };
     if (!merged.battle) merged.battle = spawnWildBattle(merged);
@@ -203,6 +208,10 @@ export function importSaveCode(code: string): GameState | null {
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
       stats: { ...fresh.stats, ...(parsed.stats ?? {}) },
+      soundVolume:
+        typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
+          ? Math.max(0, Math.min(1, parsed.soundVolume))
+          : 0.7,
       pendingOfflineReport: null,
     };
     merged.battle = spawnWildBattle(merged);

@@ -10,6 +10,24 @@ interface WebkitWindow extends Window {
 }
 
 let sharedCtx: AudioContext | null = null;
+let masterGainNode: GainNode | null = null;
+let masterVolume = 0.7;
+
+export function setMasterVolume(vol: number): void {
+  const clamped = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7;
+  masterVolume = clamped;
+  if (masterGainNode && sharedCtx) {
+    try {
+      masterGainNode.gain.setValueAtTime(clamped, sharedCtx.currentTime);
+    } catch {
+      masterGainNode.gain.value = clamped;
+    }
+  }
+}
+
+export function getMasterVolume(): number {
+  return masterVolume;
+}
 
 function getAudioContext(): AudioContext | null {
   try {
@@ -18,6 +36,9 @@ function getAudioContext(): AudioContext | null {
       const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
       if (!Ctor) return null;
       sharedCtx = new Ctor();
+      masterGainNode = sharedCtx.createGain();
+      masterGainNode.gain.value = masterVolume;
+      masterGainNode.connect(sharedCtx.destination);
     }
     if (sharedCtx.state === 'suspended') {
       void sharedCtx.resume().catch(() => {});
@@ -38,6 +59,7 @@ interface ToneOptions {
 }
 
 function scheduleTone(ctx: AudioContext, opts: ToneOptions): void {
+  if (masterVolume <= 0.001) return;
   const now = ctx.currentTime + (opts.startOffset ?? 0);
   const osc = ctx.createOscillator();
   const env = ctx.createGain();
@@ -53,10 +75,25 @@ function scheduleTone(ctx: AudioContext, opts: ToneOptions): void {
   env.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
 
   osc.connect(env);
-  env.connect(ctx.destination);
+  env.connect(masterGainNode ?? ctx.destination);
 
   osc.start(now);
   osc.stop(now + opts.duration + 0.015);
+}
+
+/**
+ * Short, pleasant 2-note chime for volume preview in HUD/Settings.
+ */
+export function playVolumePreviewSfx(): void {
+  if (masterVolume <= 0.001) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    scheduleTone(ctx, { type: 'triangle', freqStart: 523.25, startOffset: 0, duration: 0.09, gain: 0.14 });
+    scheduleTone(ctx, { type: 'square', freqStart: 783.99, startOffset: 0.08, duration: 0.15, gain: 0.1 });
+  } catch {
+    // ignore audio errors silently
+  }
 }
 
 /**

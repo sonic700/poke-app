@@ -1,4 +1,4 @@
-import { BookOpen, CloudDownload, Compass, Flame, Gift, ShoppingBag, Swords, Users } from 'lucide-react';
+import { BookOpen, CloudDownload, Compass, Flame, Gift, ShoppingBag, Swords, Users, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureTab } from './components/AdventureTab';
 import { MapTab } from './components/MapTab';
@@ -43,6 +43,8 @@ import {
   playEvolutionSfx,
   playShinySparkleSfx,
   playVictoryFanfareSfx,
+  playVolumePreviewSfx,
+  setMasterVolume,
 } from './engine/soundFx';
 import { countTotalDex, getCurrentLevelCap } from './engine/stats';
 import {
@@ -75,6 +77,7 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
   const [missionsOpen, setMissionsOpen] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
 
   // Multi-mirror GitHub OTA auto-update state
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
@@ -87,6 +90,32 @@ export default function App() {
   const lastTickRef = useRef<number>(Date.now());
   const starterOpenRef = useRef(state.starterChosen === false);
   starterOpenRef.current = state.starterChosen === false;
+
+  // Sync master Web Audio volume with state
+  const effectiveVolume = state.soundEnabled ? state.soundVolume : 0;
+  useEffect(() => {
+    setMasterVolume(effectiveVolume);
+  }, [effectiveVolume]);
+
+  const handleSetVolume = (vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setState((prev) => ({
+      ...prev,
+      soundVolume: clamped,
+      soundEnabled: clamped > 0,
+    }));
+  };
+
+  const handleToggleSound = () => {
+    setState((prev) => {
+      const nextEnabled = !prev.soundEnabled;
+      return {
+        ...prev,
+        soundEnabled: nextEnabled,
+        soundVolume: nextEnabled && prev.soundVolume <= 0 ? 0.7 : prev.soundVolume,
+      };
+    });
+  };
 
   // Subscribe to native OTA updater bridge & run silent startup check
   useEffect(() => {
@@ -243,7 +272,7 @@ export default function App() {
       <div className="w-full max-w-[412px] h-full flex flex-col bg-[#0b101b] border-x border-white/8 shadow-2xl overflow-hidden">
         {/* Top Trainer HUD */}
         <header
-          className="shrink-0 px-3 pb-2 bg-gradient-to-r from-[#121a2d] via-[#152038] to-[#1a1830] border-b border-white/10"
+          className="relative shrink-0 px-3 pb-2 bg-gradient-to-r from-[#121a2d] via-[#152038] to-[#1a1830] border-b border-white/10"
           style={{ paddingTop: 'max(var(--safe-top), 10px)' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -269,7 +298,27 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setVolumeOpen((v) => !v)}
+                aria-label="调节音量"
+                className={`p-1.5 rounded-xl border active:scale-95 ${
+                  volumeOpen
+                    ? 'bg-sky-400/25 border-sky-400/65 text-sky-200'
+                    : effectiveVolume <= 0
+                      ? 'bg-slate-800/70 border-white/15 text-slate-400'
+                      : 'bg-sky-400/15 border-sky-400/40 text-sky-200'
+                }`}
+              >
+                {effectiveVolume <= 0 ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : effectiveVolume <= 0.5 ? (
+                  <Volume1 className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setMissionsOpen(true)}
@@ -290,6 +339,86 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {/* Quick Volume Popover */}
+        {volumeOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setVolumeOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="relative z-50 mx-3 mt-1.5 -mb-1 rounded-2xl border border-sky-400/40 bg-[#121a2e]/98 p-3 shadow-[0_14px_36px_rgba(0,0,0,0.65)]">
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-black text-sky-200 flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" />
+                  游戏音效音量
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-black text-amber-300 tabular-nums">
+                    {Math.round(effectiveVolume * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleSound}
+                    className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold active:scale-95 ${
+                      effectiveVolume <= 0
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                        : 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                    }`}
+                  >
+                    {effectiveVolume <= 0 ? '取消静音' : '静音'}
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(effectiveVolume * 100)}
+                onChange={(e) => handleSetVolume(Number(e.target.value) / 100)}
+                aria-label="音效音量滑块"
+                className="w-full accent-sky-400 h-2 rounded-lg bg-slate-800 cursor-pointer"
+              />
+              <div className="mt-2 flex items-center gap-1">
+                {[
+                  { label: '静音', val: 0 },
+                  { label: '30%', val: 0.3 },
+                  { label: '60%', val: 0.6 },
+                  { label: '100%', val: 1 },
+                ].map((preset) => {
+                  const active = Math.abs(effectiveVolume - preset.val) < 0.02;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => handleSetVolume(preset.val)}
+                      className={`flex-1 py-1 rounded-lg border text-[10px] font-bold active:scale-95 ${
+                        active
+                          ? 'bg-sky-400/25 border-sky-400/65 text-sky-100'
+                          : 'bg-black/35 border-white/10 text-slate-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={effectiveVolume <= 0}
+                  onClick={() => {
+                    setMasterVolume(effectiveVolume);
+                    playVolumePreviewSfx();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[10px] font-black text-amber-200 active:scale-95 shrink-0"
+                >
+                  🔊 试听
+                </button>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Silent Startup OTA Update Notification Banner */}
         {updateCheck?.success && updateCheck.hasUpdate && updateCheck.info && (
@@ -399,9 +528,8 @@ export default function App() {
                 setUpdateChecking(true);
                 setUpdateMessage(null);
               }}
-              onToggleSound={() =>
-                setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
-              }
+              onToggleSound={handleToggleSound}
+              onSetSoundVolume={handleSetVolume}
               onRenameTrainer={(name) => setState((prev) => renameTrainer(prev, name))}
               onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}

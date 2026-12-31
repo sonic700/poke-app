@@ -204,4 +204,5 @@ export interface GameState {
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
   soundEnabled: boolean;
+  soundVolume: number;
 }
