@@ -34,6 +34,16 @@ export type UpgradeId =
   | 'ball_saver'
   | 'raid_power';
 
+export type HeldItemId =
+  | 'life_orb'
+  | 'choice_band'
+  | 'leftovers'
+  | 'amulet_coin'
+  | 'focus_sash'
+  | 'expert_belt'
+  | 'quick_claw'
+  | 'lucky_egg_item';
+
 export interface OwnedPokemon {
   uid: string;
   speciesId: number;
@@ -49,6 +59,8 @@ export interface OwnedPokemon {
   caughtAt: number;
   caughtRegion: RegionId;
   locked: boolean;
+  heldItem?: HeldItemId | null;
+  pokerus?: boolean;
 }
 
 export interface EnemyUnit {
@@ -227,6 +239,41 @@ export interface EliteState {
   highestTierCleared: number;
 }
 
+export interface UndergroundTile {
+  revealed: boolean;
+  reward: 'empty' | 'coins' | 'stardust' | 'fossil' | 'candy' | 'item' | 'gem';
+  fossilId?: string;
+  claimed?: boolean;
+}
+
+export interface UndergroundState {
+  energy: number;
+  energyCooldownMs: number;
+  layer: number;
+  grid: UndergroundTile[];
+  fossils: Record<string, number>;
+  totalDigs: number;
+  totalRevived: number;
+}
+
+export interface CandyFactoryState {
+  speedLevel: number;
+  storageLevel: number;
+  rareCandies: number;
+  expCandies: number;
+  progressMs: number;
+  totalProduced: number;
+}
+
+export interface GameCornerState {
+  tokens: number;
+  totalSpins: number;
+  jackpotsWon: number;
+  lastReels: string[];
+  lastPayout: number;
+  lastMessage: string;
+}
+
 export interface GameState {
   version: number;
   trainerName: string;
@@ -281,6 +328,10 @@ export interface GameState {
   safari: SafariState;
   battleTower: BattleTowerState;
   elite: EliteState;
+  heldItems: Partial<Record<HeldItemId, number>>;
+  underground: UndergroundState;
+  candyFactory: CandyFactoryState;
+  gameCorner: GameCornerState;
 
   stats: {
     totalBattles: number;

@@ -10,8 +10,10 @@ import {
   isRegionUnlocked,
 } from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
+import { GameCornerPanel } from './GameCornerPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { SafariZonePanel } from './SafariZonePanel';
+import { UndergroundPanel } from './UndergroundPanel';
 
 interface MapTabProps {
   state: GameState;
@@ -20,6 +22,12 @@ interface MapTabProps {
   onSummonWeather: (regionId: RegionId) => void;
   onEnterSafari: (regionId: RegionId) => void;
   onSafariAction: (action: 'ball' | 'bait' | 'mud' | 'next' | 'exit') => void;
+  onDigTile: (index: number, tool: 'pickaxe' | 'hammer') => void;
+  onNextUndergroundLayer: () => void;
+  onReviveFossil: (fossilId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
+  onBuyTokens: (coins: number) => void;
+  onSpinSlots: (bet: 10 | 50 | 100) => { reels: string[]; payout: number; isJackpot: boolean; message: string } | null;
+  onRedeemPrize: (prizeId: string) => void;
 }
 
 export function MapTab({
@@ -29,8 +37,14 @@ export function MapTab({
   onSummonWeather,
   onEnterSafari,
   onSafariAction,
+  onDigTile,
+  onNextUndergroundLayer,
+  onReviveFossil,
+  onBuyTokens,
+  onSpinSlots,
+  onRedeemPrize,
 }: MapTabProps) {
-  const [subTab, setSubTab] = useState<'routes' | 'safari'>('routes');
+  const [subTab, setSubTab] = useState<'routes' | 'safari' | 'underground' | 'casino'>('routes');
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
   const reg = REGION_MAP[viewRegion];
   const unlocked = isRegionUnlocked(state, viewRegion);
@@ -41,32 +55,51 @@ export function MapTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* Sub-tab Switcher: Region Routes vs Safari Zone */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* Sub-tab Switcher: Routes / Safari / Underground / Game Corner */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setSubTab('routes')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
             subTab === 'routes'
               ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
               : 'text-slate-400'
           }`}
         >
-          🗺 地区路线与道馆
+          🗺 路线
         </button>
         <button
           type="button"
           onClick={() => setSubTab('safari')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
             subTab === 'safari'
               ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
               : 'text-slate-400'
           }`}
         >
-          🌿 野生原野区
-          {state.safari?.activeRun
-            ? ` (球${state.safari.activeRun.ballsLeft})`
-            : ` (券${state.safari?.freePassesLeft ?? 2})`}
+          🌿 原野({state.safari?.activeRun ? state.safari.activeRun.ballsLeft : state.safari?.freePassesLeft ?? 2})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('underground')}
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+            subTab === 'underground'
+              ? 'bg-amber-500/22 border border-amber-400/55 text-amber-100'
+              : 'text-slate-400'
+          }`}
+        >
+          ⛏️ 挖矿({state.underground?.energy ?? 12})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('casino')}
+          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+            subTab === 'casino'
+              ? 'bg-fuchsia-500/22 border border-fuchsia-400/55 text-fuchsia-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🎰 游戏城
         </button>
       </div>
 
@@ -75,6 +108,20 @@ export function MapTab({
           state={state}
           onEnterSafari={onEnterSafari}
           onSafariAction={onSafariAction}
+        />
+      ) : subTab === 'underground' ? (
+        <UndergroundPanel
+          state={state}
+          onDigTile={onDigTile}
+          onNextLayer={onNextUndergroundLayer}
+          onReviveFossil={onReviveFossil}
+        />
+      ) : subTab === 'casino' ? (
+        <GameCornerPanel
+          state={state}
+          onBuyTokens={onBuyTokens}
+          onSpinSlots={onSpinSlots}
+          onRedeemPrize={onRedeemPrize}
         />
       ) : (
         <>

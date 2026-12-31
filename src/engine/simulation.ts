@@ -2,9 +2,12 @@ import { ALL_WEATHERS, BALLS, BERRIES, WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
+import { getShinyDexBonus, tickCandyFactory } from './candyFactory';
 import { advanceDaycareProgress } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
+import { partyHasAmuletCoin, rollAndSpreadPokerus } from './heldItems';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
+import { UNDERGROUND_MAX_ENERGY, UNDERGROUND_REGEN_MS } from './underground';
 import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
 import type {
   ActiveBattle,
@@ -104,7 +107,8 @@ function makeBattleShell(
 ): ActiveBattle {
   const party = getPartyPokemon(state);
   const eliteTier = state.elite?.highestTierCleared ?? 0;
-  const statsList = party.map((p) => computePokemonStats(p, eliteTier));
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const statsList = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
   const partyMaxHp = statsList.map((s) => s.maxHp);
   return {
     id: nextUid('btl'),
@@ -328,8 +332,15 @@ function awardPartyExp(
     if (!partySet.has(mon.uid)) return mon;
     if (mon.level >= cap) return mon; // Strict Gym Level Cap!
     const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
+    const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.45 : 1.0;
+    const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
     let level = mon.level;
-    let exp = mon.exp + Math.max(4, Math.round(baseExp * expShareMult * luckyEggMult * buddyMult));
+    let exp =
+      mon.exp +
+      Math.max(
+        4,
+        Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * heldExpMult * pokerusExpMult)
+      );
     let speciesId = mon.speciesId;
 
     while (level < cap && exp >= expForLevel(level)) {
@@ -423,6 +434,30 @@ export function stepGameState(
     state.wonderTradeCooldownMs = WONDER_TRADE_REGEN_MS;
   }
 
+  // 2c. Underground mining energy regeneration & Candy Factory passive production
+  if (state.underground) {
+    const curEnergy = state.underground.energy ?? UNDERGROUND_MAX_ENERGY;
+    if (curEnergy < UNDERGROUND_MAX_ENERGY) {
+      const nextCd = (state.underground.energyCooldownMs ?? UNDERGROUND_REGEN_MS) - rawDeltaMs;
+      if (nextCd <= 0) {
+        state.underground = {
+          ...state.underground,
+          energy: Math.min(UNDERGROUND_MAX_ENERGY, curEnergy + 1),
+          energyCooldownMs: UNDERGROUND_REGEN_MS,
+        };
+      } else {
+        state.underground = { ...state.underground, energyCooldownMs: nextCd };
+      }
+    } else {
+      state.underground = {
+        ...state.underground,
+        energy: curEnergy,
+        energyCooldownMs: UNDERGROUND_REGEN_MS,
+      };
+    }
+  }
+  state = tickCandyFactory(state, rawDeltaMs, rng);
+
   // Ensure an active battle exists
   const party = getPartyPokemon(state);
   if (party.length === 0) return state;
@@ -511,45 +546,63 @@ export function stepGameState(
 
   // Player Attack Turn
   const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
   if (battle.nextPlayerAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
     const activeMon = party[battle.activeSlot] ?? party[0];
-    const pStats = computePokemonStats(activeMon, eliteTier);
+    const pStats = computePokemonStats(activeMon, eliteTier, shinyDexMult);
     const isRaid = battle.kind === 'raid_legendary' || battle.kind === 'raid_mega';
     const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
     // In Raids, all alive teammates contribute 28% assist damage alongside the active attacker!
     const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
     const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * 0.28 : 1.0;
+    const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.28 : 1.0;
 
     const hit = calculateDamage(
       { speciesId: activeMon.speciesId, types: pStats.types, attack: pStats.attack, level: activeMon.level },
       { types: activeEnemy.types, defense: activeEnemy.defense },
       weather,
-      raidMult * teamAssistMult,
+      raidMult * teamAssistMult * lifeOrbMult,
       rng
     );
-    activeEnemy.hp = Math.max(0, activeEnemy.hp - hit.damage);
+    const finalDmg =
+      activeMon.heldItem === 'expert_belt' && hit.mult >= 2
+        ? Math.round(hit.damage * 1.25)
+        : hit.damage;
+    activeEnemy.hp = Math.max(0, activeEnemy.hp - finalDmg);
     if (hit.drainPct > 0) {
-      const heal = Math.max(2, Math.round(hit.damage * hit.drainPct));
+      const heal = Math.max(2, Math.round(finalDmg * hit.drainPct));
       battle.partyHp[battle.activeSlot] = Math.min(
         battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp,
         (battle.partyHp[battle.activeSlot] ?? 0) + heal
       );
     }
+    if (activeMon.heldItem === 'leftovers') {
+      const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
+      const heal = Math.max(1, Math.round(maxHpCur * 0.08));
+      battle.partyHp[battle.activeSlot] = Math.min(maxHpCur, (battle.partyHp[battle.activeSlot] ?? 0) + heal);
+    }
+    if (activeMon.heldItem === 'life_orb' && (battle.partyHp[battle.activeSlot] ?? 0) > 1) {
+      const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
+      const recoil = Math.max(1, Math.round(maxHpCur * 0.06));
+      battle.partyHp[battle.activeSlot] = Math.max(1, (battle.partyHp[battle.activeSlot] ?? 1) - recoil);
+    }
     battle.lastPlayerHitAt = now;
-    battle.nextPlayerAttackMs = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
+    const baseCd = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
+    battle.nextPlayerAttackMs =
+      activeMon.heldItem === 'quick_claw' ? Math.max(280, Math.round(baseCd * 0.8)) : baseCd;
 
     const critTag = hit.isCrit ? '💥暴击 ' : '';
     if (hit.mult >= 4) {
-      battle.lastEffectText = `${critTag}${hit.moveName} · 4× 超级绝佳! -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 4× 超级绝佳! -${finalDmg}`;
       battle.lastEffectColor = '#fde047';
     } else if (hit.mult >= 2) {
-      battle.lastEffectText = `${critTag}${hit.moveName} · 效果绝佳! -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 效果绝佳! -${finalDmg}`;
       battle.lastEffectColor = '#4ade80';
     } else if (hit.mult <= 0.5) {
-      battle.lastEffectText = `${critTag}${hit.moveName} · 效果微弱 -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} · 效果微弱 -${finalDmg}`;
       battle.lastEffectColor = '#94a3b8';
     } else {
-      battle.lastEffectText = `${critTag}${hit.moveName} -${hit.damage}`;
+      battle.lastEffectText = `${critTag}${hit.moveName} -${finalDmg}`;
       battle.lastEffectColor = hit.isCrit ? '#fde047' : '#f8fafc';
     }
   }
@@ -557,7 +610,7 @@ export function stepGameState(
   // Enemy Attack Turn (if still alive)
   if (battle.nextEnemyAttackMs <= 0 && activeEnemy && activeEnemy.hp > 0) {
     const activeMon = party[battle.activeSlot] ?? party[0];
-    const pStats = computePokemonStats(activeMon, eliteTier);
+    const pStats = computePokemonStats(activeMon, eliteTier, shinyDexMult);
     const enemyDmgScale =
       battle.kind === 'wild'
         ? 0.52
@@ -573,7 +626,13 @@ export function stepGameState(
       enemyDmgScale,
       rng
     );
-    battle.partyHp[battle.activeSlot] = Math.max(0, (battle.partyHp[battle.activeSlot] ?? 0) - hit.damage);
+    const curHp = battle.partyHp[battle.activeSlot] ?? 0;
+    const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
+    let nextHp = Math.max(0, curHp - hit.damage);
+    if (activeMon.heldItem === 'focus_sash' && curHp >= maxHpCur && nextHp <= 0) {
+      nextHp = 1;
+    }
+    battle.partyHp[battle.activeSlot] = nextHp;
     battle.lastEnemyHitAt = now;
     battle.nextEnemyAttackMs = Math.max(520, 960 - Math.min(240, activeEnemy.speed * 0.6));
 
@@ -631,9 +690,13 @@ export function stepGameState(
     state.daily = { ...dailyCur, battlesWon: dailyCur.battlesWon + 1 };
     state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
     state = advanceDaycareProgress(state, 1, rng, now);
+    state = rollAndSpreadPokerus(state, rng, now);
 
     if (battle.kind === 'wild') {
-      const coinGain = Math.round((14 + activeEnemy.level * 3.8) * getEliteBonuses(state).coinMult);
+      const amuletMult = partyHasAmuletCoin(state) ? 1.4 : 1.0;
+      const coinGain = Math.round(
+        (14 + activeEnemy.level * 3.8) * getEliteBonuses(state).coinMult * amuletMult
+      );
       const expGain = Math.round(16 + activeEnemy.level * 7.2);
       state.coins += coinGain;
       state = awardPartyExp(state, expGain, now);
@@ -824,12 +887,25 @@ export function computeOfflineProgress(
     }
   }
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
-  const coinsGained = Math.round(battlesWon * (14 + avgLv * 3.8) * getEliteBonuses(cur).coinMult);
+  const amuletMult = partyHasAmuletCoin(cur) ? 1.4 : 1.0;
+  const coinsGained = Math.round(
+    battlesWon * (14 + avgLv * 3.8) * getEliteBonuses(cur).coinMult * amuletMult
+  );
   cur.coins += coinsGained;
 
   const expPerParty = Math.round(battlesWon * (16 + avgLv * 7.2) * 0.85);
   cur = awardPartyExp(cur, expPerParty, now);
   cur = advanceDaycareProgress(cur, battlesWon, rng, now);
+  if (cur.underground) {
+    const energyRecover = Math.floor((cappedSec * 1000) / UNDERGROUND_REGEN_MS);
+    if (energyRecover > 0) {
+      cur.underground = {
+        ...cur.underground,
+        energy: Math.min(UNDERGROUND_MAX_ENERGY, (cur.underground.energy ?? 0) + energyRecover),
+      };
+    }
+  }
+  cur = tickCandyFactory(cur, cappedSec * 1000, rng);
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
   const sampleRolls = Math.min(battlesWon, 160);

@@ -1,12 +1,14 @@
 import { ArrowUpCircle, Crown, Gem, Globe, Lock, Shield, Sparkles, Star, Unlock } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
+import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
-import type { GameState, OwnedPokemon, WonderTradeRecord } from '../types/game';
+import type { GameState, HeldItemId, OwnedPokemon, WonderTradeRecord } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
 import { WonderTradePanel } from './WonderTradePanel';
@@ -24,6 +26,7 @@ interface TeamTabProps {
   onToggleDaycareSlot: (uid: string) => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
+  onEquipHeldItem: (uid: string, itemId: HeldItemId | null) => void;
 }
 
 type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
@@ -42,6 +45,7 @@ export function TeamTab({
   onToggleDaycareSlot,
   onBuyEgg,
   onHatchEgg,
+  onEquipHeldItem,
 }: TeamTabProps) {
   const [subTab, setSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
@@ -55,7 +59,9 @@ export function TeamTab({
 
   const selectedMon: OwnedPokemon | null =
     state.collection.find((p) => p.uid === selectedUid) ?? party[0] ?? null;
-  const selectedStats = selectedMon ? computePokemonStats(selectedMon) : null;
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const selectedStats = selectedMon ? computePokemonStats(selectedMon, eliteTier, shinyDexMult) : null;
   const selectedSp = selectedMon ? POKEDEX[selectedMon.speciesId] : null;
   const availableMegas = selectedMon ? MEGA_BY_SPECIES[selectedMon.speciesId] ?? [] : [];
 
@@ -250,6 +256,16 @@ export function TeamTab({
                     ✨ 闪光全属性+25%
                   </span>
                 )}
+                {selectedMon.pokerus && (
+                  <span className="px-1.5 py-[0.5px] rounded bg-fuchsia-500/25 border border-fuchsia-400/45 text-fuchsia-200 text-[8.5px] font-bold">
+                    🦠 病毒(EXP+50%/攻防+6%)
+                  </span>
+                )}
+                {selectedMon.heldItem && (
+                  <span className="px-1.5 py-[0.5px] rounded bg-sky-500/20 border border-sky-400/45 text-sky-200 text-[8.5px] font-bold">
+                    {HELD_ITEMS[selectedMon.heldItem].icon} {HELD_ITEMS[selectedMon.heldItem].name}
+                  </span>
+                )}
                 {(selectedSp.isLegendary || selectedSp.isMythical) && (
                   <span className="px-1.5 py-[0.5px] rounded bg-purple-500/25 text-purple-200 text-[8.5px] font-bold">
                     👑 传说
@@ -381,6 +397,45 @@ export function TeamTab({
               >
                 <Sparkles className="w-3 h-3" />
                 至尊突破+{selectedMon.supremeRank + 1} ({selectedMon.supremeRank + 1}💠)
+              </button>
+            )}
+          </div>
+
+          {/* Held Item Equipment Row */}
+          <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold text-sky-300">🎒 携带道具：</span>
+            <select
+              value={selectedMon.heldItem ?? ''}
+              onChange={(e) =>
+                onEquipHeldItem(
+                  selectedMon.uid,
+                  e.target.value ? (e.target.value as HeldItemId) : null
+                )
+              }
+              aria-label="选择携带道具"
+              className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[10px] font-bold text-amber-200"
+            >
+              <option value="">（未携带道具）</option>
+              {selectedMon.heldItem && (
+                <option value={selectedMon.heldItem}>
+                  已装备：{HELD_ITEMS[selectedMon.heldItem].icon} {HELD_ITEMS[selectedMon.heldItem].name}（{HELD_ITEMS[selectedMon.heldItem].shortTag}）
+                </option>
+              )}
+              {HELD_ITEM_ORDER.filter(
+                (id) => id !== selectedMon.heldItem && (state.heldItems?.[id] ?? 0) > 0
+              ).map((id) => (
+                <option key={id} value={id}>
+                  {HELD_ITEMS[id].icon} {HELD_ITEMS[id].name} ×{state.heldItems?.[id]}（{HELD_ITEMS[id].shortTag}）
+                </option>
+              ))}
+            </select>
+            {selectedMon.heldItem && (
+              <button
+                type="button"
+                onClick={() => onEquipHeldItem(selectedMon.uid, null)}
+                className="px-2 py-1 rounded-lg bg-white/8 border border-white/15 text-[9.5px] font-bold text-slate-300 active:scale-95"
+              >
+                卸下
               </button>
             )}
           </div>

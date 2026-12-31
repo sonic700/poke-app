@@ -2,6 +2,7 @@ import { Award, FastForward, Gift, MapPin, Shield, Sparkles, Swords, Zap } from 
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
+import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
 import { getActiveBerryLabel, getPartyPokemon } from '../engine/simulation';
 import {
   computeCaptureChancePct,
@@ -65,6 +66,8 @@ export function AdventureTab({
   const nextGym = getNextUndefeatedGym(state);
   const berryLabel = getActiveBerryLabel(state);
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * 100).toFixed(2);
+  const farmRates = estimateFarmingRates(state);
+  const shinyAura = getShinyDexBonus(state);
 
   const playerHp = battle?.partyHp[activeSlot] ?? activeStats?.maxHp ?? 100;
   const playerMaxHp = battle?.partyMaxHp[activeSlot] ?? activeStats?.maxHp ?? 100;
@@ -145,6 +148,17 @@ export function AdventureTab({
           </button>
         </div>
       </section>
+
+      {/* 1b. Live Farming Efficiency & Shiny Dex Aura Strip */}
+      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex items-center justify-between text-[9.5px] tabular-nums">
+        <span className="text-slate-300 font-bold">
+          📊 <span className="text-amber-300">{farmRates.coinsPerHour.toLocaleString()}金/时</span> ·{' '}
+          <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span>
+        </span>
+        <span className="text-purple-200 font-bold">
+          ✨闪光光环 +{shinyAura.bonusPct}%
+        </span>
+      </div>
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">

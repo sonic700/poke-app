@@ -28,27 +28,40 @@ export function expForLevel(level: number): number {
   return Math.max(20, Math.round(18 * Math.pow(level, 2.05)));
 }
 
-export function computePokemonStats(p: OwnedPokemon, eliteTier = 0): ComputedPokemonStats {
+export function computePokemonStats(
+  p: OwnedPokemon,
+  eliteTier = 0,
+  shinyDexMult = 1
+): ComputedPokemonStats {
   const sp = POKEDEX[p.speciesId] ?? POKEDEX[25];
   const mega = p.megaId ? MEGA_FORMS[p.megaId] : null;
   const base = mega ? mega.stats : sp.stats;
   const types = mega ? mega.types : sp.types;
   const name = mega ? mega.name : sp.name;
 
-  // Shiny +25% retained through Evolution & Mega! Fusion stars +8% each, Supreme Gem +10% each, Elite Tier +8% each!
+  // Shiny +25% retained through Evolution & Mega! Fusion stars +8% each, Supreme Gem +10% each, Elite Tier +8% each, Shiny Dex aura!
   const shinyMult = p.shiny ? 1.25 : 1.0;
   const starMult = 1 + Math.max(0, p.stars - 1) * 0.08;
   const supremeMult = 1 + (p.supremeRank ?? 0) * 0.1;
   const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
-  const totalMult = shinyMult * starMult * supremeMult * eliteMult;
+  const totalMult = shinyMult * starMult * supremeMult * eliteMult * shinyDexMult;
+
+  const pokerusMult = p.pokerus ? 1.06 : 1.0;
+  const choiceBandMult = p.heldItem === 'choice_band' ? 1.22 : 1.0;
 
   const lv = Math.max(1, p.level);
   const offBase = Math.max(base[1], base[3]) * 0.72 + Math.min(base[1], base[3]) * 0.28;
   const defBase = (base[2] + base[4]) * 0.5;
 
   const maxHp = Math.max(22, Math.round(((base[0] * 2.1 * lv) / 50 + lv + 16) * totalMult));
-  const attack = Math.max(10, Math.round(((offBase * 1.85 * lv) / 50 + 8) * totalMult));
-  const defense = Math.max(8, Math.round(((defBase * 1.55 * lv) / 50 + 6) * totalMult));
+  const attack = Math.max(
+    10,
+    Math.round(((offBase * 1.85 * lv) / 50 + 8) * totalMult * pokerusMult * choiceBandMult)
+  );
+  const defense = Math.max(
+    8,
+    Math.round(((defBase * 1.55 * lv) / 50 + 6) * totalMult * pokerusMult)
+  );
   const speed = Math.max(10, Math.round(((base[5] * 1.6 * lv) / 50 + 8) * totalMult));
   const power = Math.round(maxHp * 0.75 + attack * 1.85 + defense * 1.15 + speed * 0.65);
 

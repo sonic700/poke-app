@@ -1,5 +1,6 @@
 import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import {
   BALL_ORDER,
   BALLS,
@@ -26,9 +27,11 @@ import type {
   BallId,
   BerryId,
   GameState,
+  HeldItemId,
   RegionId,
   UpgradeId,
 } from '../types/game';
+import { CandyFactoryPanel } from './CandyFactoryPanel';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
 interface ShopDexTabProps {
@@ -45,6 +48,9 @@ interface ShopDexTabProps {
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyHeldItem: (itemId: HeldItemId) => void;
+  onUpgradeFactory: (kind: 'speed' | 'storage') => void;
+  onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onUpdateAutoCatch: (patch: Partial<AutoCatchSettings>) => void;
   onImportSave: (code: string) => boolean;
   onResetSave: () => void;
@@ -65,12 +71,15 @@ export function ShopDexTab({
   onBuyBerry,
   onActivateBerry,
   onBuyUpgrade,
+  onBuyHeldItem,
+  onUpgradeFactory,
+  onFeedCandy,
   onUpdateAutoCatch,
   onImportSave,
   onResetSave,
   onSimulateOffline,
 }: ShopDexTabProps) {
-  const [sub, setSub] = useState<'shop' | 'dex' | 'settings'>('shop');
+  const [sub, setSub] = useState<'shop' | 'factory' | 'dex' | 'settings'>('shop');
   const [dexRegion, setDexRegion] = useState<RegionId>('kanto');
   const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
   const [saveCodeInput, setSaveCodeInput] = useState('');
@@ -100,39 +109,57 @@ export function ShopDexTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* 3 Sub-Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* 4 Sub-Tabs */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setSub('shop')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
             sub === 'shop' ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100' : 'text-slate-400'
           }`}
         >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          商店养成
+          <ShoppingBag className="w-3 h-3" />
+          商店
+        </button>
+        <button
+          type="button"
+          onClick={() => setSub('factory')}
+          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
+            sub === 'factory' ? 'bg-pink-500/22 border border-pink-400/55 text-pink-100' : 'text-slate-400'
+          }`}
+        >
+          🍬工坊
         </button>
         <button
           type="button"
           onClick={() => setSub('dex')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
             sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
           }`}
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          图鉴 {totalDex.caught}/721
+          <BookOpen className="w-3 h-3" />
+          {totalDex.caught}
         </button>
         <button
           type="button"
           onClick={() => setSub('settings')}
-          className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 ${
+          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
             sub === 'settings' ? 'bg-purple-500/22 border border-purple-400/55 text-purple-100' : 'text-slate-400'
           }`}
         >
-          <Settings className="w-3.5 h-3.5" />
-          挂机/存档
+          <Settings className="w-3 h-3" />
+          设置
         </button>
       </div>
+
+      {/* ===== CANDY FACTORY & SHINY AURA ===== */}
+      {sub === 'factory' && (
+        <CandyFactoryPanel
+          state={state}
+          onUpgradeFactory={onUpgradeFactory}
+          onFeedCandy={onFeedCandy}
+        />
+      )}
 
       {/* ===== SHOP & TRAINER UPGRADES ===== */}
       {sub === 'shop' && (
@@ -270,6 +297,40 @@ export function ShopDexTab({
                       className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-35 text-slate-950 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
                     >
                       {maxed ? '已满级' : `${cost}${u.currency === 'coins' ? '金' : '星尘'}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+          {/* Held Items Boutique */}
+          <section className="poke-card rounded-2xl p-2.5">
+            <div className="text-xs font-black text-sky-200 mb-2">🎒 携带道具专柜（前往队伍装备）</div>
+            <div className="flex flex-col gap-1.5">
+              {HELD_ITEM_ORDER.map((hid) => {
+                const it = HELD_ITEMS[hid];
+                const qty = state.heldItems?.[hid] ?? 0;
+                const canAfford = state.coins >= it.price;
+                return (
+                  <div
+                    key={hid}
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
+                        <span>{it.icon}</span>
+                        <span>{it.name}</span>
+                        <span className="text-[10px] text-sky-300 tabular-nums">库存 {qty}</span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 leading-snug">{it.desc}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyHeldItem(hid)}
+                      className="px-2.5 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/55 disabled:opacity-35 text-sky-100 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
+                    >
+                      {it.price}金
                     </button>
                   </div>
                 );

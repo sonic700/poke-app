@@ -137,6 +137,32 @@ export function createInitialGameState(now = Date.now()): GameState {
       clearedChallengeIds: [],
       highestTierCleared: 0,
     },
+    heldItems: {},
+    underground: {
+      energy: 12,
+      energyCooldownMs: 90_000,
+      layer: 1,
+      grid: [],
+      fossils: {},
+      totalDigs: 0,
+      totalRevived: 0,
+    },
+    candyFactory: {
+      speedLevel: 0,
+      storageLevel: 0,
+      rareCandies: 1,
+      expCandies: 2,
+      progressMs: 0,
+      totalProduced: 0,
+    },
+    gameCorner: {
+      tokens: 200,
+      totalSpins: 0,
+      jackpotsWon: 0,
+      lastReels: ['7️⃣', '7️⃣', '7️⃣'],
+      lastPayout: 0,
+      lastMessage: '欢迎来到玉虹游戏城！每 500 金币可兑换 100 代币，拉杆赢取闪光多边兽与珍稀道具！',
+    },
 
     stats: {
       totalBattles: 0,
@@ -231,6 +257,24 @@ export function loadGameState(): GameState {
           ? parsed.elite.clearedChallengeIds
           : [],
       },
+      heldItems: { ...(parsed.heldItems ?? {}) },
+      underground: {
+        ...fresh.underground,
+        ...(parsed.underground ?? {}),
+        grid: Array.isArray(parsed.underground?.grid) ? parsed.underground.grid : [],
+        fossils: { ...(parsed.underground?.fossils ?? {}) },
+      },
+      candyFactory: {
+        ...fresh.candyFactory,
+        ...(parsed.candyFactory ?? {}),
+      },
+      gameCorner: {
+        ...fresh.gameCorner,
+        ...(parsed.gameCorner ?? {}),
+        lastReels: Array.isArray(parsed.gameCorner?.lastReels)
+          ? parsed.gameCorner.lastReels.slice(0, 3)
+          : fresh.gameCorner.lastReels,
+      },
       stats: {
         ...fresh.stats,
         ...(parsed.stats ?? {}),
@@ -312,6 +356,24 @@ export function importSaveCode(code: string): GameState | null {
         clearedChallengeIds: Array.isArray(parsed.elite?.clearedChallengeIds)
           ? parsed.elite.clearedChallengeIds
           : [],
+      },
+      heldItems: { ...(parsed.heldItems ?? {}) },
+      underground: {
+        ...fresh.underground,
+        ...(parsed.underground ?? {}),
+        grid: Array.isArray(parsed.underground?.grid) ? parsed.underground.grid : [],
+        fossils: { ...(parsed.underground?.fossils ?? {}) },
+      },
+      candyFactory: {
+        ...fresh.candyFactory,
+        ...(parsed.candyFactory ?? {}),
+      },
+      gameCorner: {
+        ...fresh.gameCorner,
+        ...(parsed.gameCorner ?? {}),
+        lastReels: Array.isArray(parsed.gameCorner?.lastReels)
+          ? parsed.gameCorner.lastReels.slice(0, 3)
+          : fresh.gameCorner.lastReels,
       },
       stats: {
         ...fresh.stats,

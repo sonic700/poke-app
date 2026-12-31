@@ -39,6 +39,13 @@ import {
   startBattleTowerRun,
 } from './battleTower';
 import {
+  estimateFarmingRates,
+  feedCandyToPokemon,
+  getShinyDexBonus,
+  tickCandyFactory,
+  upgradeCandyFactory,
+} from './candyFactory';
+import {
   advanceDaycareProgress,
   buyHatcheryEgg,
   DAYCARE_EGG_BATTLES,
@@ -51,7 +58,24 @@ import {
   isEliteUnlocked,
   startEliteChallenge,
 } from './eliteTiers';
+import {
+  buyGameCornerTokens,
+  redeemGameCornerPrize,
+  spinGameCornerSlots,
+} from './gameCorner';
+import {
+  buyHeldItem,
+  equipHeldItem,
+  partyHasAmuletCoin,
+  rollAndSpreadPokerus,
+} from './heldItems';
 import { enterSafariZone, safariAction } from './safari';
+import {
+  advanceUndergroundLayer,
+  digUndergroundTile,
+  ensureUndergroundGrid,
+  reviveFossil,
+} from './underground';
 import {
   canWonderTradePokemon,
   performWonderTrade,
@@ -443,5 +467,109 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(getEliteBonuses(s).statMult).toBeCloseTo(1.08);
     expect(getEliteBonuses(s).coinMult).toBeCloseTo(1.2);
     expect(getEliteBonuses(s).shinyMult).toBeCloseTo(1.15);
+  });
+
+  it('supports Underground Mining grid, pickaxe/hammer digging, layer advance, and fossil revival', () => {
+    let s = createInitialGameState(1000);
+    s = ensureUndergroundGrid(s, () => 0.35);
+    expect(s.underground.grid).toHaveLength(20);
+    s = digUndergroundTile(s, 0, 'pickaxe', () => 0.4, 2000);
+    expect(s.underground.energy).toBe(11);
+    expect(s.underground.grid[0].revealed).toBe(true);
+
+    s = digUndergroundTile(s, 7, 'hammer', () => 0.4, 2100);
+    expect(s.underground.energy).toBe(9);
+    expect(s.underground.totalDigs).toBeGreaterThanOrEqual(2);
+
+    s = advanceUndergroundLayer(s, () => 0.5);
+    expect(s.underground.layer).toBe(2);
+
+    s = {
+      ...s,
+      underground: { ...s.underground, fossils: { helix: 1 } },
+    };
+    const revived = reviveFossil(s, 'helix', () => 0.01, 2200)!;
+    expect(revived).not.toBeNull();
+    expect(revived.speciesId).toBe(138);
+    expect(revived.shiny).toBe(true);
+    expect(revived.state.pokedex[138]?.shinyCaught).toBe(true);
+  });
+
+  it('supports Held Items purchase/equip/swap, choice_band boost, and Pokérus infection/spread', () => {
+    let s = createInitialGameState(1000);
+    s = { ...s, coins: 10_000 };
+    const uid = s.partyUids[0];
+    const baseAtk = computePokemonStats(s.collection.find((p) => p.uid === uid)!).attack;
+
+    s = buyHeldItem(s, 'choice_band');
+    s = buyHeldItem(s, 'amulet_coin');
+    expect(s.heldItems.choice_band).toBe(1);
+
+    s = equipHeldItem(s, uid, 'choice_band');
+    expect(s.heldItems.choice_band).toBe(0);
+    const bandAtk = computePokemonStats(s.collection.find((p) => p.uid === uid)!).attack;
+    expect(bandAtk).toBeGreaterThan(baseAtk * 1.18);
+
+    s = equipHeldItem(s, uid, 'amulet_coin');
+    expect(s.heldItems.choice_band).toBe(1);
+    expect(partyHasAmuletCoin(s)).toBe(true);
+
+    s = rollAndSpreadPokerus(s, () => 0.001, 2000);
+    expect(s.collection.some((p) => p.pokerus)).toBe(true);
+    s = rollAndSpreadPokerus(s, () => 0.01, 2100);
+    expect(s.collection.filter((p) => p.pokerus).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('supports Candy Factory production, upgrade, feeding, Shiny Dex aura, and farming rates', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      coins: 10_000,
+      pokedex: {
+        ...s.pokedex,
+        1: { seen: true, caught: true, shinyCaught: true, count: 1 },
+        4: { seen: true, caught: true, shinyCaught: true, count: 1 },
+        7: { seen: true, caught: true, shinyCaught: true, count: 1 },
+        10: { seen: true, caught: true, shinyCaught: true, count: 1 },
+        13: { seen: true, caught: true, shinyCaught: true, count: 1 },
+      },
+    };
+    const aura = getShinyDexBonus(s);
+    expect(aura.shinyCount).toBe(5);
+    expect(aura.bonusPct).toBe(4);
+    expect(aura.statMult).toBeCloseTo(1.04);
+
+    const rates = estimateFarmingRates(s);
+    expect(rates.coinsPerHour).toBeGreaterThan(0);
+    expect(rates.expPerHour).toBeGreaterThan(0);
+
+    s = upgradeCandyFactory(s, 'speed');
+    expect(s.candyFactory.speedLevel).toBe(1);
+    const expBefore = s.candyFactory.expCandies;
+    s = tickCandyFactory(s, 90_000, () => 0.1);
+    expect(s.candyFactory.expCandies).toBeGreaterThan(expBefore);
+
+    const uid = s.partyUids[0];
+    const lvBefore = s.collection.find((p) => p.uid === uid)!.level;
+    s = feedCandyToPokemon(s, uid, 'rare', 2000);
+    expect(s.collection.find((p) => p.uid === uid)!.level).toBe(lvBefore + 1);
+  });
+
+  it('supports Game Corner token exchange, slot machine spins, and prize redemptions', () => {
+    let s = createInitialGameState(1000);
+    s = { ...s, coins: 10_000 };
+    s = buyGameCornerTokens(s, 2500);
+    expect(s.gameCorner.tokens).toBe(700);
+
+    const spin = spinGameCornerSlots(s, 10, () => 0.99, 2000)!;
+    expect(spin).not.toBeNull();
+    expect(spin.isJackpot).toBe(true);
+    expect(spin.payout).toBe(250);
+    s = spin.state;
+
+    s = redeemGameCornerPrize(s, 'porygon', () => 0.5, 2100);
+    expect(s.pokedex[137]?.caught).toBe(true);
+    s = redeemGameCornerPrize(s, 'amulet_coin', () => 0.5, 2200);
+    expect(s.heldItems.amulet_coin).toBe(1);
   });
 });

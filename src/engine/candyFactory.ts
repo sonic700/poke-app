@@ -1,0 +1,337 @@
+import { POKEDEX } from '../data/pokedex';
+import { ROUTE_MAP } from '../data/regions';
+import type { CandyFactoryState, GameState, LogEntry, OwnedPokemon } from '../types/game';
+import { expForLevel, getCurrentLevelCap } from './stats';
+
+export const CANDY_MAX_LEVEL = 10;
+
+export const SHINY_DEX_TIERS: Array<{ threshold: number; bonusPct: number; statMult: number }> = [
+  { threshold: 5, bonusPct: 4, statMult: 1.04 },
+  { threshold: 15, bonusPct: 9, statMult: 1.09 },
+  { threshold: 35, bonusPct: 15, statMult: 1.15 },
+  { threshold: 70, bonusPct: 22, statMult: 1.22 },
+  { threshold: 120, bonusPct: 30, statMult: 1.3 },
+  { threshold: 200, bonusPct: 40, statMult: 1.4 },
+];
+
+const MAX_LOGS = 60;
+const EXP_CANDY_GAIN = 500;
+const RARE_CANDY_CHANCE = 0.35;
+
+let logSeq = 1;
+function makeLogId(now: number): string {
+  logSeq += 1;
+  return `cf_log_${now.toString(36)}_${logSeq.toString(36)}`;
+}
+
+function appendLog(
+  logs: LogEntry[],
+  kind: LogEntry['kind'],
+  text: string,
+  now: number
+): LogEntry[] {
+  const next = [{ id: makeLogId(now), ts: now, kind, text }, ...logs];
+  return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
+}
+
+function normalizeCandyFactory(cf?: Partial<CandyFactoryState>): CandyFactoryState {
+  return {
+    speedLevel: Math.min(CANDY_MAX_LEVEL, Math.max(0, Math.floor(cf?.speedLevel ?? 0))),
+    storageLevel: Math.min(CANDY_MAX_LEVEL, Math.max(0, Math.floor(cf?.storageLevel ?? 0))),
+    rareCandies: Math.max(0, Math.floor(cf?.rareCandies ?? 0)),
+    expCandies: Math.max(0, Math.floor(cf?.expCandies ?? 0)),
+    progressMs:
+      typeof cf?.progressMs === 'number' && Number.isFinite(cf.progressMs)
+        ? Math.max(0, cf.progressMs)
+        : 0,
+    totalProduced: Math.max(0, Math.floor(cf?.totalProduced ?? 0)),
+  };
+}
+
+export function getShinyDexBonus(state: GameState): {
+  shinyCount: number;
+  tierIndex: number;
+  bonusPct: number;
+  statMult: number;
+  nextTarget: number | null;
+} {
+  let shinyCount = 0;
+  if (state.pokedex) {
+    for (const rec of Object.values(state.pokedex)) {
+      if (rec?.shinyCaught === true) shinyCount += 1;
+    }
+  }
+
+  let tierIndex = -1;
+  for (let i = 0; i < SHINY_DEX_TIERS.length; i += 1) {
+    if (shinyCount >= SHINY_DEX_TIERS[i].threshold) {
+      tierIndex = i;
+    } else {
+      break;
+    }
+  }
+
+  const activeTier = tierIndex >= 0 ? SHINY_DEX_TIERS[tierIndex] : null;
+  const nextTier = SHINY_DEX_TIERS[tierIndex + 1] ?? null;
+
+  return {
+    shinyCount,
+    tierIndex,
+    bonusPct: activeTier ? activeTier.bonusPct : 0,
+    statMult: activeTier ? activeTier.statMult : 1,
+    nextTarget: nextTier ? nextTier.threshold : null,
+  };
+}
+
+export function estimateFarmingRates(state: GameState): {
+  coinsPerHour: number;
+  expPerHour: number;
+  battlesPerHour: number;
+} {
+  const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const speedMult = state.gameSpeed * (1 + (state.upgrades.battle_speed ?? 0) * 0.1);
+  const battlesPerHour = Math.round((3600 / 3.4) * speedMult);
+  const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
+
+  const eliteCoinMult = 1 + Math.min(5, Math.max(0, state.elite?.highestTierCleared ?? 0)) * 0.2;
+  const partySet = new Set(state.partyUids);
+  const amuletMult = state.collection.some(
+    (p) => partySet.has(p.uid) && p.heldItem === 'amulet_coin'
+  )
+    ? 1.4
+    : 1;
+  const coinsPerHour = Math.round(
+    battlesPerHour * (14 + avgLv * 3.8) * eliteCoinMult * amuletMult
+  );
+
+  const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
+  const luckyEggMult =
+    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.8 : 1;
+  const expPerHour = Math.round(
+    battlesPerHour * (16 + avgLv * 7.2) * expShareMult * luckyEggMult
+  );
+
+  return { coinsPerHour, expPerHour, battlesPerHour };
+}
+
+export function getCandyProductionIntervalMs(speedLevel: number): number {
+  return Math.max(12_000, 45_000 - Math.max(0, speedLevel) * 3_200);
+}
+
+export function getCandyStorageCap(storageLevel: number): number {
+  return 12 + Math.max(0, storageLevel) * 8;
+}
+
+export function getCandyUpgradeCost(kind: 'speed' | 'storage', level: number): number {
+  const base = kind === 'speed' ? 850 : 650;
+  return Math.round(base * Math.pow(1.65, Math.max(0, level)));
+}
+
+export function tickCandyFactory(
+  state: GameState,
+  deltaMs: number,
+  rng: () => number = Math.random
+): GameState {
+  const safeDelta = Number.isFinite(deltaMs) ? Math.max(0, deltaMs) : 0;
+  const cf = normalizeCandyFactory(state.candyFactory);
+  if (safeDelta === 0) {
+    return state.candyFactory ? state : { ...state, candyFactory: cf };
+  }
+
+  const cap = getCandyStorageCap(cf.storageLevel);
+  const intervalMs = getCandyProductionIntervalMs(cf.speedLevel);
+
+  let { rareCandies, expCandies, progressMs, totalProduced } = cf;
+  let stock = rareCandies + expCandies;
+
+  if (stock >= cap) {
+    const nextProgress = Math.min(progressMs, intervalMs);
+    if (state.candyFactory && nextProgress === state.candyFactory.progressMs) {
+      return state;
+    }
+    return {
+      ...state,
+      candyFactory: { ...cf, progressMs: nextProgress },
+    };
+  }
+
+  progressMs += safeDelta;
+  while (progressMs >= intervalMs && stock < cap) {
+    progressMs -= intervalMs;
+    expCandies += 1;
+    stock += 1;
+    totalProduced += 1;
+    if (stock < cap && rng() < RARE_CANDY_CHANCE) {
+      rareCandies += 1;
+      stock += 1;
+      totalProduced += 1;
+    }
+  }
+
+  if (stock >= cap) {
+    progressMs = 0;
+  }
+
+  return {
+    ...state,
+    candyFactory: {
+      ...cf,
+      rareCandies,
+      expCandies,
+      progressMs,
+      totalProduced,
+    },
+  };
+}
+
+export function upgradeCandyFactory(
+  state: GameState,
+  kind: 'speed' | 'storage'
+): GameState {
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const currentLevel = kind === 'speed' ? cf.speedLevel : cf.storageLevel;
+  if (currentLevel >= CANDY_MAX_LEVEL) return state;
+
+  const cost = getCandyUpgradeCost(kind, currentLevel);
+  if (state.coins < cost) return state;
+
+  const nextLevel = currentLevel + 1;
+  const nextFactory: CandyFactoryState =
+    kind === 'speed' ? { ...cf, speedLevel: nextLevel } : { ...cf, storageLevel: nextLevel };
+
+  const now = Date.now();
+  const logText =
+    kind === 'speed'
+      ? `🍬 糖果工坊【产速】升至 Lv.${nextLevel}（每 ${(getCandyProductionIntervalMs(nextLevel) / 1000).toFixed(1)} 秒产糖）！`
+      : `🍬 糖果工坊【仓库】升至 Lv.${nextLevel}（容量提升至 ${getCandyStorageCap(nextLevel)}）！`;
+
+  return {
+    ...state,
+    coins: state.coins - cost,
+    candyFactory: nextFactory,
+    logs: appendLog(state.logs, 'system', logText, now),
+  };
+}
+
+function tryEvolveOnce(
+  mon: OwnedPokemon,
+  speciesId: number,
+  level: number,
+  pokedex: GameState['pokedex'],
+  logs: LogEntry[],
+  now: number
+): { speciesId: number; pokedex: GameState['pokedex']; logs: LogEntry[]; evolved: boolean } {
+  const sp = POKEDEX[speciesId];
+  const evo = sp?.evolvesTo?.find((e) => level >= e.level);
+  if (!evo || !POKEDEX[evo.to]) {
+    return { speciesId, pokedex, logs, evolved: false };
+  }
+
+  const oldName = sp.name;
+  const nextSpeciesId = evo.to;
+  const newSp = POKEDEX[nextSpeciesId];
+  const prevDex = pokedex[nextSpeciesId];
+  const nextPokedex: GameState['pokedex'] = {
+    ...pokedex,
+    [nextSpeciesId]: {
+      seen: true,
+      caught: true,
+      shinyCaught: Boolean(prevDex?.shinyCaught || mon.shiny),
+      count: (prevDex?.count ?? 0) + 1,
+    },
+  };
+  const nextLogs = appendLog(
+    logs,
+    'evolve',
+    `🌟 糖果进化！【${mon.shiny ? '✨' : ''}${oldName}】进化为了【${newSp.name}】(Lv.${level})！`,
+    now
+  );
+
+  return {
+    speciesId: nextSpeciesId,
+    pokedex: nextPokedex,
+    logs: nextLogs,
+    evolved: true,
+  };
+}
+
+export function feedCandyToPokemon(
+  state: GameState,
+  uid: string,
+  candyType: 'rare' | 'exp',
+  now: number = Date.now()
+): GameState {
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const monIndex = state.collection.findIndex((p) => p.uid === uid);
+  if (monIndex === -1) return state;
+
+  const mon = state.collection[monIndex];
+  const cap = getCurrentLevelCap(state);
+  if (mon.level >= cap) return state;
+
+  if (candyType === 'rare' && cf.rareCandies <= 0) return state;
+  if (candyType === 'exp' && cf.expCandies <= 0) return state;
+
+  let speciesId = mon.speciesId;
+  let level = mon.level;
+  let exp = mon.exp;
+  let nextPokedex = state.pokedex;
+  let nextLogs = state.logs;
+  const initName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  const shinyMark = mon.shiny ? '✨' : '';
+
+  const nextFactory: CandyFactoryState =
+    candyType === 'rare'
+      ? { ...cf, rareCandies: cf.rareCandies - 1 }
+      : { ...cf, expCandies: cf.expCandies - 1 };
+
+  if (candyType === 'rare') {
+    level = Math.min(cap, mon.level + 1);
+    exp = 0;
+    nextLogs = appendLog(
+      nextLogs,
+      'system',
+      `🍬 投喂神奇糖果，【${shinyMark}${initName}】升至 Lv.${level}！`,
+      now
+    );
+    const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+    speciesId = evoRes.speciesId;
+    nextPokedex = evoRes.pokedex;
+    nextLogs = evoRes.logs;
+  } else {
+    const startLevel = level;
+    exp += EXP_CANDY_GAIN;
+    while (level < cap && exp >= expForLevel(level)) {
+      exp -= expForLevel(level);
+      level += 1;
+      const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+      speciesId = evoRes.speciesId;
+      nextPokedex = evoRes.pokedex;
+      nextLogs = evoRes.logs;
+    }
+    if (level >= cap) exp = 0;
+
+    const gainedLevels = level - startLevel;
+    const summary =
+      gainedLevels > 0
+        ? `🍭 投喂经验糖果给【${shinyMark}${initName}】，+${EXP_CANDY_GAIN} EXP（连升 ${gainedLevels} 级 → Lv.${level}）！`
+        : `🍭 投喂经验糖果给【${shinyMark}${initName}】，获得 +${EXP_CANDY_GAIN} EXP！`;
+    nextLogs = appendLog(nextLogs, 'system', summary, now);
+  }
+
+  const nextCollection = state.collection.slice();
+  nextCollection[monIndex] = {
+    ...mon,
+    speciesId,
+    level,
+    exp,
+  };
+
+  return {
+    ...state,
+    collection: nextCollection,
+    pokedex: nextPokedex,
+    candyFactory: nextFactory,
+    logs: nextLogs,
+  };
+}

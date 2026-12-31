@@ -1,9 +1,9 @@
 {
-    "versionCode":  5,
-    "versionName":  "2.0.0",
-    "apkFile":  "app/PokeCatchIdle-v2.0.0.apk",
-    "sizeBytes":  2631542,
-    "sha256":  "d0bc1b66af015c4fc3701da79a7f7f40d938f53b917c760ec89550c1b4d6bd18",
-    "updatedAt":  "2026-12-31T16:17:22+08:00",
-    "changelog":  "v2.0.0: 完整版里程碑！全量补齐培育屋孵蛋、六大地区野生原野区、200层对战塔BP商店、以及卡洛斯后五阶二周目精英挑战。"
+    "versionCode":  6,
+    "versionName":  "2.1.0",
+    "apkFile":  "app/PokeCatchIdle-v2.1.0.apk",
+    "sizeBytes":  2652022,
+    "sha256":  "b287f144a0b36ecf2ab2a3af01f7f7469e6c71a919bc7433d80ac272f7cb4b36",
+    "updatedAt":  "2026-12-31T16:25:55+08:00",
+    "changelog":  "v2.1.0: 新增地下大洞窟挖矿与11种化石复活、8种携带道具与宝可梦病毒、糖果工坊与闪光图鉴光环、玉虹游戏城老虎机与实时挂机效率仪表盘。"
 }

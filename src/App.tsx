@@ -37,10 +37,14 @@ import {
   startBattleTowerRun,
   useTowerEmergencyHeal as applyTowerEmergencyHeal,
 } from './engine/battleTower';
+import { feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
+import { buyGameCornerTokens, redeemGameCornerPrize, spinGameCornerSlots } from './engine/gameCorner';
+import { buyHeldItem, equipHeldItem } from './engine/heldItems';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
 import { enterSafariZone, safariAction } from './engine/safari';
+import { advanceUndergroundLayer, digUndergroundTile, reviveFossil } from './engine/underground';
 import {
   computeOfflineProgress,
   startGymBattle,
@@ -293,6 +297,36 @@ export default function App() {
     };
   };
 
+  const handleReviveFossil = (
+    fossilId: string
+  ): { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null => {
+    const res = reviveFossil(stateRef.current, fossilId);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return {
+      speciesId: res.speciesId,
+      shiny: res.shiny,
+      wasNewDex: res.wasNewDex,
+      wasFusion: res.wasFusion,
+    };
+  };
+
+  const handleSpinSlots = (
+    bet: 10 | 50 | 100
+  ): { reels: string[]; payout: number; isJackpot: boolean; message: string } | null => {
+    const res = spinGameCornerSlots(stateRef.current, bet);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return {
+      reels: res.reels,
+      payout: res.payout,
+      isJackpot: res.isJackpot,
+      message: res.message,
+    };
+  };
+
   const navItems: Array<{ id: TabId; label: string; icon: typeof Swords; badge?: boolean }> = [
     { id: 'adventure', label: '冒险', icon: Swords },
     { id: 'map', label: '地图', icon: Compass },
@@ -523,6 +557,12 @@ export default function App() {
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
               onEnterSafari={(regId) => setState((prev) => enterSafariZone(prev, regId))}
               onSafariAction={(act) => setState((prev) => safariAction(prev, act))}
+              onDigTile={(idx, tool) => setState((prev) => digUndergroundTile(prev, idx, tool))}
+              onNextUndergroundLayer={() => setState((prev) => advanceUndergroundLayer(prev))}
+              onReviveFossil={handleReviveFossil}
+              onBuyTokens={(coins) => setState((prev) => buyGameCornerTokens(prev, coins))}
+              onSpinSlots={handleSpinSlots}
+              onRedeemPrize={(pid) => setState((prev) => redeemGameCornerPrize(prev, pid))}
             />
           )}
 
@@ -540,6 +580,7 @@ export default function App() {
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
               onHatchEgg={handleHatchEgg}
+              onEquipHeldItem={(uid, itemId) => setState((prev) => equipHeldItem(prev, uid, itemId))}
             />
           )}
 
@@ -586,6 +627,9 @@ export default function App() {
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}
               onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}
               onBuyUpgrade={(uid) => setState((prev) => buyUpgrade(prev, uid))}
+              onBuyHeldItem={(hid) => setState((prev) => buyHeldItem(prev, hid))}
+              onUpgradeFactory={(kind) => setState((prev) => upgradeCandyFactory(prev, kind))}
+              onFeedCandy={(uid, type) => setState((prev) => feedCandyToPokemon(prev, uid, type))}
               onUpdateAutoCatch={(patch) => setState((prev) => updateAutoCatch(prev, patch))}
               onImportSave={(code) => {
                 const loaded = importSaveCode(code);
