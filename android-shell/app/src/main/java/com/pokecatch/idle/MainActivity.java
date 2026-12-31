@@ -226,10 +226,13 @@ public final class MainActivity extends Activity {
             try {
                 InputStream is = getAssets().open(assetPath);
                 String mime = guessMime(path);
+                String encoding = (mime.startsWith("image/") || mime.startsWith("font/") || mime.equals("application/octet-stream"))
+                        ? null
+                        : "UTF-8";
                 Map<String, String> headers = new HashMap<>();
                 headers.put("Cache-Control", "no-cache");
                 headers.put("Access-Control-Allow-Origin", "*");
-                return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, is);
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers, is);
             } catch (Exception e) {
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
             }

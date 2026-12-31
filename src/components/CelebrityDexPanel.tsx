@@ -86,6 +86,7 @@ export function CelebrityDexPanel({
   const [filter, setFilter] = useState<CelebFilter>('female');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tapIdx, setTapIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [chatBubble, setChatBubble] = useState<{ celebId: string; text: string; leveledUp: boolean } | null>(null);
   const [todayKey] = useState(() => getTodayDateKey());
 
@@ -125,6 +126,7 @@ export function CelebrityDexPanel({
   const openDetail = (celebId: string) => {
     setSelectedId(celebId);
     setTapIdx(0);
+    setLightboxOpen(false);
     setChatBubble(null);
   };
 
@@ -279,18 +281,25 @@ export function CelebrityDexPanel({
                 );
 
           return (
-            <button
+            <div
               key={celeb.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => openDetail(celeb.id)}
-              className={`group relative w-full aspect-[3/4] rounded-2xl overflow-hidden text-left transition active:scale-[0.98] ${
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openDetail(celeb.id);
+                }
+              }}
+              className={`group relative w-full h-[240px] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition active:scale-[0.98] ${
                 isMaxLv && unlocked
                   ? 'border-2 border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.42)]'
                   : isShowcase && unlocked
                     ? 'border-2 border-rose-300 shadow-[0_0_18px_rgba(251,113,133,0.4)]'
                     : unlocked
                       ? 'border border-rose-200/35 shadow-[0_8px_22px_rgba(0,0,0,0.45)]'
-                      : 'border border-white/10 bg-[#0d111d]'
+                      : 'border border-white/15 bg-[#0d111d]'
               }`}
             >
               {/* Visual Layer: Portrait or Gradient Crest + Ace Sprite */}
@@ -298,12 +307,8 @@ export function CelebrityDexPanel({
                 <img
                   src={celeb.portraitFile}
                   alt={celeb.name}
-                  loading="lazy"
-                  className={`absolute inset-0 w-full h-full object-cover object-top transition duration-300 ${
-                    unlocked
-                      ? 'group-hover:scale-[1.03]'
-                      : 'grayscale brightness-60 contrast-95 opacity-55'
-                  }`}
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
                 />
               ) : (
                 <div
@@ -420,7 +425,7 @@ export function CelebrityDexPanel({
                   </div>
                 )}
               </div>
-            </button>
+            </div>
           );
         })}
       </section>
@@ -498,26 +503,48 @@ export function CelebrityDexPanel({
                     {`${REGION_MAP[selectedCeleb.regionId].name} · ${selectedCeleb.title}`}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(null)}
-                  aria-label="关闭名人详情"
-                  className="w-8 h-8 rounded-xl bg-white/8 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white active:scale-95 shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {selectedCeleb.portraitFile && (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="px-2 py-1 rounded-xl bg-rose-500/25 border border-rose-300/55 text-[10px] font-black text-rose-100 active:scale-95 shrink-0"
+                    >
+                      🔍 全图
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLightboxOpen(false);
+                      setSelectedId(null);
+                    }}
+                    aria-label="关闭名人详情"
+                    className="w-8 h-8 rounded-xl bg-white/8 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white active:scale-95 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Scrollable Modal Body */}
               <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-2.5">
                 {/* Large Tappable 3/4 Portrait Card */}
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     setChatBubble(null);
                     setTapIdx((prev) => prev + 1);
                   }}
-                  className={`relative w-full aspect-[3/4] max-h-[360px] rounded-2xl overflow-hidden text-left border-2 ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setChatBubble(null);
+                      setTapIdx((prev) => prev + 1);
+                    }
+                  }}
+                  className={`relative w-full h-[380px] shrink-0 rounded-2xl overflow-hidden text-left cursor-pointer select-none border-2 ${
                     isMaxLv && selectedUnlocked
                       ? 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.38)]'
                       : 'border-rose-300/45 shadow-[0_12px_32px_rgba(0,0,0,0.55)]'
@@ -527,9 +554,8 @@ export function CelebrityDexPanel({
                     <img
                       src={selectedCeleb.portraitFile}
                       alt={selectedCeleb.name}
-                      className={`w-full h-full object-cover object-top ${
-                        selectedUnlocked ? '' : 'grayscale brightness-60 opacity-60'
-                      }`}
+                      decoding="async"
+                      className="w-full h-full object-cover object-top"
                     />
                   ) : (
                     <div
@@ -594,7 +620,7 @@ export function CelebrityDexPanel({
                       {`「${displayedQuote}」`}
                     </p>
                   </div>
-                </button>
+                </div>
 
                 {/* Ace Pokémon & Unlock / Bond Bar */}
                 <div className="rounded-2xl p-2.5 bg-black/38 border border-white/10 flex items-center justify-between gap-2.5">
@@ -793,6 +819,36 @@ export function CelebrityDexPanel({
           </div>
         );
       })()}
+
+      {/* Full-Screen Unobstructed Portrait Lightbox */}
+      {lightboxOpen && selectedCeleb?.portraitFile && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-3 gap-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <img
+            src={selectedCeleb.portraitFile}
+            alt={selectedCeleb.name}
+            decoding="async"
+            className="w-full max-w-[392px] max-h-[84dvh] object-contain rounded-2xl shadow-2xl border border-rose-300/35"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-black text-rose-100">
+              {`${selectedCeleb.name} · ${selectedCeleb.title}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              className="px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-white active:scale-95"
+            >
+              收起全图
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
