@@ -265,6 +265,8 @@ function genToRegion(gen: number): RegionId {
       return 'sinnoh';
     case 5:
       return 'unova';
+    case 7:
+      return 'alola';
     default:
       return 'kalos';
   }

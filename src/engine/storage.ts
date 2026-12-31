@@ -62,6 +62,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       sinnoh: 'blizzard',
       unova: 'thunderstorm',
       kalos: 'clear',
+      alola: 'clear',
     },
     weatherTimerMs: 1_800_000,
 

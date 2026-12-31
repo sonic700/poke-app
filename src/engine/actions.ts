@@ -542,23 +542,60 @@ export function switchPokemonForm(
   };
 }
 
+export const SUPREME_RANK_COSTS = [1, 2, 3, 4, 5] as const;
+export const SUPREME_MIN_LEVEL = 100;
+
 export function upgradeSupremeRank(state: GameState, uid: string): GameState {
   const mon = state.collection.find((p) => p.uid === uid);
-  if (!mon || mon.supremeRank >= 5) return state;
-  const sp = POKEDEX[mon.speciesId];
-  if (!sp?.isLegendary && !sp?.isMythical) return state;
-  const cost = mon.supremeRank + 1;
+  if (!mon) return state;
+  const currentRank = mon.supremeRank ?? 0;
+  if (mon.level < SUPREME_MIN_LEVEL || currentRank >= 5) return state;
+  const cost = SUPREME_RANK_COSTS[currentRank];
   if (state.supremeGems < cost) return state;
+
+  const nextRank = currentRank + 1;
+  const nextCollection = state.collection.map((p) =>
+    p.uid === uid ? { ...p, supremeRank: nextRank } : p
+  );
+  const inParty = state.partyUids.includes(uid);
+  let nextBattle = state.battle;
+  if (inParty && state.battle) {
+    const updatedByUid = new Map(nextCollection.map((p) => [p.uid, p]));
+    const eliteTier = state.elite?.highestTierCleared ?? 0;
+    const shinyDexMult = getShinyDexBonus(state).statMult;
+    const nextPartyMaxHp = state.partyUids.map((pid, idx) => {
+      const m = updatedByUid.get(pid);
+      return m
+        ? computePokemonStats(m, eliteTier, shinyDexMult).maxHp
+        : (state.battle!.partyMaxHp[idx] ?? 100);
+    });
+    const nextPartyHp = state.battle.partyHp.map((hp, idx) => {
+      const oldMax = state.battle!.partyMaxHp[idx] ?? nextPartyMaxHp[idx];
+      const newMax = nextPartyMaxHp[idx];
+      if (hp <= 0) return 0;
+      if (newMax !== oldMax) {
+        return Math.min(newMax, Math.max(1, Math.round((hp / Math.max(1, oldMax)) * newMax)));
+      }
+      return Math.min(newMax, hp);
+    });
+    nextBattle = {
+      ...state.battle,
+      partyMaxHp: nextPartyMaxHp,
+      partyHp: nextPartyHp,
+    };
+  }
+
+  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  const roman = ['I', 'II', 'III', 'IV', 'V'][nextRank - 1];
   return {
     ...state,
     supremeGems: state.supremeGems - cost,
-    collection: state.collection.map((p) =>
-      p.uid === uid ? { ...p, supremeRank: p.supremeRank + 1 } : p
-    ),
+    collection: nextCollection,
+    battle: nextBattle,
     logs: pushLog(
       state.logs,
       'raid',
-      `💠 消耗 ${cost} 颗至尊宝石，【${sp.name}】突破至 至尊阶位 +${mon.supremeRank + 1}（全属性 +8%）！`
+      `💠 至尊突破！【${name}】升至 Rank ${roman}（全属性 +${nextRank * 15}%）！`
     ),
   };
 }

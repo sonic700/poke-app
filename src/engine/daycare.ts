@@ -12,7 +12,13 @@ import type {
 import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { expForLevel, getCurrentLevelCap } from './stats';
 
-export const DAYCARE_MAX_SLOTS = 2;
+export const DAYCARE_MAX_SLOTS = 4;
+export const DAYCARE_SLOT_UNLOCK_COSTS: Record<3 | 4, number> = {
+  3: 500_000,
+  4: 2_500_000,
+};
+export const DAYCARE_CANDY_INTERVAL_NORMAL_MS = 120_000;
+export const DAYCARE_CANDY_INTERVAL_LEGENDARY_MS = 1_800_000;
 export const HATCHERY_MAX_EGGS = 6;
 export const DAYCARE_EGG_BATTLES = 12;
 
@@ -81,11 +87,29 @@ function appendLog(
   return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
 }
 
+function sanitizeCandyTimers(raw?: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [uid, val] of Object.entries(raw)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      out[uid] = val;
+    }
+  }
+  return out;
+}
+
 function ensureDaycare(daycare?: DaycareState): DaycareState {
+  const unlockedRaw = daycare?.unlockedSlots;
+  const unlockedSlots =
+    typeof unlockedRaw === 'number' && Number.isFinite(unlockedRaw)
+      ? Math.max(2, Math.min(DAYCARE_MAX_SLOTS, Math.floor(unlockedRaw)))
+      : 2;
   return {
     slotUids: Array.isArray(daycare?.slotUids)
       ? daycare.slotUids.slice(0, DAYCARE_MAX_SLOTS)
       : [],
+    unlockedSlots,
+    candyTimersMs: sanitizeCandyTimers(daycare?.candyTimersMs),
     eggProgressBattles:
       typeof daycare?.eggProgressBattles === 'number' && Number.isFinite(daycare.eggProgressBattles)
         ? Math.max(0, Math.floor(daycare.eggProgressBattles))
@@ -95,6 +119,98 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
       typeof daycare?.totalHatched === 'number' && Number.isFinite(daycare.totalHatched)
         ? Math.max(0, Math.floor(daycare.totalHatched))
         : 0,
+  };
+}
+
+export function getUnlockedDaycareSlots(state: GameState): number {
+  const raw = state.daycare?.unlockedSlots ?? 2;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 2;
+  return Math.max(2, Math.min(DAYCARE_MAX_SLOTS, Math.floor(raw)));
+}
+
+export function unlockDaycareSlot(state: GameState, now = Date.now()): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const unlocked = getUnlockedDaycareSlots(state);
+  if (unlocked >= DAYCARE_MAX_SLOTS) return state;
+
+  const nextSlot = (unlocked + 1) as 3 | 4;
+  const cost = DAYCARE_SLOT_UNLOCK_COSTS[nextSlot];
+  if (state.coins < cost) return state;
+
+  return {
+    ...state,
+    coins: state.coins - cost,
+    daycare: {
+      ...daycare,
+      unlockedSlots: nextSlot,
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `🔓 已解锁培育屋第 ${nextSlot} 槽位！（-${cost.toLocaleString()} 金币）`,
+      now
+    ),
+  };
+}
+
+export function getDaycareCandyIntervalMs(mon: OwnedPokemon): number {
+  const sp = POKEDEX[mon.speciesId];
+  const baseMs =
+    sp?.isLegendary || sp?.isMythical
+      ? DAYCARE_CANDY_INTERVAL_LEGENDARY_MS
+      : DAYCARE_CANDY_INTERVAL_NORMAL_MS;
+  return mon.shiny ? baseMs / 10 : baseMs;
+}
+
+export function tickDaycareCandies(
+  state: GameState,
+  dtMs: number,
+  _now = Date.now()
+): GameState {
+  if (!Number.isFinite(dtMs) || dtMs <= 0) return state;
+  const daycare = ensureDaycare(state.daycare);
+  if (daycare.slotUids.length === 0) return state;
+
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const prevTimers = daycare.candyTimersMs ?? {};
+  const nextTimers: Record<string, number> = {};
+  let harvested = 0;
+
+  for (const uid of daycare.slotUids) {
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    const intervalMs = getDaycareCandyIntervalMs(mon);
+    const updated = (prevTimers[uid] ?? 0) + dtMs;
+    if (updated >= intervalMs) {
+      const count = Math.floor(updated / intervalMs);
+      harvested += count;
+      const remainder = updated % intervalMs;
+      if (remainder > 0) nextTimers[uid] = remainder;
+    } else {
+      nextTimers[uid] = updated;
+    }
+  }
+
+  const prevFactory = state.candyFactory;
+  const nextFactory =
+    harvested > 0
+      ? {
+          speedLevel: prevFactory?.speedLevel ?? 0,
+          storageLevel: prevFactory?.storageLevel ?? 0,
+          rareCandies: prevFactory?.rareCandies ?? 0,
+          expCandies: (prevFactory?.expCandies ?? 0) + harvested,
+          progressMs: prevFactory?.progressMs ?? 0,
+          totalProduced: prevFactory?.totalProduced ?? 0,
+        }
+      : prevFactory;
+
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      candyTimersMs: nextTimers,
+    },
+    ...(harvested > 0 ? { candyFactory: nextFactory } : {}),
   };
 }
 
@@ -164,6 +280,8 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
 
   if (existingIdx >= 0) {
     const nextSlotUids = daycare.slotUids.filter((id) => id !== uid);
+    const nextTimers = { ...(daycare.candyTimersMs ?? {}) };
+    delete nextTimers[uid];
     const mon = state.collection.find((p) => p.uid === uid);
     const monName = mon ? POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}` : uid;
     return {
@@ -171,6 +289,7 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
       daycare: {
         ...daycare,
         slotUids: nextSlotUids,
+        candyTimersMs: nextTimers,
       },
       logs: appendLog(
         state.logs,
@@ -183,7 +302,7 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
 
   const mon = state.collection.find((p) => p.uid === uid);
   if (!mon) return state;
-  if (daycare.slotUids.length >= DAYCARE_MAX_SLOTS) return state;
+  if (daycare.slotUids.length >= getUnlockedDaycareSlots(state)) return state;
 
   const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
   const inParty = state.partyUids.includes(uid);

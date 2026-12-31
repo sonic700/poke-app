@@ -1,6 +1,6 @@
 import { Check, Flame, Pill, RotateCcw, ShoppingBag, Swords, Zap } from 'lucide-react';
 import { useMemo } from 'react';
-import { BP_SHOP_ITEMS, TOWER_MILESTONES } from '../engine/battleTower';
+import { BP_SHOP_ITEMS, TOWER_MILESTONES, getCurrentWeekKey } from '../engine/battleTower';
 import { computePokemonStats, getCurrentLevelCap, type ComputedPokemonStats } from '../engine/stats';
 import type { GameState, OwnedPokemon } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
@@ -34,6 +34,8 @@ export function BattleTowerPanel({
   const bt = state.battleTower;
   const bp = bt?.bp ?? 0;
   const bestFloor = bt?.bestFloor ?? 0;
+  const weekKey = bt?.weekKey ?? getCurrentWeekKey();
+  const weeklyBestFloor = bt?.weekKey === weekKey ? (bt?.weeklyBestFloor ?? 0) : 0;
   const claimedSet = useMemo(() => new Set(bt?.claimedMilestones ?? []), [bt?.claimedMilestones]);
   const activeRun = bt?.activeRun ?? null;
   const eliteTier = state.elite?.highestTierCleared ?? 0;
@@ -84,23 +86,28 @@ export function BattleTowerPanel({
   return (
     <div className="flex flex-col gap-3">
       {/* Header Card */}
-      <section className="poke-card-active rounded-2xl p-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-sm font-black text-amber-200 flex items-center gap-1.5">
-            <span>🗼</span>
-            <span className="truncate">对战塔车轮战</span>
+      <section className="poke-card-active rounded-2xl p-3 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-sm font-black text-amber-200 flex items-center gap-1.5">
+              <span>🗼</span>
+              <span className="truncate">对战塔车轮战</span>
+            </div>
+            <div className="mt-0.5 text-[10.5px] text-slate-300 tabular-nums flex items-center gap-1.5 flex-wrap">
+              <span className="text-sky-300 font-bold">历史最高 第 {bestFloor} 层</span>
+              <span className="text-slate-500">·</span>
+              <span>全箱无回复连战</span>
+            </div>
           </div>
-          <div className="mt-0.5 text-[10.5px] text-slate-300 tabular-nums flex items-center gap-2">
-            <span className="text-sky-300 font-bold">历史最高 第 {bestFloor} 层</span>
-            <span className="text-slate-500">·</span>
-            <span>全箱无回复连战</span>
+          <div className="px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/45 text-right shrink-0">
+            <div className="text-[9px] font-bold text-amber-200/80 leading-none">对战点数</div>
+            <div className="mt-0.5 text-sm font-black text-amber-300 tabular-nums leading-none">
+              🎖 {bp} BP
+            </div>
           </div>
         </div>
-        <div className="px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/45 text-right shrink-0">
-          <div className="text-[9px] font-bold text-amber-200/80 leading-none">对战点数</div>
-          <div className="mt-0.5 text-sm font-black text-amber-300 tabular-nums leading-none">
-            🎖 {bp} BP
-          </div>
+        <div className="px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-[9.5px] font-bold text-indigo-100 leading-snug tabular-nums">
+          📅 本周固定塔层 ({weekKey}) · 本周最高 {weeklyBestFloor} 层 · 80/150/200层每周再领✨必闪蛋
         </div>
       </section>
 

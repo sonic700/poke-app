@@ -37,7 +37,7 @@ export interface WeatherMegaRaidDef {
   rewardStardust: number;
 }
 
-/** All 54 Gen 1-6 Legendary & Mythical species + 8 Legendary Mega/Primal Raids + 6 Special Form Raids = 68 total */
+/** All 54 Gen 1-6 + 16 Gen 7 Legendary/Mythical/UB species + 8 Legendary Mega/Primal Raids + 6 Special Form Raids = 84 total */
 export const LEGENDARY_RAIDS: LegendaryRaidDef[] = [
   // Kanto (5)
   { id: 'raid_articuno', speciesId: 144, regionId: 'kanto', tier: 'legendary', level: 48, hpMult: 5.5, requiredBadges: 5, ticketCost: 1, rewardCoins: 4500, rewardStardust: 70, rewardSupremeGems: 0, baseCatchPct: 16, flavor: '关都三圣鸟·冰之神，暴雪中降临双子岛！', rageMoveName: '暴风雪', rageMoveType: 'ice' },
@@ -122,6 +122,24 @@ export const LEGENDARY_RAIDS: LegendaryRaidDef[] = [
   { id: 'raid_deoxys_attack', speciesId: 386, formId: 'deoxys_attack', regionId: 'hoenn', tier: 'mythical', level: 180, hpMult: 11.5, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 215000, rewardStardust: 1000, rewardSupremeGems: 2, baseCatchPct: 8, rageMoveName: '精神突进', rageMoveType: 'psychic', flavor: '双攻180极限爆发·代欧奇希斯攻击形态！' },
   { id: 'raid_hoopa_unbound', speciesId: 720, formId: 'hoopa_unbound', regionId: 'kalos', tier: 'mythical', level: 190, hpMult: 12.8, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 265000, rewardStardust: 1250, rewardSupremeGems: 3, baseCatchPct: 7, rageMoveName: '异次元猛攻', rageMoveType: 'dark', flavor: '惩戒之壶解放·魔神胡帕！' },
   { id: 'raid_landorus_therian', speciesId: 645, formId: 'landorus_therian', regionId: 'unova', tier: 'legendary', level: 176, hpMult: 11.6, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 205000, rewardStardust: 960, rewardSupremeGems: 2, baseCatchPct: 9, rageMoveName: '地震', rageMoveType: 'ground', flavor: '灵兽威吓之姿·土地云灵兽形态！' },
+
+  // Alola (16 — Tapus, Cover Legends, Ultra Beasts, Necrozma & Mythicals)
+  { id: 'raid_tapu_koko', speciesId: 785, regionId: 'alola', tier: 'legendary', level: 202, hpMult: 11.4, requiredBadges: 2, ticketCost: 2, rewardCoins: 340000, rewardStardust: 1450, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '美乐美乐岛守护神卡璞・鸣鸣，电气场地劈落狂雷！', rageMoveName: '自然之怒', rageMoveType: 'electric' },
+  { id: 'raid_tapu_lele', speciesId: 786, regionId: 'alola', tier: 'legendary', level: 204, hpMult: 11.5, requiredBadges: 3, ticketCost: 2, rewardCoins: 350000, rewardStardust: 1480, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '阿卡拉岛守护神卡璞・蝶蝶，挥洒奇异闪耀鳞粉！', rageMoveName: '月亮之力', rageMoveType: 'fairy' },
+  { id: 'raid_tapu_bulu', speciesId: 787, regionId: 'alola', tier: 'legendary', level: 206, hpMult: 11.6, requiredBadges: 4, ticketCost: 2, rewardCoins: 360000, rewardStardust: 1520, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '乌拉乌拉岛守护神卡璞・哞哞，木角撼动丛林大地！', rageMoveName: '木槌', rageMoveType: 'grass' },
+  { id: 'raid_tapu_fini', speciesId: 788, regionId: 'alola', tier: 'legendary', level: 208, hpMult: 11.8, requiredBadges: 5, ticketCost: 2, rewardCoins: 375000, rewardStardust: 1560, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '波尼岛守护神卡璞・鳍鳍，浓雾净化浊海万象！', rageMoveName: '浊流', rageMoveType: 'water' },
+  { id: 'raid_nihilego', speciesId: 793, regionId: 'alola', tier: 'legendary', level: 210, hpMult: 11.8, requiredBadges: 4, ticketCost: 2, rewardCoins: 385000, rewardStardust: 1600, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '究极异兽·虚吾伊德（UB01 寄生物），来自究极之洞！', rageMoveName: '污泥波', rageMoveType: 'poison' },
+  { id: 'raid_buzzwole', speciesId: 794, regionId: 'alola', tier: 'legendary', level: 212, hpMult: 12.0, requiredBadges: 5, ticketCost: 2, rewardCoins: 395000, rewardStardust: 1650, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '究极异兽·爆肌蚊（UB02 膨胀），肌肉澎湃足以击碎卡车！', rageMoveName: '蛮力', rageMoveType: 'fighting' },
+  { id: 'raid_pheromosa', speciesId: 795, regionId: 'alola', tier: 'legendary', level: 212, hpMult: 11.6, requiredBadges: 5, ticketCost: 2, rewardCoins: 395000, rewardStardust: 1650, rewardSupremeGems: 2, baseCatchPct: 10, flavor: '究极异兽·费洛美螂（UB02 美丽），疾如闪电的优雅踢击！', rageMoveName: '飞膝踢', rageMoveType: 'fighting' },
+  { id: 'raid_xurkitree', speciesId: 796, regionId: 'alola', tier: 'legendary', level: 214, hpMult: 12.0, requiredBadges: 6, ticketCost: 2, rewardCoins: 410000, rewardStardust: 1700, rewardSupremeGems: 2, baseCatchPct: 9, flavor: '究极异兽·电束木（UB03 雷电），释放高达百万伏特的电击！', rageMoveName: '打雷', rageMoveType: 'electric' },
+  { id: 'raid_celesteela', speciesId: 797, regionId: 'alola', tier: 'legendary', level: 216, hpMult: 12.4, requiredBadges: 6, ticketCost: 2, rewardCoins: 425000, rewardStardust: 1750, rewardSupremeGems: 2, baseCatchPct: 9, flavor: '究极异兽·铁火辉夜（UB04 喷射器），双臂喷焰直冲云霄！', rageMoveName: '重磅冲撞', rageMoveType: 'steel' },
+  { id: 'raid_kartana', speciesId: 798, regionId: 'alola', tier: 'legendary', level: 216, hpMult: 12.0, requiredBadges: 6, ticketCost: 2, rewardCoins: 425000, rewardStardust: 1750, rewardSupremeGems: 2, baseCatchPct: 9, flavor: '究极异兽·纸御剑（UB04 劈斩），锋利纸刃一刀斩断高塔！', rageMoveName: '叶刃', rageMoveType: 'grass' },
+  { id: 'raid_solgaleo', speciesId: 791, regionId: 'alola', tier: 'legendary', level: 222, hpMult: 13.0, requiredBadges: 7, ticketCost: 3, rewardCoins: 520000, rewardStardust: 2100, rewardSupremeGems: 3, baseCatchPct: 9, flavor: '吞噬太阳之兽·索尔迦雷欧，流星闪冲照耀日轮祭坛！', rageMoveName: '流星闪冲', rageMoveType: 'steel' },
+  { id: 'raid_lunala', speciesId: 792, regionId: 'alola', tier: 'legendary', level: 222, hpMult: 13.0, requiredBadges: 7, ticketCost: 3, rewardCoins: 520000, rewardStardust: 2100, rewardSupremeGems: 3, baseCatchPct: 9, flavor: '邀引月亮之兽·露奈雅拉，暗影之光笼罩月轮祭坛！', rageMoveName: '暗影之光', rageMoveType: 'ghost' },
+  { id: 'raid_necrozma', speciesId: 800, regionId: 'alola', tier: 'legendary', level: 228, hpMult: 13.8, requiredBadges: 8, ticketCost: 3, rewardCoins: 600000, rewardStardust: 2400, rewardSupremeGems: 4, baseCatchPct: 8, flavor: '吞噬光芒的黑色棱镜·奈克洛兹玛，棱镜镭射贯穿维度！', rageMoveName: '棱镜镭射', rageMoveType: 'psychic' },
+  { id: 'raid_marshadow', speciesId: 802, regionId: 'alola', tier: 'mythical', level: 224, hpMult: 12.8, requiredBadges: 8, ticketCost: 3, rewardCoins: 540000, rewardStardust: 2200, rewardSupremeGems: 3, baseCatchPct: 10, flavor: '潜行影子中的幻之武者玛夏多，暗影偷盗无影无踪！', rageMoveName: '暗影偷盗', rageMoveType: 'ghost' },
+  { id: 'raid_zeraora', speciesId: 807, regionId: 'alola', tier: 'mythical', level: 226, hpMult: 13.2, requiredBadges: 8, ticketCost: 3, rewardCoins: 560000, rewardStardust: 2280, rewardSupremeGems: 3, baseCatchPct: 10, flavor: '雷鸣疾驰的幻兽捷拉奥拉，等离子闪电拳撕裂长空！', rageMoveName: '等离子闪电拳', rageMoveType: 'electric' },
+  { id: 'raid_melmetal', speciesId: 809, regionId: 'alola', tier: 'mythical', level: 230, hpMult: 14.0, requiredBadges: 8, ticketCost: 3, rewardCoins: 620000, rewardStardust: 2500, rewardSupremeGems: 4, baseCatchPct: 9, flavor: '沉睡三千年苏醒的钢铁巨神美录梅塔，钢拳双击震撼群岛！', rageMoveName: '钢拳双击', rageMoveType: 'steel' },
 ];
 
 /**

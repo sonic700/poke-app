@@ -6,7 +6,7 @@ import { GYM_MAP, REGION_MAP, REGIONS, ROUTE_MAP } from '../data/regions';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { getShinyDexBonus, tickCandyFactory } from './candyFactory';
 import { getCelebrityBonuses, grantPassiveShowcaseAffinity } from './celebrities';
-import { advanceDaycareProgress } from './daycare';
+import { advanceDaycareProgress, tickDaycareCandies } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
 import { awardBattleEvs, mergeIvs, rollIvs, rollNature } from './genetics';
 import { partyHasAmuletCoin, rollAndSpreadPokerus } from './heldItems';
@@ -550,6 +550,7 @@ export function registerCapture(
       shiny: enemy.shiny,
       stars: 1,
       megaId: enemy.megaId ?? null,
+      formId: enemy.formId ?? null,
       supremeRank: 0,
       caughtAt: now,
       caughtRegion: state.activeRegionId,
@@ -848,9 +849,11 @@ export function stepGameState(
   now: number = Date.now()
 ): GameState {
   const speedBoost = 1 + (prev.upgrades.battle_speed ?? 0) * 0.1;
-  const deltaMs = Math.min(800, Math.max(16, rawDeltaMs)) * prev.gameSpeed * speedBoost;
+  const clampedDtMs = Math.min(800, Math.max(16, rawDeltaMs));
+  const deltaMs = clampedDtMs * prev.gameSpeed * speedBoost;
 
   let state: GameState = { ...prev, lastTickAt: now };
+  state = tickDaycareCandies(state, clampedDtMs, now);
 
   // 1. Dynamic Weather Rotation across all 6 regions
   state.weatherTimerMs -= rawDeltaMs;
@@ -1930,6 +1933,7 @@ export function computeOfflineProgress(
     }
   }
   cur = tickCandyFactory(cur, cappedSec * 1000, rng);
+  cur = tickDaycareCandies(cur, cappedSec * 1000, now);
   cur = advanceUndergroundExpeditions(cur, cappedSec * 1000);
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic

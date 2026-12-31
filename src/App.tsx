@@ -69,7 +69,7 @@ import {
   setShowcaseCelebrity,
   summonCelebrityAssist,
 } from './engine/celebrities';
-import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
+import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot, unlockDaycareSlot } from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
 import {
   buyGameCornerTokens,
@@ -137,6 +137,7 @@ import {
   type UpdateCheckResult,
 } from './engine/updater';
 import { performWonderTrade } from './engine/wonderTrade';
+import { attackWorldBoss, throwWorldBossBall } from './engine/worldBoss';
 import type { GameState, RaidJumpTarget, WonderTradeRecord } from './types/game';
 
 type TabId = 'adventure' | 'map' | 'team' | 'raids' | 'shop';
@@ -513,7 +514,7 @@ export default function App() {
                 <div className="text-[9.5px] text-slate-400 flex items-center gap-2 tabular-nums">
                   <span className="flex items-center gap-0.5 text-sky-300 font-bold">
                     <BookOpen className="w-2.5 h-2.5" />
-                    {totalDex.caught}/721
+                    {totalDex.caught}/{totalDex.total}
                   </span>
                   <span className="text-amber-300 font-bold">✨{totalDex.shiny}</span>
                   <span>🏅{state.defeatedGymIds.length}</span>
@@ -792,6 +793,8 @@ export default function App() {
               onSwitchForm={(uid, formId) => setState((prev) => switchPokemonForm(prev, uid, formId))}
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
+              onUpgradeSupremeRank={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
+              onUnlockDaycareSlot={() => setState((prev) => unlockDaycareSlot(prev))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
               onAutoEquipItems={() => setState((prev) => autoEquipBestHeldItems(prev))}
               onSavePreset={(slotIndex) => setState((prev) => saveTeamPreset(prev, slotIndex))}
@@ -860,6 +863,12 @@ export default function App() {
                 setState((prev) => startEliteChallenge(prev, cid));
                 setActiveTab('adventure');
               }}
+              onAttackWorldBoss={(uids) =>
+                setState((prev) => attackWorldBoss(prev, uids).state)
+              }
+              onThrowWorldBossBall={() =>
+                setState((prev) => throwWorldBossBall(prev).state)
+              }
             />
           )}
 

@@ -81,6 +81,15 @@ export const SAFARI_ZONES: SafariZoneDef[] = [
     levelMax: 172,
     species: [704, 679, 714, 656, 653, 650, 701, 707],
   },
+  {
+    regionId: 'alola',
+    name: '以太生态保护区',
+    desc: '碧海与火山交织的群岛秘境，汇集谜拟丘、心鳞宝、具甲武者与阿罗拉御三家',
+    accent: '#f97316',
+    levelMin: 192,
+    levelMax: 222,
+    species: [778, 782, 767, 722, 725, 728, 744, 772],
+  },
 ];
 
 export const SAFARI_ZONE_MAP: Record<RegionId, SafariZoneDef> = SAFARI_ZONES.reduce(

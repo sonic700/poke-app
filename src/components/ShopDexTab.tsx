@@ -181,7 +181,7 @@ export function ShopDexTab({
         <button
           type="button"
           onClick={() => setSub('dex')}
-          title={`全国图鉴 ${totalDex.caught}/721`}
+          title={`全国图鉴 ${totalDex.caught}/${totalDex.total}`}
           className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
             sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
           }`}
@@ -428,7 +428,7 @@ export function ShopDexTab({
         </>
       )}
 
-      {/* ===== 721 REGIONAL POKEDEX ===== */}
+      {/* ===== REGIONAL POKEDEX ===== */}
       {sub === 'dex' && (
         <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
           {/* Pokedex Milestone & Shiny Charm Card */}
@@ -501,7 +501,7 @@ export function ShopDexTab({
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="min-w-0">
               <div className="font-black text-white">
-                全国图鉴 {totalDex.caught}/721 · ✨闪光 {totalDex.shiny}
+                全国图鉴 {totalDex.caught}/{totalDex.total} · ✨闪光 {totalDex.shiny}
               </div>
               <div className="text-[9.5px] text-amber-300 font-bold">
                 集齐单地区 → 该地区闪光率 ×2!
@@ -520,7 +520,7 @@ export function ShopDexTab({
             点击任意宝可梦查看出没路线/进化链
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-4 gap-1">
             {REGIONS.map((r) => {
               const d = countRegionDex(state, r.id);
               const act = dexRegion === r.id;
@@ -529,13 +529,14 @@ export function ShopDexTab({
                   key={r.id}
                   type="button"
                   onClick={() => setDexRegion(r.id)}
-                  className={`py-1 px-1.5 rounded-lg border text-[10px] font-bold ${
+                  className={`py-1 px-1 rounded-lg border text-[9px] font-bold leading-tight text-center ${
                     act
                       ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                       : 'bg-black/35 border-white/8 text-slate-400'
                   }`}
                 >
-                  {r.name.replace('地区', '')} {d.caught}/{d.total}
+                  <div className="truncate">{r.name.replace('地区', '')}</div>
+                  <div className="text-[8px] tabular-nums opacity-85">{d.caught}/{d.total}</div>
                 </button>
               );
             })}

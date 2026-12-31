@@ -58,6 +58,13 @@ const REGION_THEMES: Record<RegionId, RegionBackdropTheme> = {
     hillFront: '#181129',
     accentTint: 'rgba(244, 114, 182, 0.13)',
   },
+  alola: {
+    skyGradient: 'linear-gradient(180deg, rgba(56,24,48,0.84) 0%, rgba(154,66,34,0.52) 52%, rgba(16,28,44,0.92) 100%)',
+    horizonGlow: 'rgba(249, 115, 22, 0.26)',
+    hillBack: '#2e2238',
+    hillFront: '#122234',
+    accentTint: 'rgba(251, 146, 60, 0.16)',
+  },
 };
 
 const RAIN_DROPS = Array.from({ length: 20 }, (_, i) => ({
@@ -239,6 +246,27 @@ export function BattleStageBackdrop({
             />
             <path
               d="M0 160 L0 126 Q110 110 215 126 T400 120 L400 160 Z"
+              fill={theme.hillFront}
+            />
+          </>
+        ) : regionId === 'alola' ? (
+          <>
+            {/* Tropical volcanic island silhouette + shimmering ocean horizon */}
+            <path
+              d="M0 160 L0 122 L38 118 L72 90 L98 92 L134 120 L210 124 L256 76 L278 74 L298 62 L318 76 L354 112 L400 120 L400 160 Z"
+              fill={theme.hillBack}
+              opacity="0.82"
+            />
+            {/* Palm silhouette accent */}
+            <path
+              d="M52 128 L55 96 M55 96 Q40 90 30 98 M55 96 Q46 84 36 84 M55 96 Q68 88 78 96 M55 96 Q66 84 74 82"
+              stroke={theme.hillFront}
+              strokeWidth="2.4"
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path
+              d="M0 160 L0 130 Q100 122 200 130 T400 126 L400 160 Z"
               fill={theme.hillFront}
             />
           </>

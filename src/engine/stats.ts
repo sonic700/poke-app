@@ -216,10 +216,10 @@ export function computePokemonStats(
   const speRaw = calcOther(5);
 
   // Authentic Poke'Catch Online multipliers:
-  // Shiny +10% (retained through Evolution & Mega), Fusion stars +3%/star, Supreme +8%/rank, Elite +8%/tier, Shiny Dex aura
+  // Shiny +10% (retained through Evolution & Mega), Fusion stars +3%/star, Supreme +15%/rank, Elite +8%/tier, Shiny Dex aura
   const shinyMult = p.shiny ? 1.1 : 1.0;
   const starMult = 1 + Math.max(0, p.stars - 1) * 0.03;
-  const supremeMult = 1 + (p.supremeRank ?? 0) * 0.08;
+  const supremeMult = 1 + (p.supremeRank ?? 0) * 0.15;
   const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
   const globalMult = shinyMult * starMult * supremeMult * eliteMult * shinyDexMult;
 

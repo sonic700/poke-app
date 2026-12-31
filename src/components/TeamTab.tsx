@@ -5,7 +5,11 @@ import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
-import { countConsolidatableDuplicates } from '../engine/actions';
+import {
+  countConsolidatableDuplicates,
+  SUPREME_MIN_LEVEL,
+  SUPREME_RANK_COSTS,
+} from '../engine/actions';
 import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
@@ -30,7 +34,9 @@ interface TeamTabProps {
   onEquipMega: (uid: string, megaId: string | null) => void;
   onSwitchForm?: (uid: string, formId: string | null) => void;
   onManualEvolve: (uid: string, targetId?: number) => void;
-  onUpgradeSupreme: (uid: string) => void;
+  onUpgradeSupreme?: (uid: string) => void;
+  onUpgradeSupremeRank?: (uid: string) => void;
+  onUnlockDaycareSlot?: () => void;
   onAutoCounterTeam: () => void;
   onAutoEquipItems?: () => void;
   onSavePreset?: (slotIndex: number) => void;
@@ -59,6 +65,8 @@ interface TeamTabProps {
 export type BoxFilter = 'all' | 'locked' | 'evolve' | 'shiny' | 'legendary' | 'mega' | 'form';
 type BoxSort = 'power' | 'level' | 'dex';
 
+const SUPREME_ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V'] as const;
+
 export function TeamTab({
   state,
   subTab,
@@ -73,6 +81,8 @@ export function TeamTab({
   onSwitchForm,
   onManualEvolve,
   onUpgradeSupreme,
+  onUpgradeSupremeRank,
+  onUnlockDaycareSlot,
   onAutoCounterTeam,
   onAutoEquipItems,
   onSavePreset,
@@ -263,6 +273,7 @@ export function TeamTab({
         <DaycarePanel
           state={state}
           onToggleDaycareSlot={onToggleDaycareSlot}
+          onUnlockDaycareSlot={onUnlockDaycareSlot}
           onBuyEgg={onBuyEgg}
           onHatchEgg={onHatchEgg}
         />
@@ -807,19 +818,47 @@ export function TeamTab({
                 </button>
               );
             })}
-
-            {(selectedSp.isLegendary || selectedSp.isMythical) && selectedMon.supremeRank < 5 && (
-              <button
-                type="button"
-                disabled={state.supremeGems < selectedMon.supremeRank + 1}
-                onClick={() => onUpgradeSupreme(selectedMon.uid)}
-                className="px-2.5 py-1.5 rounded-xl bg-purple-500/25 border border-purple-400/55 disabled:opacity-40 text-[10.5px] font-bold text-purple-200 flex items-center gap-1 active:scale-95"
-              >
-                <Sparkles className="w-3 h-3" />
-                至尊突破+{selectedMon.supremeRank + 1} ({selectedMon.supremeRank + 1}💠)
-              </button>
-            )}
           </div>
+
+          {/* Supreme Breakthrough (Lv.100+, all Pokémon) */}
+          {(() => {
+            const rank = Math.max(0, Math.min(5, selectedMon.supremeRank ?? 0));
+            const cost = SUPREME_RANK_COSTS[rank] ?? rank + 1;
+            const romanLabel = SUPREME_ROMAN[rank] ?? String(rank);
+            const nextRomanLabel = SUPREME_ROMAN[rank + 1] ?? String(rank + 1);
+            const handleUpgrade = onUpgradeSupremeRank ?? onUpgradeSupreme;
+            return (
+              <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-black text-purple-200 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-purple-300" />
+                    💠 至尊突破
+                  </span>
+                  <span className="font-bold text-amber-200 tabular-nums">
+                    Rank {romanLabel} ({rank}/5) · 全属性 +{rank * 15}%
+                  </span>
+                </div>
+                {selectedMon.level < SUPREME_MIN_LEVEL ? (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 text-[9.5px] font-bold text-slate-400 text-center">
+                    Lv.{SUPREME_MIN_LEVEL} 解锁至尊突破（每阶全属性 +15%，最高 +75%）
+                  </div>
+                ) : rank >= 5 ? (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-orange-500/25 border border-amber-300/70 text-[10px] font-black text-amber-100 text-center shadow-[0_0_12px_rgba(251,191,36,0.25)]">
+                    👑 至尊圆满 Rank V（全属性 +75%）
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={state.supremeGems < cost}
+                    onClick={() => handleUpgrade?.(selectedMon.uid)}
+                    className="w-full py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-purple-500/35 to-fuchsia-500/30 border border-purple-300/65 disabled:opacity-40 text-[10px] font-black text-purple-100 active:scale-[0.98] tabular-nums"
+                  >
+                    {`💠 突破至 Rank ${nextRomanLabel}（${cost}宝石 · 持有${state.supremeGems}）`}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Held Item Equipment Row */}
           <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">

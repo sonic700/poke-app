@@ -212,11 +212,42 @@ function appendLog(
   return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
 }
 
+function hashSeed(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function getCurrentWeekKey(now = Date.now()): string {
+  const shifted = new Date(now + 8 * 60 * 60 * 1000);
+  const d = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
 function ensureBattleTower(state: GameState): BattleTowerState {
   const bt = state.battleTower;
   return {
     bp: bt?.bp ?? 0,
     bestFloor: bt?.bestFloor ?? 0,
+    weekKey: bt?.weekKey,
+    weeklyBestFloor: bt?.weeklyBestFloor ?? 0,
     claimedMilestones: Array.isArray(bt?.claimedMilestones) ? [...bt.claimedMilestones] : [],
     activeRun: bt?.activeRun
       ? {
@@ -234,6 +265,8 @@ function ensureDaycare(state: GameState): DaycareState {
   const dc = state.daycare;
   return {
     slotUids: Array.isArray(dc?.slotUids) ? [...dc.slotUids] : [],
+    unlockedSlots: dc?.unlockedSlots,
+    candyTimersMs: dc?.candyTimersMs ? { ...dc.candyTimersMs } : undefined,
     eggProgressBattles: dc?.eggProgressBattles ?? 0,
     eggs: Array.isArray(dc?.eggs) ? [...dc.eggs] : [],
     totalHatched: dc?.totalHatched ?? 0,
@@ -310,7 +343,11 @@ function buildTowerEnemy(
   };
 }
 
-function buildFloorEnemies(floor: number, rng: () => number): TowerEnemy[] {
+function buildFloorEnemies(floor: number, rngOrWeekKey: (() => number) | string): TowerEnemy[] {
+  const rng =
+    typeof rngOrWeekKey === 'string'
+      ? mulberry32(hashSeed(`${rngOrWeekKey}:${floor}`))
+      : rngOrWeekKey;
   const isBossFloor = floor % 10 === 0;
   const baseLevel = Math.min(MAX_TOWER_LEVEL, Math.round(12 + floor * 1.15));
   const endlessScale = floor > 200 ? 1 + (floor - 200) * 0.015 : 1;
@@ -373,6 +410,10 @@ function countAlive(run: BattleTowerRunState): number {
 
 export function startBattleTowerRun(state: GameState, now = Date.now()): GameState {
   const bt = ensureBattleTower(state);
+  const weekKey = getCurrentWeekKey(now);
+  const weekChanged = bt.weekKey !== weekKey;
+  const nextClaimedMilestones = weekChanged ? [] : bt.claimedMilestones;
+  const nextWeeklyBestFloor = weekChanged ? 0 : (bt.weeklyBestFloor ?? 0);
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
 
@@ -394,10 +435,26 @@ export function startBattleTowerRun(state: GameState, now = Date.now()): GameSta
       ? `已编组全箱 ${rosterUids.length} 只宝可梦，准备迎战第 1 层！`
       : '暂无可出战宝可梦，请先前往野外捕捉！';
 
+  let logs = state.logs;
+  if (weekChanged) {
+    logs = appendLog(
+      logs,
+      'system',
+      `📅 对战塔新周轮换（${weekKey}），本周里程碑奖励（含 80/150/200 层✨必闪蛋）已重置！`,
+      now
+    );
+  }
+  if (rosterUids.length > 0) {
+    logs = appendLog(logs, 'battle', `🗼 开启对战塔车轮战（出战 ${rosterUids.length} 只）`, now);
+  }
+
   return {
     ...state,
     battleTower: {
       ...bt,
+      weekKey,
+      weeklyBestFloor: nextWeeklyBestFloor,
+      claimedMilestones: nextClaimedMilestones,
       activeRun: {
         floor: 1,
         rosterUids,
@@ -406,10 +463,7 @@ export function startBattleTowerRun(state: GameState, now = Date.now()): GameSta
         lastLog,
       },
     },
-    logs:
-      rosterUids.length > 0
-        ? appendLog(state.logs, 'battle', `🗼 开启对战塔车轮战（出战 ${rosterUids.length} 只）`, now)
-        : state.logs,
+    logs,
   };
 }
 
@@ -450,7 +504,8 @@ export function fightBattleTowerFloor(
   const monMap = new Map<string, OwnedPokemon>(working.collection.map((p) => [p.uid, p]));
   const rosterHp: Record<string, number> = { ...run.rosterHp };
   const floor = Math.max(1, run.floor);
-  const enemies = buildFloorEnemies(floor, rng);
+  const weekKey = bt.weekKey ?? getCurrentWeekKey(now);
+  const enemies = buildFloorEnemies(floor, weekKey);
   const bossUnit = enemies.find((e) => e.isBoss) ?? null;
 
   let playerIdx = 0;
@@ -590,6 +645,7 @@ export function fightBattleTowerFloor(
     let totalBpGained = floorBp;
     let nextBp = bt.bp + floorBp;
     const nextBest = Math.max(bt.bestFloor, floor);
+    const nextWeeklyBest = Math.max(bt.weeklyBestFloor ?? 0, floor);
     let nextStardust = working.stardust ?? 0;
     let nextSupremeGems = working.supremeGems ?? 0;
     const nextBalls: Record<BallId, number> = { ...working.balls };
@@ -662,6 +718,8 @@ export function fightBattleTowerFloor(
         battleTower: {
           bp: nextBp,
           bestFloor: nextBest,
+          weekKey,
+          weeklyBestFloor: nextWeeklyBest,
           claimedMilestones: nextClaimed,
           activeRun: updatedRun,
         },

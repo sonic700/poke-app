@@ -36,6 +36,7 @@ import {
   togglePokemonLock,
   toggleShinyVisual,
   trackRoutePokemon,
+  upgradeSupremeRank,
 } from './actions';
 import {
   getDailyFeaturedRaids,
@@ -68,6 +69,13 @@ import {
   selectTrainerAvatar,
   selectTrainerBorder,
 } from './trainerCard';
+import {
+  attackWorldBoss,
+  getWorldBossState,
+  pickRecommendedWorldBossTeam,
+  throwWorldBossBall,
+  WORLD_BOSS_PITY_THROWS,
+} from './worldBoss';
 import {
   awardBattleEvs,
   getIvSummary,
@@ -116,6 +124,7 @@ import {
 import {
   buyBpShopItem,
   climbBattleTowerBatch,
+  getCurrentWeekKey,
   startBattleTowerRun,
 } from './battleTower';
 import {
@@ -142,8 +151,13 @@ import {
   advanceDaycareProgress,
   buyHatcheryEgg,
   DAYCARE_EGG_BATTLES,
+  DAYCARE_MAX_SLOTS,
+  getDaycareCandyIntervalMs,
+  getUnlockedDaycareSlots,
   hatchEgg,
+  tickDaycareCandies,
   toggleDaycareSlot,
+  unlockDaycareSlot,
 } from './daycare';
 import {
   completeEliteChallenge,
@@ -183,18 +197,20 @@ import {
 } from './wonderTrade';
 
 describe('PokéCatch Idle Gen 1-6 Engine', () => {
-  it('loads all 721 Gen 1-6 species + 30 Mega Evolutions + 6 regions with 54 gyms/leagues', () => {
-    expect(POKEDEX_LIST).toHaveLength(721);
+  it('loads all 809 Gen 1-7 species + 50 Mega Evolutions + 7 regions with 63 gyms/leagues', () => {
+    expect(POKEDEX_LIST).toHaveLength(809);
     expect(POKEDEX[1].name).toBe('妙蛙种子');
     expect(POKEDEX[25].name).toBe('皮卡丘');
     expect(POKEDEX[150].isLegendary).toBe(true);
     expect(POKEDEX[384].name).toBe('烈空坐');
     expect(POKEDEX[721].gen).toBe(6);
+    expect(POKEDEX[722].gen).toBe(7);
+    expect(POKEDEX[809].gen).toBe(7);
     expect(MEGA_LIST).toHaveLength(50);
-    expect(LEGENDARY_RAIDS).toHaveLength(68);
+    expect(LEGENDARY_RAIDS).toHaveLength(84);
     expect(WEATHER_MEGA_RAIDS).toHaveLength(42);
-    expect(REGIONS).toHaveLength(6);
-    expect(ALL_GYMS).toHaveLength(54); // 6 regions x (8 gyms + 1 League)
+    expect(REGIONS).toHaveLength(7);
+    expect(ALL_GYMS).toHaveLength(63); // 7 regions x (8 gyms + 1 League)
   });
 
   it('computes authentic dual-type effectiveness (4x, 2x, 0.5x, 0x)', () => {
@@ -936,7 +952,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const legendaries = allTargets.filter((t) => t.kind === 'raid_legendary');
     const megas = allTargets.filter((t) => t.kind === 'raid_mega');
     const elites = allTargets.filter((t) => t.kind === 'elite');
-    expect(legendaries.length).toBe(68);
+    expect(legendaries.length).toBe(84);
     expect(megas.length).toBe(42);
     expect(elites.length).toBe(15);
 
@@ -1544,11 +1560,11 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
   it('supports v3.6.0 Celebrity Dex (65 total, 33 female, 37 portrait chars, 60 artworks), affinity gifts/chat/assist, uncapped offline & auto-dex cruise', () => {
     // 1. Exact roster integrity
-    expect(CELEBRITIES).toHaveLength(65);
-    expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(33);
-    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(37);
-    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(37);
-    expect(TOTAL_PORTRAIT_ARTWORKS).toBe(60);
+    expect(CELEBRITIES).toHaveLength(70);
+    expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(38);
+    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(42);
+    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(42);
+    expect(TOTAL_PORTRAIT_ARTWORKS).toBe(65);
     expect(CELEBRITY_MAP.sinnoh_league.name).toBe('竹兰');
     expect(CELEBRITY_MAP.kanto_red.gymId).toBe('kanto_league');
 
@@ -1729,9 +1745,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     }
     expect(new Set(formIndices).size).toBe(shapeForms.length);
 
-    // 3. All 37 portrait-bearing celebrities point to ./portraits/*.jpg (60 total artworks incl. 23 alt outfits)
+    // 3. All 42 portrait-bearing celebrities point to ./portraits/*.jpg (65 total artworks incl. 23 alt outfits)
     const portraitCelebs = CELEBRITIES.filter((c) => Boolean(c.portraitFile));
-    expect(portraitCelebs).toHaveLength(37);
+    expect(portraitCelebs).toHaveLength(42);
     for (const c of portraitCelebs) {
       expect(c.portraitFile).toMatch(/^\.\/portraits\/[a-z0-9_]+\.jpg$/);
     }
@@ -2050,5 +2066,116 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(tracked.hunting?.speciesId).toBe(targetSp);
     expect(tracked.weatherByRegion.kanto).toBe('rain');
     expect(tracked.stardust).toBe(65);
+  });
+
+  it('supports v4.0.0 Supreme Rank (+15%/rank), World Boss Arceus, 4-slot Daycare (shiny 10x candy), weekly Tower & Gen 7 Alola', () => {
+    // 1. Supreme Rank upgrade requires Lv.100 & boosts stats +15% per rank up to Rank V (+75%)
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      supremeGems: 20,
+      collection: [
+        { uid: 'sup_low', speciesId: 6, level: 99, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'sup_hi', speciesId: 6, level: 100, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['sup_hi'],
+    };
+    const blocked = upgradeSupremeRank(s, 'sup_low');
+    expect(blocked.collection.find((p) => p.uid === 'sup_low')?.supremeRank).toBe(0);
+    const baseAtk = computePokemonStats(s.collection[1]).attack;
+    s = upgradeSupremeRank(s, 'sup_hi');
+    expect(s.collection.find((p) => p.uid === 'sup_hi')?.supremeRank).toBe(1);
+    expect(s.supremeGems).toBe(19);
+    expect(computePokemonStats(s.collection.find((p) => p.uid === 'sup_hi')!).attack).toBeGreaterThan(baseAtk);
+
+    // 2. World Boss daily 3 non-overlapping teams, shield break & free Arceus capture pity
+    let wbState = createInitialGameState(1000);
+    const roster = Array.from({ length: 18 }, (_, i) => ({
+      uid: `wb_${i}`,
+      speciesId: 149,
+      level: 100,
+      exp: 0,
+      shiny: i < 2,
+      stars: 2,
+      megaId: null,
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+    }));
+    wbState = { ...wbState, collection: roster, partyUids: roster.slice(0, 6).map((m) => m.uid) };
+    const wb0 = getWorldBossState(wbState, 1000);
+    expect(wb0.attacksUsedToday).toBe(0);
+    const team1 = pickRecommendedWorldBossTeam(wbState, 1000);
+    expect(team1).toHaveLength(6);
+    const atk1 = attackWorldBoss(wbState, team1, () => 0.5, 1000);
+    expect(atk1.damageDealt).toBeGreaterThan(0);
+    wbState = atk1.state;
+    // Team 2 must not overlap with team 1
+    const team2 = pickRecommendedWorldBossTeam(wbState, 1000);
+    expect(team2.some((uid) => team1.includes(uid))).toBe(false);
+    // Simulate shield already broken -> pity capture guarantees Arceus at throw 20
+    wbState = {
+      ...wbState,
+      worldBoss: {
+        ...getWorldBossState(wbState, 1000),
+        shieldHp: 0,
+        shieldBroken: true,
+        caughtToday: false,
+        captureThrowsToday: WORLD_BOSS_PITY_THROWS - 1,
+      },
+    };
+    const caughtRes = throwWorldBossBall(wbState, () => 0.99, 1000);
+    expect(caughtRes.caught).toBe(true);
+    expect(caughtRes.state.worldBoss?.caughtToday).toBe(true);
+    expect(caughtRes.state.collection.some((p) => p.speciesId === 493)).toBe(true);
+
+    // 3. Daycare 4-slot unlock & shiny 10x passive candy production
+    expect(DAYCARE_MAX_SLOTS).toBe(4);
+    let dcState = createInitialGameState(1000);
+    dcState = {
+      ...dcState,
+      coins: 3_500_000,
+      collection: [
+        ...dcState.collection,
+        { uid: 'dc_norm', speciesId: 25, level: 20, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'dc_shiny', speciesId: 25, level: 20, exp: 0, shiny: true, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+    expect(getUnlockedDaycareSlots(dcState)).toBe(2);
+    dcState = unlockDaycareSlot(dcState);
+    expect(getUnlockedDaycareSlots(dcState)).toBe(3);
+    dcState = unlockDaycareSlot(dcState);
+    expect(getUnlockedDaycareSlots(dcState)).toBe(4);
+    expect(getDaycareCandyIntervalMs(dcState.collection.find((p) => p.uid === 'dc_shiny')!)).toBe(
+      getDaycareCandyIntervalMs(dcState.collection.find((p) => p.uid === 'dc_norm')!) / 10
+    );
+    const candyBefore = dcState.candyFactory.expCandies;
+    dcState = {
+      ...dcState,
+      daycare: { ...dcState.daycare, slotUids: ['dc_shiny'] },
+    };
+    dcState = tickDaycareCandies(dcState, 120_000, 2000); // 120s / 12s = 10 candies for shiny!
+    expect(dcState.candyFactory.expCandies).toBe(candyBefore + 10);
+
+    // 4. Weekly Battle Tower weekKey & milestone reset on new week
+    const weekA = getCurrentWeekKey(Date.UTC(2027, 0, 4));
+    const weekB = getCurrentWeekKey(Date.UTC(2027, 0, 12));
+    expect(weekA).not.toBe(weekB);
+    let btState = createInitialGameState(Date.UTC(2027, 0, 4));
+    btState = {
+      ...btState,
+      battleTower: { ...btState.battleTower, weekKey: weekA, weeklyBestFloor: 85, claimedMilestones: [10, 25, 50, 80] },
+    };
+    btState = startBattleTowerRun(btState, Date.UTC(2027, 0, 12));
+    expect(btState.battleTower.weekKey).toBe(weekB);
+    expect(btState.battleTower.weeklyBestFloor).toBe(0);
+    expect(btState.battleTower.claimedMilestones).toEqual([]);
+
+    // 5. Gen 7 Alola integrated
+    expect(REGIONS.some((r) => r.id === 'alola' && r.gen === 7)).toBe(true);
+    expect(SPRITE_SHEETS.regions.alola.startId).toBe(722);
+    expect(SPRITE_SHEETS.regions.alola.endId).toBe(809);
+    expect(createInitialGameState(1000).weatherByRegion.alola).toBe('clear');
   });
 });

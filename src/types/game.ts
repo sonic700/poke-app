@@ -18,7 +18,7 @@ export type PokemonType =
   | 'steel'
   | 'fairy';
 
-export type RegionId = 'kanto' | 'johto' | 'hoenn' | 'sinnoh' | 'unova' | 'kalos';
+export type RegionId = 'kanto' | 'johto' | 'hoenn' | 'sinnoh' | 'unova' | 'kalos' | 'alola';
 
 export type WeatherType = 'clear' | 'rain' | 'thunderstorm' | 'gale' | 'blizzard' | 'sandstorm';
 
@@ -103,7 +103,7 @@ export interface OwnedPokemon {
 }
 
 export interface RaidJumpTarget {
-  tab: 'legendary' | 'mega';
+  tab: 'legendary' | 'mega' | 'world_boss';
   raidId?: string;
   megaId?: string;
 }
@@ -263,6 +263,8 @@ export interface EggItem {
 
 export interface DaycareState {
   slotUids: string[];
+  unlockedSlots?: number;
+  candyTimersMs?: Record<string, number>;
   eggProgressBattles: number;
   eggs: EggItem[];
   totalHatched: number;
@@ -304,8 +306,24 @@ export interface BattleTowerRunState {
 export interface BattleTowerState {
   bp: number;
   bestFloor: number;
+  weekKey?: string;
+  weeklyBestFloor?: number;
   claimedMilestones: number[];
   activeRun: BattleTowerRunState | null;
+}
+
+export interface WorldBossState {
+  dateKey: string;
+  plateType: PokemonType;
+  shieldMax: number;
+  shieldHp: number;
+  attacksUsedToday: number;
+  usedPokemonUidsToday: string[];
+  shieldBroken: boolean;
+  caughtToday: boolean;
+  captureThrowsToday: number;
+  totalShieldsBroken: number;
+  lastBattleLog?: string;
 }
 
 export interface EliteState {
@@ -500,6 +518,7 @@ export interface GameState {
   daycare: DaycareState;
   safari: SafariState;
   battleTower: BattleTowerState;
+  worldBoss?: WorldBossState;
   elite: EliteState;
   heldItems: Partial<Record<HeldItemId, number>>;
   underground: UndergroundState;

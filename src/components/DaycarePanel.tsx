@@ -5,8 +5,11 @@ import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
+  DAYCARE_SLOT_UNLOCK_COSTS,
   EGG_SHOP_COSTS,
   HATCHERY_MAX_EGGS,
+  getDaycareCandyIntervalMs,
+  getUnlockedDaycareSlots,
 } from '../engine/daycare';
 import { playCatchSuccessSfx, playShinySparkleSfx } from '../engine/soundFx';
 import { computePokemonStats } from '../engine/stats';
@@ -16,8 +19,21 @@ import { PokemonSprite } from './PokemonSprite';
 interface DaycarePanelProps {
   state: GameState;
   onToggleDaycareSlot: (uid: string) => void;
+  onUnlockDaycareSlot?: () => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
+}
+
+function formatCandyRate(intervalMs: number): string {
+  const sec = Math.round(intervalMs / 1000);
+  if (sec < 60) return `${sec}秒/颗`;
+  if (sec % 60 === 0) return `${sec / 60}分/颗`;
+  return `${Math.floor(sec / 60)}分${sec % 60}秒/颗`;
+}
+
+function formatUnlockCost(coins: number): string {
+  if (coins >= 10_000) return `${Math.round(coins / 10_000)}万金`;
+  return `${coins}金`;
 }
 
 interface HatchResult {
@@ -126,6 +142,7 @@ function EggGraphic({ kind, ready }: { kind: EggKind; ready: boolean }) {
 export function DaycarePanel({
   state,
   onToggleDaycareSlot,
+  onUnlockDaycareSlot,
   onBuyEgg,
   onHatchEgg,
 }: DaycarePanelProps) {
@@ -157,7 +174,8 @@ export function DaycarePanel({
   );
 
   const hasShinyParent = slottedMons.some((p) => p.shiny);
-  const slotsFull = slottedMons.length >= DAYCARE_MAX_SLOTS;
+  const unlockedSlots = getUnlockedDaycareSlots(state);
+  const slotsFull = slottedMons.length >= unlockedSlots;
   const hatcheryFull = daycare.eggs.length >= HATCHERY_MAX_EGGS;
 
   const boxList = useMemo(() => {
@@ -292,16 +310,21 @@ export function DaycarePanel({
         </section>
       )}
 
-      {/* 2. Daycare Slots (2 side-by-side) + Expandable Box Picker */}
+      {/* 2. Daycare Slots (4 slots in 2x2 grid) + Expandable Box Picker */}
       <section className="poke-card rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="text-xs font-black text-white flex items-center gap-1.5">
-            寄养位 ({slottedMons.length}/{DAYCARE_MAX_SLOTS})
+          <div className="text-xs font-black text-white flex items-center gap-1.5 min-w-0">
+            <span className="truncate">寄养位 ({slottedMons.length}/{unlockedSlots})</span>
+            {unlockedSlots < DAYCARE_MAX_SLOTS && (
+              <span className="text-[9px] font-bold text-amber-300/80 shrink-0">
+                可扩至{DAYCARE_MAX_SLOTS}
+              </span>
+            )}
           </div>
           <button
             type="button"
             onClick={() => setPickerOpen((v) => !v)}
-            className="px-2 py-1 rounded-lg bg-sky-500/18 border border-sky-400/40 text-[9.5px] font-black text-sky-200 flex items-center gap-1 active:scale-95"
+            className="px-2 py-1 rounded-lg bg-sky-500/18 border border-sky-400/40 text-[9.5px] font-black text-sky-200 flex items-center gap-1 active:scale-95 shrink-0"
           >
             {pickerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             {pickerOpen ? '收起宝可梦列表' : '选择寄养宝可梦'}
@@ -309,18 +332,58 @@ export function DaycarePanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {[0, 1].map((idx) => {
+          {[0, 1, 2, 3].map((idx) => {
+            const slotNumber = idx + 1;
+            const isLocked = slotNumber > unlockedSlots;
+
+            if (isLocked) {
+              const unlockCost = DAYCARE_SLOT_UNLOCK_COSTS[slotNumber as 3 | 4];
+              const isNextToUnlock = slotNumber === unlockedSlots + 1;
+              const affordable = state.coins >= unlockCost;
+              const canUnlock = Boolean(onUnlockDaycareSlot) && isNextToUnlock && affordable;
+              return (
+                <div
+                  key={`locked-${slotNumber}`}
+                  className="p-2 rounded-2xl border border-dashed border-amber-400/30 bg-black/35 min-h-[116px] flex flex-col items-center justify-between gap-1.5 text-center"
+                >
+                  <div className="flex flex-col items-center gap-0.5 mt-1">
+                    <div className="w-8 h-8 rounded-full bg-amber-400/12 border border-amber-400/35 flex items-center justify-center text-amber-300">
+                      <Lock className="w-3.5 h-3.5" />
+                    </div>
+                    <span className="text-[10px] font-black text-slate-200">
+                      第 {slotNumber} 槽 · 未解锁
+                    </span>
+                    <span className="text-[9px] text-amber-200/80 font-bold tabular-nums">
+                      需 {formatUnlockCost(unlockCost)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canUnlock}
+                    onClick={() => onUnlockDaycareSlot?.()}
+                    className="w-full py-1 px-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:bg-slate-800/80 disabled:from-slate-800/80 disabled:to-slate-800/80 disabled:text-slate-400 text-[9px] font-black text-slate-950 active:scale-95 transition leading-tight"
+                  >
+                    {isNextToUnlock
+                      ? `🔓 解锁第${slotNumber}槽 (${formatUnlockCost(unlockCost)})`
+                      : `先解锁第${slotNumber - 1}槽`}
+                  </button>
+                </div>
+              );
+            }
+
             const mon = slottedMons[idx] ?? null;
             if (mon) {
               const st = computePokemonStats(mon);
+              const candyIntervalMs = getDaycareCandyIntervalMs(mon);
+              const rateText = formatCandyRate(candyIntervalMs);
               return (
                 <button
                   key={mon.uid}
                   type="button"
                   onClick={() => onToggleDaycareSlot(mon.uid)}
-                  className={`p-2 rounded-2xl border flex flex-col items-center justify-center min-h-[104px] transition active:scale-95 ${
+                  className={`p-2 rounded-2xl border flex flex-col items-center justify-center min-h-[116px] transition active:scale-95 min-w-0 ${
                     mon.shiny
-                      ? 'bg-amber-400/12 border-amber-400/60'
+                      ? 'bg-amber-400/12 border-amber-400/60 shadow-[0_0_12px_rgba(251,191,36,0.16)]'
                       : 'bg-emerald-500/10 border-emerald-400/40'
                   }`}
                 >
@@ -329,7 +392,7 @@ export function DaycarePanel({
                     megaId={mon.megaId}
                     formId={mon.formId}
                     shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
-                    size={50}
+                    size={46}
                   />
                   <div className="text-[11px] font-black text-white truncate max-w-full">
                     {mon.shiny ? '✨ ' : ''}
@@ -338,7 +401,16 @@ export function DaycarePanel({
                   <div className="text-[9px] text-slate-300 tabular-nums">
                     Lv.{mon.level} · ★{mon.stars}
                   </div>
-                  <span className="mt-0.5 text-[8.5px] font-bold text-rose-300/90">
+                  <div
+                    className={`mt-1 px-1.5 py-0.5 rounded-full text-[8px] font-black tabular-nums leading-tight max-w-full truncate ${
+                      mon.shiny
+                        ? 'bg-amber-400/25 border border-amber-300/75 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+                        : 'bg-sky-500/18 border border-sky-400/35 text-sky-200'
+                    }`}
+                  >
+                    {mon.shiny ? `✨ 闪光×10 · ${rateText}` : `🍬 ${rateText}`}
+                  </div>
+                  <span className="mt-0.5 text-[8px] font-bold text-rose-300/90">
                     点击接回
                   </span>
                 </button>
@@ -350,13 +422,15 @@ export function DaycarePanel({
                 key={`empty-${idx}`}
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="p-2 rounded-2xl border border-dashed border-white/20 bg-black/30 min-h-[104px] flex flex-col items-center justify-center gap-1 text-slate-400 hover:border-sky-400/50 hover:text-sky-200 transition active:scale-95"
+                className="p-2 rounded-2xl border border-dashed border-white/20 bg-black/30 min-h-[116px] flex flex-col items-center justify-center gap-1 text-slate-400 hover:border-sky-400/50 hover:text-sky-200 transition active:scale-95"
               >
-                <div className="w-9 h-9 rounded-full bg-white/6 border border-white/15 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full bg-white/6 border border-white/15 flex items-center justify-center">
                   <Plus className="w-4 h-4" />
                 </div>
                 <span className="text-[10px] font-bold">+ 放入寄养</span>
-                <span className="text-[8.5px] text-slate-500">放入自动离队 · 满级自动进化</span>
+                <span className="text-[8.5px] text-slate-500 leading-tight text-center">
+                  产糖 · 离队 · 满级自动进化
+                </span>
               </button>
             );
           })}

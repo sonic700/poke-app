@@ -35,7 +35,7 @@ export interface GymDef {
 export interface RegionDef {
   id: RegionId;
   name: string;
-  gen: 1 | 2 | 3 | 4 | 5 | 6;
+  gen: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   dexStart: number;
   dexEnd: number;
   accent: string;
@@ -445,6 +445,97 @@ export const REGIONS: RegionDef[] = [
       { id: 'kalos_g7', regionId: 'kalos', order: 7, leaderName: '葛吉花', badgeName: '超能徽章', specialty: 'psychic', levelCapBefore: 178, levelCapAfter: 182, team: [{ speciesId: 678, level: 178 }], rewardCoins: 270000, rewardStardust: 930 },
       { id: 'kalos_g8', regionId: 'kalos', order: 8, leaderName: '得抚', badgeName: '冰山徽章', specialty: 'ice', levelCapBefore: 182, levelCapAfter: 188, team: [{ speciesId: 713, level: 182 }], rewardCoins: 300000, rewardStardust: 1000 },
       { id: 'kalos_league', regionId: 'kalos', order: 9, isLeague: true, leaderName: '卡洛斯冠军 · 卡露妮', badgeName: '卡洛斯冠军杯', specialty: 'fairy', levelCapBefore: 188, levelCapAfter: 250, team: [{ speciesId: 701, level: 184 }, { speciesId: 697, level: 185 }, { speciesId: 706, level: 186 }, { speciesId: 282, level: 188, megaId: 'mega_gardevoir' }], rewardCoins: 500000, rewardStardust: 1800 },
+    ],
+  },
+
+  // ==================== 7. 阿罗拉地区 (Alola #722~#809) ====================
+  {
+    id: 'alola',
+    name: '阿罗拉地区',
+    gen: 7,
+    dexStart: 722,
+    dexEnd: 809,
+    accent: '#f97316',
+    unlockRequirement: 'kalos',
+    starters: [722, 725, 728],
+    routes: [
+      {
+        id: 'alola_r1',
+        regionId: 'alola',
+        name: '美乐美乐1号路 · 葱郁洞窟',
+        minLevel: 188,
+        maxLevel: 195,
+        requiredBadges: 0,
+        spawns: [731, 734, 736, 739, 741, 742, 744],
+        rareSpawns: [722, 725, 728, 735, 745],
+        weatherSpawns: { gale: [731, 732, 741], thunderstorm: [736, 737] },
+      },
+      {
+        id: 'alola_r2',
+        regionId: 'alola',
+        name: '阿卡拉潺潺之丘 · 维拉火山',
+        minLevel: 195,
+        maxLevel: 202,
+        requiredBadges: 1,
+        spawns: [746, 747, 749, 751, 753, 755, 757],
+        rareSpawns: [748, 752, 754, 758, 776],
+        weatherSpawns: { rain: [746, 747, 751, 752], sandstorm: [749, 750] },
+      },
+      {
+        id: 'alola_r3',
+        regionId: 'alola',
+        name: '树荫丛林 · 豪诺豪诺海滩',
+        minLevel: 202,
+        maxLevel: 208,
+        requiredBadges: 3,
+        spawns: [759, 761, 764, 765, 766, 767, 771],
+        rareSpawns: [760, 762, 763, 768, 779],
+        weatherSpawns: { rain: [767, 768, 771], gale: [764, 762] },
+      },
+      {
+        id: 'alola_r4',
+        regionId: 'alola',
+        name: '乌拉乌拉辉克拉尼山 · 哈伊纳沙漠',
+        minLevel: 208,
+        maxLevel: 215,
+        requiredBadges: 4,
+        spawns: [737, 743, 769, 774, 775, 777, 778],
+        rareSpawns: [738, 770, 772, 773, 780],
+        weatherSpawns: { thunderstorm: [737, 738, 777], sandstorm: [769, 770, 774] },
+      },
+      {
+        id: 'alola_r5',
+        regionId: 'alola',
+        name: '波尼海洋 · 破破舵轮之湾',
+        minLevel: 215,
+        maxLevel: 222,
+        requiredBadges: 6,
+        spawns: [733, 748, 750, 752, 768, 779, 781],
+        rareSpawns: [724, 727, 730, 763, 780],
+        weatherSpawns: { rain: [779, 781, 748], blizzard: [740] },
+      },
+      {
+        id: 'alola_r6',
+        regionId: 'alola',
+        name: '波尼大峡谷 · 拉纳基拉山',
+        minLevel: 222,
+        maxLevel: 228,
+        requiredBadges: 7,
+        spawns: [740, 745, 754, 758, 760, 770, 776, 782],
+        rareSpawns: [773, 778, 781, 783, 784],
+        weatherSpawns: { blizzard: [740, 784], sandstorm: [745, 782, 783], thunderstorm: [738, 777] },
+      },
+    ],
+    gyms: [
+      { id: 'alola_g1', regionId: 'alola', order: 1, leaderName: '伊利马', badgeName: '一般Z纯晶', specialty: 'normal', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 735, level: 194 }, { speciesId: 775, level: 196 }], rewardCoins: 320000, rewardStardust: 1080 },
+      { id: 'alola_g2', regionId: 'alola', order: 2, leaderName: '水莲', badgeName: '水Z纯晶', specialty: 'water', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 752, level: 198 }, { speciesId: 746, level: 200 }], rewardCoins: 350000, rewardStardust: 1160 },
+      { id: 'alola_g3', regionId: 'alola', order: 3, leaderName: '卡奇', badgeName: '火Z纯晶', specialty: 'fire', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 776, level: 202 }, { speciesId: 758, level: 204 }], rewardCoins: 380000, rewardStardust: 1240 },
+      { id: 'alola_g4', regionId: 'alola', order: 4, leaderName: '玛奥', badgeName: '草Z纯晶', specialty: 'grass', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 763, level: 206 }, { speciesId: 754, level: 208 }], rewardCoins: 420000, rewardStardust: 1320 },
+      { id: 'alola_g5', regionId: 'alola', order: 5, leaderName: '马玛内', badgeName: '电Z纯晶', specialty: 'electric', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 777, level: 210 }, { speciesId: 738, level: 212 }], rewardCoins: 460000, rewardStardust: 1400 },
+      { id: 'alola_g6', regionId: 'alola', order: 6, leaderName: '阿塞萝拉', badgeName: '幽灵Z纯晶', specialty: 'ghost', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 770, level: 214 }, { speciesId: 778, level: 216 }], rewardCoins: 510000, rewardStardust: 1500 },
+      { id: 'alola_g7', regionId: 'alola', order: 7, leaderName: '丽姿', badgeName: '阿卡拉大考验章', specialty: 'rock', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 774, level: 218 }, { speciesId: 745, level: 220 }], rewardCoins: 560000, rewardStardust: 1620 },
+      { id: 'alola_g8', regionId: 'alola', order: 8, leaderName: '哈普乌', badgeName: '波尼大考验章', specialty: 'ground', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 770, level: 222 }, { speciesId: 750, level: 224 }], rewardCoins: 620000, rewardStardust: 1750 },
+      { id: 'alola_league', regionId: 'alola', order: 9, isLeague: true, leaderName: '阿罗拉冠军 · 库库伊博士', badgeName: '阿罗拉冠军杯', specialty: 'mixed', levelCapBefore: 250, levelCapAfter: 250, team: [{ speciesId: 745, level: 224 }, { speciesId: 738, level: 225 }, { speciesId: 784, level: 227 }, { speciesId: 727, level: 228 }], rewardCoins: 900000, rewardStardust: 2600 },
     ],
   },
 ];
