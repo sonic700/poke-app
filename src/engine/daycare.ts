@@ -8,6 +8,7 @@ import type {
   OwnedPokemon,
   RegionId,
 } from '../types/game';
+import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { expForLevel, getCurrentLevelCap } from './stats';
 
 export const DAYCARE_MAX_SLOTS = 2;
@@ -414,6 +415,9 @@ export function hatchEgg(
   let bonusStardust = 0;
   const nextCollection = [...state.collection];
 
+  const hatchedIvs = rollIvs(3, rng);
+  const hatchedNature = rollNature(rng);
+
   if (existingIdx >= 0) {
     const existing = nextCollection[existingIdx];
     nextCollection[existingIdx] = {
@@ -421,6 +425,7 @@ export function hatchEgg(
       stars: Math.min(10, existing.stars + 1),
       shiny: existing.shiny || hatchedShiny,
       locked: existing.locked || hatchedShiny,
+      ivs: mergeIvs(existing.ivs, hatchedIvs),
     };
     wasFusion = true;
     bonusStardust = FUSION_BONUS_STARDUST;
@@ -437,6 +442,9 @@ export function hatchEgg(
       caughtAt: now,
       caughtRegion: genToRegion(sp.gen),
       locked: hatchedShiny || Boolean(sp.isLegendary || sp.isMythical),
+      nature: hatchedNature,
+      ivs: hatchedIvs,
+      evs: [0, 0, 0, 0, 0, 0],
     };
     nextCollection.push(mon);
   }

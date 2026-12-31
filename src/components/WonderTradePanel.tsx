@@ -104,7 +104,7 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
               奇迹交换中心
             </div>
             <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums">
-              全 721 只跨地区随机配对 · 累计交换 {totalTrades} 次
+              保证换回更稀有的非传说宝可梦 · 累计交换 {totalTrades} 次
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -123,7 +123,7 @@ export function WonderTradePanel({ state, onWonderTrade }: WonderTradePanelProps
           <div className="flex items-center justify-between text-[9.5px] mb-1">
             <span className="text-purple-200 font-bold flex items-center gap-1">
               <Sparkles className="w-3 h-3 text-amber-300" />
-              保底进度：满 {WONDER_TRADE_PITY_TARGET} 次必出稀有/御三家/准神 + 3×闪光率
+              保底进度：满 {WONDER_TRADE_PITY_TARGET} 次必出高稀有御三家/准神 + 3×闪光率
             </span>
             <span className="font-black text-amber-300 tabular-nums">
               {pity}/{WONDER_TRADE_PITY_TARGET}

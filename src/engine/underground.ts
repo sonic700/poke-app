@@ -1,5 +1,6 @@
 import { POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
+import { mergeIvs, rollIvs, rollNature } from './genetics';
 import type {
   CandyFactoryState,
   GameState,
@@ -53,6 +54,7 @@ export const FOSSIL_MAP: Record<string, FossilDef> = FOSSIL_DEFS.reduce(
 const HELD_ITEM_POOL: HeldItemId[] = [
   'life_orb',
   'choice_band',
+  'choice_specs',
   'leftovers',
   'amulet_coin',
   'focus_sash',
@@ -64,6 +66,7 @@ const HELD_ITEM_POOL: HeldItemId[] = [
 const HELD_ITEM_NAMES: Record<HeldItemId, string> = {
   life_orb: '生命宝珠',
   choice_band: '讲究头带',
+  choice_specs: '讲究眼镜',
   leftovers: '吃剩的东西',
   amulet_coin: '护符金币',
   focus_sash: '气势披带',
@@ -493,6 +496,9 @@ export function reviveFossil(
   let wasFusion = false;
   let bonusStardust = 0;
 
+  const fossilIvs = rollIvs(3, rng);
+  const fossilNature = rollNature(rng);
+
   if (existingIdx >= 0) {
     const existing = nextCollection[existingIdx];
     nextCollection[existingIdx] = {
@@ -501,6 +507,7 @@ export function reviveFossil(
       shiny: existing.shiny || shiny,
       locked: existing.locked || shiny,
       level: Math.max(existing.level, revivedLevel),
+      ivs: mergeIvs(existing.ivs, fossilIvs),
     };
     wasFusion = true;
     bonusStardust = FOSSIL_DUPLICATE_STARDUST;
@@ -517,6 +524,9 @@ export function reviveFossil(
       caughtAt: now,
       caughtRegion: state.activeRegionId,
       locked: shiny,
+      nature: fossilNature,
+      ivs: fossilIvs,
+      evs: [0, 0, 0, 0, 0, 0],
     };
     nextCollection.push(revivedMon);
   }

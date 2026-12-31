@@ -5,6 +5,7 @@ import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { getShinyDexBonus, tickCandyFactory } from './candyFactory';
 import { advanceDaycareProgress } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
+import { awardBattleEvs, mergeIvs, rollIvs, rollNature } from './genetics';
 import { partyHasAmuletCoin, rollAndSpreadPokerus } from './heldItems';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
 import { UNDERGROUND_MAX_ENERGY, UNDERGROUND_REGEN_MS } from './underground';
@@ -88,6 +89,8 @@ export function buildEnemyUnit(
     maxHp,
     attack: st.attack,
     defense: st.defense,
+    spAttack: st.spAttack,
+    spDefense: st.spDefense,
     speed: st.speed,
     shiny: Boolean(options.shiny),
     megaId: options.megaId ?? null,
@@ -134,9 +137,10 @@ export function spawnWildBattle(state: GameState, rng: () => number = Math.rando
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
   const weather = state.weatherByRegion[route.regionId] ?? 'clear';
 
-  // Weighted spawn table: common (weight 10), rare (weight 2.5), weather exclusives (weight 4.5)
-  // Enigma Berry triples weights of UNCAUGHT Pokédex species!
+  // Weighted spawn table: common (weight 10), rare (weight 2.6), weather exclusives (weight 4.5)
+  // Enigma Berry triples weights of UNCAUGHT Pokédex species! Nanab Berry doubles rare spawns!
   const enigmaActive = state.activeBerry === 'enigma' && state.activeBerryRemaining > 0;
+  const nanabActive = state.activeBerry === 'nanab' && state.activeBerryRemaining > 0;
   const pool: Array<{ id: number; weight: number }> = [];
 
   for (const id of route.spawns) {
@@ -145,7 +149,7 @@ export function spawnWildBattle(state: GameState, rng: () => number = Math.rando
   }
   for (const id of route.rareSpawns) {
     const uncaught = !state.pokedex[id]?.caught;
-    pool.push({ id, weight: 2.6 * (enigmaActive && uncaught ? 3 : 1) });
+    pool.push({ id, weight: 2.6 * (nanabActive ? 2 : 1) * (enigmaActive && uncaught ? 3 : 1) });
   }
   const wSpawns = route.weatherSpawns?.[weather] ?? [];
   for (const id of wSpawns) {
@@ -223,6 +227,9 @@ export function registerCapture(
   let bonusStardust = enemy.shiny ? 25 : enemy.isLegendary ? 40 : 4;
   let nextLogs = state.logs;
 
+  const incomingIvs = rollIvs(enemy.shiny || enemy.isLegendary || enemy.isMythical ? 3 : 0);
+  const incomingNature = rollNature();
+
   if (existingIdx >= 0 && !enemy.isLegendary && !enemy.isMythical) {
     wasFusion = true;
     const old = nextCollection[existingIdx];
@@ -233,6 +240,7 @@ export function registerCapture(
       shiny: old.shiny || enemy.shiny,
       stars: nextStars,
       megaId: old.megaId ?? enemy.megaId ?? null,
+      ivs: mergeIvs(old.ivs, incomingIvs),
     };
     nextCollection[existingIdx] = updated;
     bonusStardust += old.stars >= 10 ? 12 : 6;
@@ -240,7 +248,7 @@ export function registerCapture(
       nextLogs = pushLog(
         nextLogs,
         'shiny',
-        `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+25% · ★${nextStars}）！`,
+        `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`,
         now
       );
     } else if (wasNewDex || nextStars > old.stars) {
@@ -264,6 +272,9 @@ export function registerCapture(
       caughtAt: now,
       caughtRegion: state.activeRegionId,
       locked: enemy.shiny || enemy.isLegendary || enemy.isMythical,
+      nature: incomingNature,
+      ivs: incomingIvs,
+      evs: [0, 0, 0, 0, 0, 0],
     };
     nextCollection.push(fresh);
     if (nextParty.length < 6) {
@@ -273,7 +284,7 @@ export function registerCapture(
       nextLogs = pushLog(
         nextLogs,
         'shiny',
-        `✨ 奇迹出货！成功捕获【闪光 ${enemy.name}】Lv.${enemy.level}（全属性永久 +25%）！`,
+        `✨ 奇迹出货！成功捕获【闪光 ${enemy.name}】Lv.${enemy.level}（全属性永久 +10%）！`,
         now
       );
     } else if (enemy.isLegendary || enemy.isMythical) {
@@ -322,7 +333,7 @@ function awardPartyExp(
   const cap = getCurrentLevelCap(state);
   const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
-    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.8 : 1.0;
+    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1.0;
 
   let nextLogs = state.logs;
   const nextPokedex = { ...state.pokedex };
@@ -332,7 +343,7 @@ function awardPartyExp(
     if (!partySet.has(mon.uid)) return mon;
     if (mon.level >= cap) return mon; // Strict Gym Level Cap!
     const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
-    const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.45 : 1.0;
+    const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.5 : 1.0;
     const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
     let level = mon.level;
     let exp =
@@ -555,18 +566,24 @@ export function stepGameState(
     // In Raids, all alive teammates contribute 28% assist damage alongside the active attacker!
     const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
     const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * 0.28 : 1.0;
-    const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.28 : 1.0;
+    const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
 
     const hit = calculateDamage(
-      { speciesId: activeMon.speciesId, types: pStats.types, attack: pStats.attack, level: activeMon.level },
-      { types: activeEnemy.types, defense: activeEnemy.defense },
+      {
+        speciesId: activeMon.speciesId,
+        types: pStats.types,
+        attack: pStats.attack,
+        spAttack: pStats.spAttack,
+        level: activeMon.level,
+      },
+      { types: activeEnemy.types, defense: activeEnemy.defense, spDefense: activeEnemy.spDefense },
       weather,
       raidMult * teamAssistMult * lifeOrbMult,
       rng
     );
     const finalDmg =
       activeMon.heldItem === 'expert_belt' && hit.mult >= 2
-        ? Math.round(hit.damage * 1.25)
+        ? Math.round(hit.damage * 1.2)
         : hit.damage;
     activeEnemy.hp = Math.max(0, activeEnemy.hp - finalDmg);
     if (hit.drainPct > 0) {
@@ -578,12 +595,12 @@ export function stepGameState(
     }
     if (activeMon.heldItem === 'leftovers') {
       const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
-      const heal = Math.max(1, Math.round(maxHpCur * 0.08));
+      const heal = Math.max(1, Math.round(maxHpCur * 0.0625));
       battle.partyHp[battle.activeSlot] = Math.min(maxHpCur, (battle.partyHp[battle.activeSlot] ?? 0) + heal);
     }
     if (activeMon.heldItem === 'life_orb' && (battle.partyHp[battle.activeSlot] ?? 0) > 1) {
       const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
-      const recoil = Math.max(1, Math.round(maxHpCur * 0.06));
+      const recoil = Math.max(1, Math.round(maxHpCur * 0.1));
       battle.partyHp[battle.activeSlot] = Math.max(1, (battle.partyHp[battle.activeSlot] ?? 1) - recoil);
     }
     battle.lastPlayerHitAt = now;
@@ -620,8 +637,14 @@ export function stepGameState(
             ? 0.88
             : 0.78;
     const hit = calculateDamage(
-      { speciesId: activeEnemy.speciesId, types: activeEnemy.types, attack: activeEnemy.attack, level: activeEnemy.level },
-      { types: pStats.types, defense: pStats.defense },
+      {
+        speciesId: activeEnemy.speciesId,
+        types: activeEnemy.types,
+        attack: activeEnemy.attack,
+        spAttack: activeEnemy.spAttack,
+        level: activeEnemy.level,
+      },
+      { types: pStats.types, defense: pStats.defense, spDefense: pStats.spDefense },
       weather,
       enemyDmgScale,
       rng
@@ -690,10 +713,11 @@ export function stepGameState(
     state.daily = { ...dailyCur, battlesWon: dailyCur.battlesWon + 1 };
     state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
     state = advanceDaycareProgress(state, 1, rng, now);
+    state = awardBattleEvs(state, activeEnemy.speciesId);
     state = rollAndSpreadPokerus(state, rng, now);
 
     if (battle.kind === 'wild') {
-      const amuletMult = partyHasAmuletCoin(state) ? 1.4 : 1.0;
+      const amuletMult = partyHasAmuletCoin(state) ? 2.0 : 1.0;
       const coinGain = Math.round(
         (14 + activeEnemy.level * 3.8) * getEliteBonuses(state).coinMult * amuletMult
       );
@@ -887,7 +911,7 @@ export function computeOfflineProgress(
     }
   }
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
-  const amuletMult = partyHasAmuletCoin(cur) ? 1.4 : 1.0;
+  const amuletMult = partyHasAmuletCoin(cur) ? 2.0 : 1.0;
   const coinsGained = Math.round(
     battlesWon * (14 + avgLv * 3.8) * getEliteBonuses(cur).coinMult * amuletMult
   );

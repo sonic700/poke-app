@@ -8,7 +8,8 @@ import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
-import type { GameState, HeldItemId, OwnedPokemon, WonderTradeRecord } from '../types/game';
+import type { GameState, HeldItemId, NatureId, OwnedPokemon, WonderTradeRecord } from '../types/game';
+import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
 import { WonderTradePanel } from './WonderTradePanel';
@@ -27,6 +28,10 @@ interface TeamTabProps {
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onEquipHeldItem: (uid: string, itemId: HeldItemId | null) => void;
+  onUseMint: (uid: string, nature: NatureId) => void;
+  onUseBottleCap: (uid: string) => void;
+  onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
+  onResetEvs: (uid: string) => void;
 }
 
 type BoxFilter = 'all' | 'shiny' | 'legendary' | 'mega';
@@ -46,6 +51,10 @@ export function TeamTab({
   onBuyEgg,
   onHatchEgg,
   onEquipHeldItem,
+  onUseMint,
+  onUseBottleCap,
+  onUseVitamin,
+  onResetEvs,
 }: TeamTabProps) {
   const [subTab, setSubTab] = useState<'team' | 'daycare' | 'trade'>('team');
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
@@ -253,7 +262,7 @@ export function TeamTab({
                 ))}
                 {selectedMon.shiny && (
                   <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8.5px] font-bold">
-                    ✨ 闪光全属性+25%
+                    ✨ 闪光全属性+10%
                   </span>
                 )}
                 {selectedMon.pokerus && (
@@ -273,18 +282,26 @@ export function TeamTab({
                 )}
               </div>
 
-              <div className="mt-1.5 grid grid-cols-4 gap-1 text-center text-[9.5px] tabular-nums">
+              <div className="mt-1.5 grid grid-cols-3 gap-1 text-center text-[9.5px] tabular-nums">
                 <div className="py-1 rounded-lg bg-black/40">
                   <div className="text-slate-400 text-[8px]">HP</div>
                   <div className="font-bold text-emerald-300">{selectedStats.maxHp}</div>
                 </div>
                 <div className="py-1 rounded-lg bg-black/40">
-                  <div className="text-slate-400 text-[8px]">攻击</div>
+                  <div className="text-slate-400 text-[8px]">物攻</div>
                   <div className="font-bold text-amber-200">{selectedStats.attack}</div>
                 </div>
                 <div className="py-1 rounded-lg bg-black/40">
-                  <div className="text-slate-400 text-[8px]">防御</div>
+                  <div className="text-slate-400 text-[8px]">物防</div>
                   <div className="font-bold text-sky-300">{selectedStats.defense}</div>
+                </div>
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">特攻</div>
+                  <div className="font-bold text-fuchsia-300">{selectedStats.spAttack}</div>
+                </div>
+                <div className="py-1 rounded-lg bg-black/40">
+                  <div className="text-slate-400 text-[8px]">特防</div>
+                  <div className="font-bold text-cyan-300">{selectedStats.spDefense}</div>
                 </div>
                 <div className="py-1 rounded-lg bg-black/40">
                   <div className="text-slate-400 text-[8px]">速度</div>
@@ -470,6 +487,18 @@ export function TeamTab({
               })}
             </div>
           )}
+          {/* Authentic Genetics (Nature / IV / EV) Panel */}
+          <div className="mt-2 pt-2 border-t border-white/10">
+            <PokemonGeneticsPanel
+              mon={selectedMon}
+              coins={state.coins}
+              stardust={state.stardust}
+              onUseMint={onUseMint}
+              onUseBottleCap={onUseBottleCap}
+              onUseVitamin={onUseVitamin}
+              onResetEvs={onResetEvs}
+            />
+          </div>
         </section>
       )}
 

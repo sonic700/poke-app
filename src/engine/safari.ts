@@ -8,6 +8,7 @@ import type {
   SafariRunState,
   SafariState,
 } from '../types/game';
+import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { getTodayDateKey } from './missions';
 import { computeShinyChance, isRegionUnlocked } from './stats';
 
@@ -411,6 +412,9 @@ export function safariAction(
     let bonusStardust = 0;
     let isFusion = false;
 
+    const safariIvs = rollIvs(enc.shiny ? 3 : 2, rng);
+    const safariNature = rollNature(rng);
+
     if (existingIdx >= 0) {
       const existing = nextCollection[existingIdx];
       nextCollection[existingIdx] = {
@@ -419,6 +423,7 @@ export function safariAction(
         shiny: existing.shiny || enc.shiny,
         locked: existing.locked || enc.shiny,
         level: Math.max(existing.level, enc.level),
+        ivs: mergeIvs(existing.ivs, safariIvs),
       };
       bonusStardust = SAFARI_DUPLICATE_STARDUST;
       isFusion = true;
@@ -435,6 +440,9 @@ export function safariAction(
         caughtAt: now,
         caughtRegion: run.regionId,
         locked: enc.shiny,
+        nature: safariNature,
+        ivs: safariIvs,
+        evs: [0, 0, 0, 0, 0, 0],
       };
       nextCollection.push(captured);
     }

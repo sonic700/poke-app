@@ -17,6 +17,9 @@ export function createInitialGameState(now = Date.now()): GameState {
     caughtAt: now,
     caughtRegion: 'kanto' as const,
     locked: true,
+    nature: 'adamant' as const,
+    ivs: [24, 28, 22, 26, 22, 28] as [number, number, number, number, number, number],
+    evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
   };
   const starter2 = {
     uid: nextUid('mon'),
@@ -30,6 +33,9 @@ export function createInitialGameState(now = Date.now()): GameState {
     caughtAt: now,
     caughtRegion: 'kanto' as const,
     locked: true,
+    nature: 'timid' as const,
+    ivs: [24, 28, 22, 26, 22, 28] as [number, number, number, number, number, number],
+    evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
   };
 
   const base: GameState = {
@@ -81,6 +87,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     berries: {
       razz: 2,
       golden_razz: 1,
+      nanab: 1,
       enigma: 1,
       starf: 1,
       lucky_egg: 1,

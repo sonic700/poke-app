@@ -24,7 +24,7 @@ export type WeatherType = 'clear' | 'rain' | 'thunderstorm' | 'gale' | 'blizzard
 
 export type BallId = 'poke' | 'great' | 'ultra' | 'dusk' | 'timer' | 'master';
 
-export type BerryId = 'razz' | 'golden_razz' | 'enigma' | 'starf' | 'lucky_egg';
+export type BerryId = 'razz' | 'golden_razz' | 'nanab' | 'enigma' | 'starf' | 'lucky_egg';
 
 export type UpgradeId =
   | 'catch_charm'
@@ -37,12 +37,42 @@ export type UpgradeId =
 export type HeldItemId =
   | 'life_orb'
   | 'choice_band'
+  | 'choice_specs'
   | 'leftovers'
   | 'amulet_coin'
   | 'focus_sash'
   | 'expert_belt'
   | 'quick_claw'
   | 'lucky_egg_item';
+
+export type StatTuple = [number, number, number, number, number, number];
+
+export type NatureId =
+  | 'hardy'
+  | 'lonely'
+  | 'brave'
+  | 'adamant'
+  | 'naughty'
+  | 'bold'
+  | 'docile'
+  | 'relaxed'
+  | 'impish'
+  | 'lax'
+  | 'timid'
+  | 'hasty'
+  | 'serious'
+  | 'jolly'
+  | 'naive'
+  | 'modest'
+  | 'mild'
+  | 'quiet'
+  | 'bashful'
+  | 'rash'
+  | 'calm'
+  | 'gentle'
+  | 'sassy'
+  | 'careful'
+  | 'quirky';
 
 export interface OwnedPokemon {
   uid: string;
@@ -61,6 +91,9 @@ export interface OwnedPokemon {
   locked: boolean;
   heldItem?: HeldItemId | null;
   pokerus?: boolean;
+  nature?: NatureId;
+  ivs?: StatTuple;
+  evs?: StatTuple;
 }
 
 export interface EnemyUnit {
@@ -72,6 +105,8 @@ export interface EnemyUnit {
   maxHp: number;
   attack: number;
   defense: number;
+  spAttack?: number;
+  spDefense?: number;
   speed: number;
   shiny: boolean;
   megaId?: string | null;

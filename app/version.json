@@ -1,9 +1,9 @@
 {
-    "versionCode":  6,
-    "versionName":  "2.1.0",
-    "apkFile":  "app/PokeCatchIdle-v2.1.0.apk",
-    "sizeBytes":  2652022,
-    "sha256":  "b287f144a0b36ecf2ab2a3af01f7f7469e6c71a919bc7433d80ac272f7cb4b36",
-    "updatedAt":  "2026-12-31T16:25:55+08:00",
-    "changelog":  "v2.1.0: 新增地下大洞窟挖矿与11种化石复活、8种携带道具与宝可梦病毒、糖果工坊与闪光图鉴光环、玉虹游戏城老虎机与实时挂机效率仪表盘。"
+    "versionCode":  7,
+    "versionName":  "2.2.0",
+    "apkFile":  "app/PokeCatchIdle-v2.2.0.apk",
+    "sizeBytes":  2656118,
+    "sha256":  "8794897c10044669041cb56321f0852dc91fbe32a8a660106d3191f396ef86a8",
+    "updatedAt":  "2026-12-31T16:33:17+08:00",
+    "changelog":  "v2.2.0: 原版数值深度复刻+奇迹交换优化！实装正统六围/25性格/IV个体值(6V继承+王冠)/EV努力值(病毒双倍)、原版闪光+10%与10阶闪光图鉴+20%、蕉香果/讲究眼镜、精准伤害捕获公式，奇迹交换保证换回更稀有的非传说宝可梦。"
 }

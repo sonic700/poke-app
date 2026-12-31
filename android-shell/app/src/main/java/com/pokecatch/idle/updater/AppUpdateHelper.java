@@ -164,9 +164,10 @@ public final class AppUpdateHelper {
             urls.add(apiUrl);
             urls.add(rawUrl);
         } else {
+            urls.add(fastlyCdnUrl);
             urls.add(rawUrl);
             urls.add(cdnUrl);
-            urls.add(fastlyCdnUrl);
+            urls.add(apiUrl);
             urls.add(pagesUrl);
         }
         return urls;
@@ -178,12 +179,22 @@ public final class AppUpdateHelper {
         if (cleanRel.startsWith("https://") || cleanRel.startsWith("http://")) return cleanRel;
         while (cleanRel.startsWith("/")) cleanRel = cleanRel.substring(1);
 
-        String base = versionUrl.trim();
+        String base = versionUrl == null ? "" : versionUrl.trim();
+        int hashIdx = base.indexOf('#');
+        if (hashIdx >= 0) base = base.substring(0, hashIdx);
         String query = "";
         int qIdx = base.indexOf('?');
         if (qIdx >= 0) {
-            query = base.substring(qIdx);
+            String rawQuery = base.substring(qIdx);
             base = base.substring(0, qIdx);
+            if (isGithubApiUrl(base)) {
+                for (String param : rawQuery.substring(1).split("&")) {
+                    if (param.startsWith("ref=") && param.length() > 4) {
+                        query = "?" + param;
+                        break;
+                    }
+                }
+            }
         }
         if (base.endsWith("/" + DEFAULT_VERSION_PATH)) {
             String root = base.substring(0, base.length() - DEFAULT_VERSION_PATH.length());

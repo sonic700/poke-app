@@ -143,7 +143,7 @@ export function CandyFactoryPanel({
           />
         </div>
 
-        <div className="mt-2.5 grid grid-cols-6 gap-1">
+        <div className="mt-2.5 grid grid-cols-5 gap-1">
           {SHINY_DEX_TIERS.map((tier, idx) => {
             const reached = idx <= shinyBonus.tierIndex;
             const isNext = idx === shinyBonus.tierIndex + 1;

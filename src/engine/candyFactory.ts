@@ -6,12 +6,16 @@ import { expForLevel, getCurrentLevelCap } from './stats';
 export const CANDY_MAX_LEVEL = 10;
 
 export const SHINY_DEX_TIERS: Array<{ threshold: number; bonusPct: number; statMult: number }> = [
+  { threshold: 1, bonusPct: 2, statMult: 1.02 },
   { threshold: 5, bonusPct: 4, statMult: 1.04 },
-  { threshold: 15, bonusPct: 9, statMult: 1.09 },
-  { threshold: 35, bonusPct: 15, statMult: 1.15 },
-  { threshold: 70, bonusPct: 22, statMult: 1.22 },
-  { threshold: 120, bonusPct: 30, statMult: 1.3 },
-  { threshold: 200, bonusPct: 40, statMult: 1.4 },
+  { threshold: 12, bonusPct: 6, statMult: 1.06 },
+  { threshold: 25, bonusPct: 8, statMult: 1.08 },
+  { threshold: 45, bonusPct: 10, statMult: 1.1 },
+  { threshold: 75, bonusPct: 12, statMult: 1.12 },
+  { threshold: 115, bonusPct: 14, statMult: 1.14 },
+  { threshold: 165, bonusPct: 16, statMult: 1.16 },
+  { threshold: 230, bonusPct: 18, statMult: 1.18 },
+  { threshold: 320, bonusPct: 20, statMult: 1.2 },
 ];
 
 const MAX_LOGS = 60;
@@ -98,7 +102,7 @@ export function estimateFarmingRates(state: GameState): {
   const amuletMult = state.collection.some(
     (p) => partySet.has(p.uid) && p.heldItem === 'amulet_coin'
   )
-    ? 1.4
+    ? 2.0
     : 1;
   const coinsPerHour = Math.round(
     battlesPerHour * (14 + avgLv * 3.8) * eliteCoinMult * amuletMult
@@ -106,7 +110,7 @@ export function estimateFarmingRates(state: GameState): {
 
   const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
-    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.8 : 1;
+    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1;
   const expPerHour = Math.round(
     battlesPerHour * (16 + avgLv * 7.2) * expShareMult * luckyEggMult
   );

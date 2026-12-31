@@ -41,6 +41,12 @@ import { feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
 import { buyGameCornerTokens, redeemGameCornerPrize, spinGameCornerSlots } from './engine/gameCorner';
+import {
+  resetPokemonEvs,
+  useEvVitamin as applyEvVitamin,
+  useGoldBottleCap as applyGoldBottleCap,
+  useNatureMint as applyNatureMint,
+} from './engine/genetics';
 import { buyHeldItem, equipHeldItem } from './engine/heldItems';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
 import { enterSafariZone, safariAction } from './engine/safari';
@@ -581,6 +587,10 @@ export default function App() {
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
               onHatchEgg={handleHatchEgg}
               onEquipHeldItem={(uid, itemId) => setState((prev) => equipHeldItem(prev, uid, itemId))}
+              onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
+              onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
+              onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
+              onResetEvs={(uid) => setState((prev) => resetPokemonEvs(prev, uid))}
             />
           )}
 

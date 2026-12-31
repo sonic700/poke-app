@@ -1,5 +1,6 @@
 import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
 import type { GameState, OwnedPokemon, RegionId, WonderTradeRecord } from '../types/game';
+import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { nextUid, pushLog } from './simulation';
 import { getCurrentLevelCap } from './stats';
 
@@ -154,47 +155,62 @@ export function performWonderTrade(
     }
   }
 
-  // Build Gen 1-6 pools (exclude exact sent species so you always receive something different)
-  const legendaryPool: number[] = [];
-  const rarePool: number[] = [];
-  const normalPool: number[] = [];
-  for (const sp of POKEDEX_LIST) {
-    if (sp.id === sentMon.speciesId) continue;
-    if (sp.isLegendary || sp.isMythical) {
-      legendaryPool.push(sp.id);
-    } else {
-      normalPool.push(sp.id);
-      if (STARTER_AND_PSEUDO_IDS.has(sp.id)) {
-        rarePool.push(sp.id);
-      }
-    }
-  }
+  // Build strictly NON-LEGENDARY pools that are guaranteed RARER than the sent Pokémon!
+  const sentBst = sentSp.stats.reduce((sum, v) => sum + v, 0);
+  const sentCatchRate = sentSp.catchRate;
+  const nonLegendary = POKEDEX_LIST.filter(
+    (sp) => sp.id !== sentMon.speciesId && !sp.isLegendary && !sp.isMythical
+  );
+  const topRareNonLegendary = nonLegendary
+    .filter(
+      (sp) =>
+        STARTER_AND_PSEUDO_IDS.has(sp.id) ||
+        sp.catchRate <= 45 ||
+        sp.stats.reduce((sum, v) => sum + v, 0) >= 500
+    )
+    .map((sp) => sp.id);
+  const strictlyRarer = nonLegendary
+    .filter(
+      (sp) =>
+        sp.catchRate < sentCatchRate ||
+        (sp.catchRate <= sentCatchRate && sp.stats.reduce((sum, v) => sum + v, 0) > sentBst)
+    )
+    .map((sp) => sp.id);
+  const rarerTopIntersect = strictlyRarer.filter((id) => topRareNonLegendary.includes(id));
 
   const nextPity = (state.wonderTradePity ?? 0) + 1;
   const isPity = nextPity >= WONDER_TRADE_PITY_TARGET;
   const sentIsLegendary = Boolean(sentSp.isLegendary || sentSp.isMythical);
 
-  const legendaryChance =
-    (sentIsLegendary ? 0.25 : tier === 'premium' ? 0.08 : 0.015) + (isPity ? 0.03 : 0);
-  const rareChance =
-    isPity || sentMon.shiny || sentIsLegendary ? 1.0 : tier === 'premium' ? 0.55 : 0.2;
   const baseShiny = tier === 'premium' ? 0.075 : 0.025;
   const shinyChance = Math.min(
     0.65,
     baseShiny * (isPity ? 3 : 1) + (sentMon.shiny ? 0.28 : 0)
   );
 
-  const tierRoll = rng();
-  let chosenPool = normalPool;
-  if (tierRoll < legendaryChance && legendaryPool.length > 0) {
-    chosenPool = legendaryPool;
-  } else if (tierRoll < legendaryChance + rareChance && rarePool.length > 0) {
-    chosenPool = rarePool;
+  let chosenPool =
+    strictlyRarer.length > 0
+      ? strictlyRarer
+      : topRareNonLegendary.length > 0
+        ? topRareNonLegendary
+        : nonLegendary.map((sp) => sp.id);
+
+  if (isPity || tier === 'premium' || sentMon.shiny || sentIsLegendary) {
+    if (rarerTopIntersect.length > 0) {
+      chosenPool = rarerTopIntersect;
+    } else if (topRareNonLegendary.length > 0) {
+      chosenPool = topRareNonLegendary;
+    }
   }
 
   const receivedSpeciesId = pickWeightedSpecies(chosenPool, state.pokedex, rng);
   const receivedSp = POKEDEX[receivedSpeciesId];
   const receivedShiny = rng() < shinyChance;
+  const incomingIvs = rollIvs(
+    receivedShiny || isPity || tier === 'premium' ? 3 : 2,
+    rng
+  );
+  const incomingNature = rollNature(rng);
 
   const cap = getCurrentLevelCap(state);
   const rawLv = Math.round(sentMon.level * (0.85 + rng() * 0.35));
@@ -218,6 +234,7 @@ export function performWonderTrade(
       shiny: existing.shiny || receivedShiny,
       level: Math.max(existing.level, receivedLevel),
       locked: existing.locked || receivedShiny,
+      ivs: mergeIvs(existing.ivs, incomingIvs),
     };
     wasFusion = true;
     bonusStardust += 18;
@@ -234,6 +251,9 @@ export function performWonderTrade(
       caughtAt: now,
       caughtRegion: genToRegion(receivedSp.gen),
       locked: receivedShiny || Boolean(receivedSp.isLegendary || receivedSp.isMythical),
+      nature: incomingNature,
+      ivs: incomingIvs,
+      evs: [0, 0, 0, 0, 0, 0],
     };
     nextCollection.push(receivedMon);
   }

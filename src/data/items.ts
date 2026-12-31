@@ -26,37 +26,37 @@ export const BALLS: Record<BallId, BallDef> = {
     id: 'great',
     name: '超级球',
     price: 160,
-    multiplier: 1.6,
+    multiplier: 1.5,
     topColor: '#3b82f6',
     accentColor: '#ef4444',
-    desc: '捕获率 1.6×，中后期高稀有度路线必备。',
+    desc: '捕获率 1.5×，中后期高稀有度路线必备。',
   },
   ultra: {
     id: 'ultra',
     name: '高级球',
     price: 420,
-    multiplier: 2.3,
+    multiplier: 2.0,
     topColor: '#1e293b',
     accentColor: '#facc15',
-    desc: '捕获率 2.3×，狙击未收录与闪光宠利器！',
+    desc: '捕获率 2.0×，狙击未收录与闪光宠利器！',
   },
   dusk: {
     id: 'dusk',
     name: '黑暗球',
     price: 580,
-    multiplier: 2.8,
+    multiplier: 2.5,
     topColor: '#15803d',
     accentColor: '#f97316',
-    desc: '特殊天气/传说团体战下捕获率飙升至 3.2×！',
+    desc: '捕获率 2.5×，特殊天气/传说团体战下飙升至 3.0×！',
   },
   timer: {
     id: 'timer',
     name: '计时球',
     price: 680,
-    multiplier: 3.1,
+    multiplier: 2.7,
     topColor: '#f8fafc',
     accentColor: '#dc2626',
-    desc: '持久战神球，团体战与高难首领捕获率 3.4×！',
+    desc: '持久战神球，常规 2.7×，团体战与高难首领 3.0×！',
   },
   master: {
     id: 'master',
@@ -89,7 +89,7 @@ export const BERRIES: Record<BerryId, BerryDef> = {
     price: 180,
     charges: 15,
     color: '#fb7185',
-    desc: '接下来 15 场野生遭遇捕获率 ×1.45！',
+    desc: '接下来 15 场遭遇捕获率 ×1.25（传说战亦生效！）',
   },
   golden_razz: {
     id: 'golden_razz',
@@ -98,7 +98,16 @@ export const BERRIES: Record<BerryId, BerryDef> = {
     price: 520,
     charges: 12,
     color: '#fbbf24',
-    desc: '接下来 12 场遭遇捕获率 ×2.1（传说战亦生效！）',
+    desc: '接下来 12 场遭遇捕获率 ×1.5（传说战亦生效！）',
+  },
+  nanab: {
+    id: 'nanab',
+    name: '蕉香果',
+    icon: '🍌',
+    price: 320,
+    charges: 20,
+    color: '#fde047',
+    desc: '接下来 20 场遭遇区域稀有宝可梦权重 ×2！',
   },
   enigma: {
     id: 'enigma',
@@ -116,20 +125,20 @@ export const BERRIES: Record<BerryId, BerryDef> = {
     price: 780,
     charges: 25,
     color: '#fde047',
-    desc: '接下来 25 场野生遭遇 ✨ 闪光概率 ×2.5！',
+    desc: '接下来 25 场野生遭遇 ✨ 闪光概率 ×2！',
   },
   lucky_egg: {
     id: 'lucky_egg',
     name: '幸运蛋',
     icon: '🥚',
     price: 620,
-    charges: 25,
+    charges: 20,
     color: '#34d399',
-    desc: '接下来 25 场战斗全队获得经验 ×1.8！',
+    desc: '接下来 20 场战斗获得经验 ×1.5！',
   },
 };
 
-export const BERRY_ORDER: BerryId[] = ['razz', 'golden_razz', 'enigma', 'starf', 'lucky_egg'];
+export const BERRY_ORDER: BerryId[] = ['razz', 'golden_razz', 'nanab', 'enigma', 'starf', 'lucky_egg'];
 
 export interface UpgradeDef {
   id: UpgradeId;

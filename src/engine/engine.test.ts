@@ -31,7 +31,23 @@ import {
   stepGameState,
   buildEnemyUnit,
 } from './simulation';
-import { calculateDamage, computePokemonStats, getCurrentLevelCap, isRegionUnlocked } from './stats';
+import {
+  awardBattleEvs,
+  getIvSummary,
+  mergeIvs,
+  resetPokemonEvs,
+  rollIvs,
+  useEvVitamin,
+  useGoldBottleCap,
+  useNatureMint,
+} from './genetics';
+import {
+  calculateDamage,
+  computeCaptureChancePct,
+  computePokemonStats,
+  getCurrentLevelCap,
+  isRegionUnlocked,
+} from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 import {
   buyBpShopItem,
@@ -147,7 +163,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(evolved.stars).toBe(2);
     const shinyStats = computePokemonStats(evolved);
     const normalStats = computePokemonStats({ ...evolved, shiny: false });
-    expect(shinyStats.power).toBeGreaterThan(normalStats.power * 1.2);
+    expect(shinyStats.power).toBeGreaterThan(normalStats.power * 1.08);
+    expect(shinyStats.power).toBeLessThan(normalStats.power * 1.15);
 
     // 1-Mega-per-party limit
     s = {
@@ -326,6 +343,12 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(wt1.state.wonderTradeHistory).toHaveLength(1);
     expect(wt1.state.pokedex[wt1.record.receivedSpeciesId]?.caught).toBe(true);
     expect(wt1.state.wonderTradePity).toBe(1);
+    // Strict non-legendary & strictly rarer rule!
+    const wt1Sp = POKEDEX[wt1.record.receivedSpeciesId];
+    const sentSp = POKEDEX[10];
+    expect(wt1Sp.isLegendary).toBe(false);
+    expect(wt1Sp.isMythical).toBe(false);
+    expect(wt1Sp.catchRate <= sentSp.catchRate).toBe(true);
 
     // Premium trade consumes 1 raid ticket & resets pity on the 10th trade
     let cur = {
@@ -571,5 +594,80 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(s.pokedex[137]?.caught).toBe(true);
     s = redeemGameCornerPrize(s, 'amulet_coin', () => 0.5, 2200);
     expect(s.heldItems.amulet_coin).toBe(1);
+  });
+
+  it('replicates authentic Gen 6 6-stat formula, Nature ±10%, Choice Band/Specs 1.5x, IV/EV genetics, and PokeCatch catch/berry/shiny-dex rates', () => {
+    // 1. Official Gen 6 Lv.100 Charizard neutral vs Adamant/Modest + Choice Band/Specs
+    const baseMon = {
+      uid: 'gen_test',
+      speciesId: 6,
+      level: 100,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      nature: 'hardy' as const,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+      evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
+    };
+    const neutral = computePokemonStats(baseMon);
+    expect(neutral.maxHp).toBe(297); // floor((2*78+31)*100/100)+110 = 297
+    expect(neutral.attack).toBe(204); // floor((2*84+31)*100/100)+5 = 204
+    expect(neutral.spAttack).toBe(254); // floor((2*109+31)*100/100)+5 = 254
+
+    const adamant = computePokemonStats({ ...baseMon, nature: 'adamant' });
+    expect(adamant.attack).toBe(Math.floor(204 * 1.1));
+    expect(adamant.spAttack).toBe(Math.floor(254 * 0.9));
+
+    const banded = computePokemonStats({ ...baseMon, heldItem: 'choice_band' });
+    expect(banded.attack).toBe(Math.round(204 * 1.5));
+    const specs = computePokemonStats({ ...baseMon, heldItem: 'choice_specs' });
+    expect(specs.spAttack).toBe(Math.round(254 * 1.5));
+
+    // 2. IV rolling (3V min), mergeIvs max inheritance, Gold Bottle Cap, Nature Mint, EV Vitamin & awardBattleEvs
+    const iv3 = rollIvs(3, () => 0.1);
+    expect(getIvSummary(iv3).perfectCount).toBeGreaterThanOrEqual(3);
+    const merged = mergeIvs([31, 5, 10, 20, 15, 0], [10, 31, 12, 5, 31, 25]);
+    expect(merged).toEqual([31, 31, 12, 20, 31, 25]);
+
+    let s = createInitialGameState(1000);
+    s = { ...s, stardust: 2000, coins: 5000 };
+    const uid = s.partyUids[0];
+    s = useNatureMint(s, uid, 'jolly');
+    expect(s.collection.find((p) => p.uid === uid)?.nature).toBe('jolly');
+    s = useGoldBottleCap(s, uid);
+    expect(getIvSummary(s.collection.find((p) => p.uid === uid)?.ivs).label).toBe('6V 完美');
+    s = useEvVitamin(s, uid, 1);
+    expect(s.collection.find((p) => p.uid === uid)?.evs?.[1]).toBe(10);
+    s = awardBattleEvs(s, 149); // Dragonite highest base stat = Atk (1)
+    expect(s.collection.find((p) => p.uid === uid)?.evs?.[1]).toBe(12);
+    s = resetPokemonEvs(s, uid);
+    expect(s.collection.find((p) => p.uid === uid)?.evs).toEqual([0, 0, 0, 0, 0, 0]);
+
+    // 3. Authentic Poke'Catch Online catch rates & berries
+    const fresh = createInitialGameState(1000);
+    expect(computeCaptureChancePct(fresh, 16, 'poke')).toBe(60); // Pidgey 60% cap
+    const razzState = { ...fresh, activeBerry: 'razz' as const, activeBerryRemaining: 10 };
+    expect(computeCaptureChancePct(razzState, 7, 'poke')).toBeCloseTo(
+      computeCaptureChancePct(fresh, 7, 'poke') * 1.25,
+      0
+    );
+    const gRazzState = { ...fresh, activeBerry: 'golden_razz' as const, activeBerryRemaining: 10 };
+    expect(computeCaptureChancePct(gRazzState, 7, 'poke')).toBeCloseTo(
+      computeCaptureChancePct(fresh, 7, 'poke') * 1.5,
+      0
+    );
+
+    // 4. 10-step Shiny Dex (+2% per step up to +20%)
+    const oneShiny = {
+      ...fresh,
+      pokedex: { 1: { seen: true, caught: true, shinyCaught: true, count: 1 } },
+    };
+    expect(getShinyDexBonus(oneShiny).bonusPct).toBe(2);
+    expect(getShinyDexBonus(oneShiny).statMult).toBeCloseTo(1.02);
   });
 });

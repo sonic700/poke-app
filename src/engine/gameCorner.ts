@@ -8,6 +8,7 @@ import type {
   OwnedPokemon,
   RegionId,
 } from '../types/game';
+import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { getCurrentLevelCap } from './stats';
 
 export const SLOT_SYMBOLS = ['⚡', '🔥', '👻', '🐉', '🔴', '✨', '7️⃣'] as const;
@@ -463,6 +464,9 @@ export function redeemGameCornerPrize(
     let bonusStardust = 0;
     let message: string;
 
+    const prizeIvs = rollIvs(isShiny ? 3 : 2, rng);
+    const prizeNature = rollNature(rng);
+
     if (existingIdx >= 0) {
       const existing = nextCollection[existingIdx];
       const nextStars = Math.min(10, existing.stars + 1);
@@ -473,6 +477,7 @@ export function redeemGameCornerPrize(
         shiny: nextShiny,
         locked: existing.locked || isShiny,
         level: Math.max(existing.level, targetLevel),
+        ivs: mergeIvs(existing.ivs, prizeIvs),
       };
       bonusStardust = DUPLICATE_FUSION_STARDUST;
       message = isShiny
@@ -491,6 +496,9 @@ export function redeemGameCornerPrize(
         caughtAt: now,
         caughtRegion: genToRegion(sp?.gen ?? 1),
         locked: isShiny,
+        nature: prizeNature,
+        ivs: prizeIvs,
+        evs: [0, 0, 0, 0, 0, 0],
       };
       nextCollection.push(created);
       message = isShiny
