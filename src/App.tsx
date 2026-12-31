@@ -4,7 +4,7 @@ import { AdventureTab } from './components/AdventureTab';
 import { MapTab } from './components/MapTab';
 import { MissionsModal, type MissionViewItem } from './components/MissionsModal';
 import { RaidsTab } from './components/RaidsTab';
-import { ShopDexTab } from './components/ShopDexTab';
+import { ShopDexTab, type ShopSubTab } from './components/ShopDexTab';
 import { StarterPickerModal } from './components/StarterPickerModal';
 import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
 import { TeamTab, type BoxFilter } from './components/TeamTab';
@@ -54,6 +54,12 @@ import {
   useTowerEmergencyHeal as applyTowerEmergencyHeal,
 } from './engine/battleTower';
 import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
+import {
+  chatCelebrity,
+  giftCelebrity,
+  setShowcaseCelebrity,
+  summonCelebrityAssist,
+} from './engine/celebrities';
 import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
 import {
@@ -137,6 +143,7 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<TabId>('adventure');
   const [teamSubTab, setTeamSubTab] = useState<'team' | 'mega' | 'daycare' | 'trade'>('team');
+  const [shopSubTab, setShopSubTab] = useState<ShopSubTab>('shop');
   const [teamBoxFilter, setTeamBoxFilter] = useState<BoxFilter>('all');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
@@ -407,6 +414,16 @@ export default function App() {
       jackpotTriggered: res.jackpotTriggered,
       meterAfter: res.meterAfter,
     };
+  };
+
+  const handleChatCelebrity = (
+    celebId: string
+  ): { quote: string; leveledUp: boolean } | null => {
+    const res = chatCelebrity(stateRef.current, celebId);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return { quote: res.quote, leveledUp: res.leveledUp };
   };
 
   const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
@@ -686,6 +703,15 @@ export default function App() {
               onOpenRaids={() => setActiveTab('raids')}
               onSetHuntingTarget={(speciesId) => setState((prev) => setHuntingTarget(prev, speciesId))}
               onResetTelemetry={() => setState((prev) => resetBattleTelemetry(prev))}
+              onOpenCelebrityDex={() => {
+                setShopSubTab('celebrity');
+                setActiveTab('shop');
+              }}
+              onToggleAutoDexCruise={() =>
+                setState((prev) =>
+                  updateAutoCatch(prev, { autoDexCruise: !prev.autoCatch.autoDexCruise })
+                )
+              }
             />
           )}
 
@@ -794,6 +820,8 @@ export default function App() {
           {activeTab === 'shop' && (
             <ShopDexTab
               state={state}
+              subTab={shopSubTab}
+              onChangeSubTab={setShopSubTab}
               updateCheck={updateCheck}
               updateChecking={updateChecking}
               downloadProgress={downloadProgress}
@@ -835,6 +863,16 @@ export default function App() {
                   ...prev,
                   hardcoreRegionLock: !prev.hardcoreRegionLock,
                 }))
+              }
+              onGiftCelebrity={(celebId, giftKind) =>
+                setState((prev) => giftCelebrity(prev, celebId, giftKind))
+              }
+              onChatCelebrity={handleChatCelebrity}
+              onSetShowcaseCelebrity={(celebId) =>
+                setState((prev) => setShowcaseCelebrity(prev, celebId))
+              }
+              onSummonCelebrityAssist={(celebId) =>
+                setState((prev) => summonCelebrityAssist(prev, celebId))
               }
             />
           )}

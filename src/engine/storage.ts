@@ -83,6 +83,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     teamPresets: [],
     hunting: { speciesId: null, chain: 0, bestChain: 0 },
     telemetry: createEmptyTelemetry(now),
+    celebrities: { progress: {}, showcaseId: null, activeAssist: null },
 
     balls: {
       poke: 35,
@@ -122,6 +123,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       rareBall: 'ultra',
       autoBuyBalls: false,
       autoBuyReserveCoins: 0,
+      autoDexCruise: false,
     },
 
     battle: null,
@@ -304,6 +306,32 @@ export function loadGameState(): GameState {
                 : [],
             }
           : createEmptyTelemetry(),
+      celebrities:
+        parsed.celebrities && typeof parsed.celebrities === 'object'
+          ? {
+              progress:
+                parsed.celebrities.progress && typeof parsed.celebrities.progress === 'object'
+                  ? { ...parsed.celebrities.progress }
+                  : {},
+              showcaseId:
+                typeof parsed.celebrities.showcaseId === 'string'
+                  ? parsed.celebrities.showcaseId
+                  : null,
+              activeAssist:
+                parsed.celebrities.activeAssist &&
+                typeof parsed.celebrities.activeAssist === 'object' &&
+                typeof parsed.celebrities.activeAssist.celebrityId === 'string' &&
+                typeof parsed.celebrities.activeAssist.remainingBattles === 'number' &&
+                parsed.celebrities.activeAssist.remainingBattles > 0
+                  ? {
+                      celebrityId: parsed.celebrities.activeAssist.celebrityId,
+                      remainingBattles: Math.floor(
+                        parsed.celebrities.activeAssist.remainingBattles
+                      ),
+                    }
+                  : null,
+            }
+          : { progress: {}, showcaseId: null, activeAssist: null },
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
@@ -500,6 +528,32 @@ export function importSaveCode(code: string): GameState | null {
                 : [],
             }
           : createEmptyTelemetry(),
+      celebrities:
+        parsed.celebrities && typeof parsed.celebrities === 'object'
+          ? {
+              progress:
+                parsed.celebrities.progress && typeof parsed.celebrities.progress === 'object'
+                  ? { ...parsed.celebrities.progress }
+                  : {},
+              showcaseId:
+                typeof parsed.celebrities.showcaseId === 'string'
+                  ? parsed.celebrities.showcaseId
+                  : null,
+              activeAssist:
+                parsed.celebrities.activeAssist &&
+                typeof parsed.celebrities.activeAssist === 'object' &&
+                typeof parsed.celebrities.activeAssist.celebrityId === 'string' &&
+                typeof parsed.celebrities.activeAssist.remainingBattles === 'number' &&
+                parsed.celebrities.activeAssist.remainingBattles > 0
+                  ? {
+                      celebrityId: parsed.celebrities.activeAssist.celebrityId,
+                      remainingBattles: Math.floor(
+                        parsed.celebrities.activeAssist.remainingBattles
+                      ),
+                    }
+                  : null,
+            }
+          : { progress: {}, showcaseId: null, activeAssist: null },
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },

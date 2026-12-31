@@ -206,6 +206,7 @@ export interface AutoCatchSettings {
   rareBall: BallId;
   autoBuyBalls?: boolean;
   autoBuyReserveCoins?: number;
+  autoDexCruise?: boolean;
 }
 
 export interface DailyProgress {
@@ -391,6 +392,26 @@ export interface BattleTelemetryState {
   recentCatches: RecentCatchRecord[];
 }
 
+export type CelebrityGiftKind = 'berry' | 'candy' | 'stardust';
+
+export interface CelebrityProgress {
+  affinityExp: number;
+  level: number;
+  giftedToday: number;
+  lastDateKey: string;
+  chattedDateKey?: string;
+  assistUsedDateKey?: string;
+}
+
+export interface CelebrityState {
+  progress: Record<string, CelebrityProgress>;
+  showcaseId: string | null;
+  activeAssist?: {
+    celebrityId: string;
+    remainingBattles: number;
+  } | null;
+}
+
 export interface GameState {
   version: number;
   trainerName: string;
@@ -438,6 +459,8 @@ export interface GameState {
   hunting?: HuntingState;
   /** Live session battle telemetry & DPS tracker */
   telemetry?: BattleTelemetryState;
+  /** Celebrity Dex, affinity bond levels, showcase companion & ace assist */
+  celebrities?: CelebrityState;
 
   /** Inventory */
   balls: Record<BallId, number>;

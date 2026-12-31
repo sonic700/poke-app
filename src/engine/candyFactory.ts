@@ -1,6 +1,7 @@
 import { POKEDEX } from '../data/pokedex';
 import { ROUTE_MAP } from '../data/regions';
 import type { CandyFactoryState, GameState, LogEntry, OwnedPokemon } from '../types/game';
+import { getCelebrityBonuses } from './celebrities';
 import { expForLevel, getCurrentLevelCap } from './stats';
 
 export const CANDY_MAX_LEVEL = 10;
@@ -107,15 +108,16 @@ export function estimateFarmingRates(state: GameState): {
   )
     ? 2.0
     : 1;
+  const celebBonuses = getCelebrityBonuses(state);
   const coinsPerHour = Math.round(
-    battlesPerHour * (14 + avgLv * 3.8) * eliteCoinMult * amuletMult
+    battlesPerHour * (14 + avgLv * 3.8) * eliteCoinMult * amuletMult * celebBonuses.coinMult
   );
 
   const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1;
   const expPerHour = Math.round(
-    battlesPerHour * (8 + avgLv * 2.4) * expShareMult * luckyEggMult
+    battlesPerHour * (8 + avgLv * 2.4) * expShareMult * luckyEggMult * celebBonuses.expMult
   );
 
   return { coinsPerHour, expPerHour, battlesPerHour };

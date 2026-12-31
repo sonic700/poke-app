@@ -5,6 +5,7 @@ import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
+import { getCelebrityBonuses } from './celebrities';
 import { getEliteBonuses } from './eliteTiers';
 import { getMoonPhaseState } from './moonCycle';
 import type {
@@ -327,6 +328,7 @@ export function computeShinyChance(
     chance *= 2.0;
   }
   chance *= getEliteBonuses(state).shinyMult;
+  chance *= getCelebrityBonuses(state).shinyMult;
   if (options?.moonNow !== undefined) {
     chance *= getMoonPhaseState(options.moonNow).shinyMult;
   }
@@ -369,17 +371,22 @@ export function computeCaptureChancePct(
 
   const charmLv = state.upgrades.catch_charm ?? 0;
   const raidBonus = (state.upgrades.raid_power ?? 0) * 0.8;
+  const celebCatchBonus = getCelebrityBonuses(state).catchBonusPct;
 
   if (sp?.isLegendary || sp?.isMythical || options.isRaid) {
     const base = sp?.isMythical ? 1.2 : 1.5;
-    const pct = base * Math.pow(ballMult, 0.85) * berryMult * 2.2 + raidBonus + charmLv * 0.4;
+    const pct =
+      base * Math.pow(ballMult, 0.85) * berryMult * 2.2 +
+      raidBonus +
+      charmLv * 0.4 +
+      celebCatchBonus;
     return Math.max(1, Math.min(55, Math.round(pct * 10) / 10));
   }
 
   // Exact Poke'Catch Online wild catch scaling (Pidgey 60%, Squirtle ~10.6%, Snorlax ~5.9%)
   const catchRate = sp?.catchRate ?? 90;
   const base = Math.min(60, (catchRate / 255) * 100 * 0.6);
-  const pct = base * ballMult * berryMult + charmLv * 3;
+  const pct = base * ballMult * berryMult + charmLv * 3 + celebCatchBonus;
   return Math.max(1, Math.min(92, Math.round(pct * 10) / 10));
 }
 

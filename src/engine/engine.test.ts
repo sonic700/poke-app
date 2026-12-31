@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getPokemonAbility } from '../data/abilities';
+import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS } from '../data/celebrities';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
@@ -103,6 +104,15 @@ import {
   climbBattleTowerBatch,
   startBattleTowerRun,
 } from './battleTower';
+import {
+  chatCelebrity,
+  getCelebrityBonuses,
+  getCelebrityProgress,
+  giftCelebrity,
+  isCelebrityUnlocked,
+  setShowcaseCelebrity,
+  summonCelebrityAssist,
+} from './celebrities';
 import {
   estimateFarmingRates,
   feedCandyBulk,
@@ -1510,5 +1520,103 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(reset.telemetry?.battlesWon).toBe(0);
     expect(reset.telemetry?.recentCatches).toHaveLength(0);
     expect(Object.keys(reset.telemetry?.damageByUid ?? {})).toHaveLength(0);
+  });
+
+  it('supports v3.5.0 Celebrity Dex (55 total, 23 female, 27 portraits), affinity gifts/chat/assist, uncapped offline & auto-dex cruise', () => {
+    // 1. Exact roster integrity
+    expect(CELEBRITIES).toHaveLength(55);
+    expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(23);
+    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(27);
+    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(27);
+    expect(CELEBRITY_MAP.sinnoh_league.name).toBe('竹兰');
+    expect(CELEBRITY_MAP.kanto_red.gymId).toBe('kanto_league');
+
+    // 2. Unlock, favorite gift 2x, daily chat, showcase & bonuses
+    let s = createInitialGameState(1000);
+    expect(isCelebrityUnlocked(s, 'sinnoh_league')).toBe(false);
+    s = {
+      ...s,
+      defeatedGymIds: [...s.defeatedGymIds, 'sinnoh_league'],
+      stardust: 2000,
+      berries: { ...s.berries, razz: 10 },
+      candyFactory: { speedLevel: 0, storageLevel: 0, rareCandies: 0, expCandies: 10, progressMs: 0, totalProduced: 10 },
+    };
+    expect(isCelebrityUnlocked(s, 'sinnoh_league')).toBe(true);
+
+    const favGift = CELEBRITY_MAP.sinnoh_league.favoriteGift;
+    s = giftCelebrity(s, 'sinnoh_league', favGift, 2000);
+    expect(getCelebrityProgress(s, 'sinnoh_league').affinityExp).toBeGreaterThanOrEqual(50);
+
+    const chat1 = chatCelebrity(s, 'sinnoh_league', 2100);
+    expect(chat1).not.toBeNull();
+    expect(chat1!.quote.length).toBeGreaterThan(0);
+    s = chat1!.state;
+    // Second chat on same day is blocked
+    expect(chatCelebrity(s, 'sinnoh_league', 2200)).toBeNull();
+
+    // Level Cynthia up to >= 5 to unlock Ace Assist
+    for (let i = 0; i < 6; i++) {
+      s = giftCelebrity(s, 'sinnoh_league', 'stardust', 3000 + i * 10);
+    }
+    expect(getCelebrityProgress(s, 'sinnoh_league').level).toBeGreaterThanOrEqual(5);
+    expect(getCelebrityBonuses(s).powerMult).toBeGreaterThan(1);
+
+    s = setShowcaseCelebrity(s, 'sinnoh_league');
+    expect(s.celebrities?.showcaseId).toBe('sinnoh_league');
+
+    s = summonCelebrityAssist(s, 'sinnoh_league', 4000);
+    expect(s.celebrities?.activeAssist?.celebrityId).toBe('sinnoh_league');
+    expect(s.celebrities?.activeAssist?.remainingBattles).toBe(5);
+
+    // 3. Uncapped offline farming (> 4500 battles for 8h at 2x speed with battle_speed upgrades)
+    const fastState = {
+      ...s,
+      gameSpeed: 2 as const,
+      upgrades: { ...s.upgrades, battle_speed: 6 },
+      daycare: { ...s.daycare, slotUids: [s.partyUids[0]] },
+    };
+    const off = computeOfflineProgress(fastState, 8 * 3600, () => 0.3, 50_000)!;
+    expect(off.report.battlesWon).toBeGreaterThan(4500);
+    expect(off.nextState.candyFactory.totalProduced).toBeGreaterThan(fastState.candyFactory.totalProduced);
+
+    // 4. Auto-Dex Cruise advances when current route wild pool is 100% caught
+    let cruise = createInitialGameState(1000);
+    cruise = {
+      ...cruise,
+      activeRegionId: 'kanto',
+      activeRouteId: 'kanto_r1',
+      autoCatch: { ...cruise.autoCatch, autoDexCruise: true },
+      pokedex: {
+        ...cruise.pokedex,
+        16: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        19: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        10: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        13: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        21: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        29: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        32: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        25: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        1: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        4: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        7: { seen: true, caught: true, shinyCaught: false, count: 1 },
+      },
+    };
+    cruise.battle = {
+      ...cruise.battle!,
+      kind: 'wild',
+      enemyQueue: [{ ...buildEnemyUnit(16, 4, '野生'), hp: 0 }],
+      enemyIndex: 0,
+      capturePhase: {
+        ballId: 'poke',
+        chancePct: 100,
+        shakesLeft: 1,
+        timerMs: 0,
+        result: 'shaking',
+        wasNewDex: false,
+        wasFusion: true,
+      },
+    };
+    cruise = stepGameState(cruise, 500, () => 0.1, 3000);
+    expect(cruise.activeRouteId).not.toBe('kanto_r1');
   });
 });

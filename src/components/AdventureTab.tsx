@@ -1,11 +1,13 @@
 import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
+import { CELEBRITY_MAP } from '../data/celebrities';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
+import { getCelebrityProgress, isCelebrityUnlocked } from '../engine/celebrities';
 import { getMoonPhaseState } from '../engine/moonCycle';
 import {
   getActiveBerryLabel,
@@ -47,6 +49,8 @@ interface AdventureTabProps {
   onOpenRaids: () => void;
   onSetHuntingTarget?: (speciesId: number | null) => void;
   onResetTelemetry?: () => void;
+  onOpenCelebrityDex?: () => void;
+  onToggleAutoDexCruise?: () => void;
 }
 
 const LOG_COLOR: Record<string, string> = {
@@ -84,10 +88,13 @@ export function AdventureTab({
   onOpenRaids,
   onSetHuntingTarget,
   onResetTelemetry,
+  onOpenCelebrityDex,
+  onToggleAutoDexCruise,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
   const [huntPickerOpen, setHuntPickerOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const [showcaseTapIdx, setShowcaseTapIdx] = useState(0);
   const battle = state.battle;
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
@@ -180,6 +187,25 @@ export function AdventureTab({
   const recentCatches = (telemetry?.recentCatches ?? []).slice(0, 12);
   const raidGauge = state.raidMasterGauge ?? 0;
   const raidGaugeFull = raidGauge >= RAID_MASTER_GAUGE_MAX;
+
+  const showcaseId = state.celebrities?.showcaseId ?? null;
+  const showcaseCelebRaw = showcaseId ? CELEBRITY_MAP[showcaseId] : undefined;
+  const showcaseCeleb =
+    showcaseCelebRaw && isCelebrityUnlocked(state, showcaseCelebRaw.id)
+      ? showcaseCelebRaw
+      : undefined;
+  const showcaseProgress = showcaseCeleb ? getCelebrityProgress(state, showcaseCeleb.id) : null;
+  const showcaseTapLines = showcaseCeleb?.quotes.tap ?? [];
+  const activeShowcaseQuote =
+    showcaseTapLines.length > 0
+      ? showcaseTapLines[showcaseTapIdx % showcaseTapLines.length]
+      : showcaseCeleb?.quotes.intro ?? '';
+
+  const activeAssist = state.celebrities?.activeAssist;
+  const activeAssistCeleb =
+    activeAssist && activeAssist.remainingBattles > 0
+      ? CELEBRITY_MAP[activeAssist.celebrityId]
+      : undefined;
 
   return (
     <div className="flex flex-col gap-2.5 p-3 pb-4">
@@ -306,6 +332,74 @@ export function AdventureTab({
         </div>
       </div>
 
+      {/* 1c. Showcase Companion Support Strip */}
+      {showcaseCeleb && showcaseProgress ? (
+        <section className="rounded-2xl px-2.5 py-2 bg-gradient-to-r from-[#24162d]/95 via-[#181930]/95 to-[#1d172c]/95 border border-rose-300/35 shadow-[0_0_16px_rgba(251,113,133,0.14)] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenCelebrityDex?.()}
+            className="w-11 h-11 rounded-xl overflow-hidden border border-rose-300/65 bg-slate-900 shrink-0 shadow-[0_0_12px_rgba(251,113,133,0.28)] flex items-center justify-center active:scale-95"
+            title="打开名人图鉴"
+          >
+            {showcaseCeleb.portraitFile ? (
+              <img
+                src={showcaseCeleb.portraitFile}
+                alt={showcaseCeleb.name}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <PokemonSprite
+                speciesId={showcaseCeleb.aceSpeciesId}
+                megaId={showcaseCeleb.aceMegaId}
+                size={38}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowcaseTapIdx((idx) => idx + 1)}
+            className="min-w-0 flex-1 text-left rounded-xl bg-black/35 border border-rose-200/20 px-2 py-1 active:scale-[0.99] transition"
+            title="轻触切换看板娘台词"
+          >
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10.5px] font-black text-rose-100 truncate">
+                {showcaseCeleb.name}
+              </span>
+              <span
+                className={`px-1.5 py-[0.5px] rounded-full border text-[8.5px] font-black tabular-nums shrink-0 ${
+                  showcaseProgress.level >= 10
+                    ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                    : 'bg-rose-400/18 border-rose-300/45 text-rose-200'
+                }`}
+              >
+                {`♥Lv.${showcaseProgress.level}`}
+              </span>
+            </div>
+            <div className="text-[9.5px] text-amber-100/90 leading-snug line-clamp-1 mt-0.5">
+              {`「${activeShowcaseQuote}」`}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenCelebrityDex?.()}
+            className="px-2 py-1.5 rounded-xl bg-rose-400/18 border border-rose-300/45 text-[9.5px] font-black text-rose-100 shrink-0 active:scale-95"
+          >
+            换人
+          </button>
+        </section>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onOpenCelebrityDex?.()}
+          className="w-full rounded-xl px-2.5 py-1.5 bg-gradient-to-r from-[#24152c]/90 via-[#1a182d]/90 to-[#241b1e]/90 border border-rose-300/30 text-[9.5px] font-bold text-rose-100 text-left flex items-center justify-between gap-2 active:scale-[0.99]"
+        >
+          <span className="truncate">💖 前往「名人图鉴」挑选专属看板娘（23位女角色高清立绘 + 羁绊光环）</span>
+          <span className="text-amber-300 font-black shrink-0">→</span>
+        </button>
+      )}
+
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">
         <BattleStageBackdrop
@@ -346,6 +440,11 @@ export function AdventureTab({
                 }`}
               >
                 🟣 保底 {raidGauge}/{RAID_MASTER_GAUGE_MAX}
+              </span>
+            )}
+            {activeAssist && activeAssist.remainingBattles > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500/22 border border-rose-300/60 text-rose-100 text-[9px] font-black shrink-0 tabular-nums">
+                {`⚔️ ${activeAssistCeleb?.name ?? '名人'}助战(剩${activeAssist.remainingBattles}场)`}
               </span>
             )}
           </div>
@@ -773,7 +872,21 @@ export function AdventureTab({
             <Zap className="w-3 h-3 text-amber-300" />
             免费无限自动投球（可选进阶球）
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+            {onToggleAutoDexCruise && (
+              <button
+                type="button"
+                onClick={onToggleAutoDexCruise}
+                title="自动图鉴巡航：自动前往未收录宝可梦出没的路线"
+                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
+                  state.autoCatch.autoDexCruise
+                    ? 'bg-amber-400/22 border-amber-300/65 text-amber-100'
+                    : 'bg-slate-800/80 border-white/15 text-slate-400'
+                }`}
+              >
+                {`🧭巡航:${state.autoCatch.autoDexCruise ? '开' : '关'}`}
+              </button>
+            )}
             {onToggleAutoBuyBalls && (
               <button
                 type="button"

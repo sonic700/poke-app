@@ -1,4 +1,4 @@
-import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload, Volume2 } from 'lucide-react';
+import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Star, Upload, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import {
@@ -26,17 +26,23 @@ import type {
   AutoCatchSettings,
   BallId,
   BerryId,
+  CelebrityGiftKind,
   GameState,
   HeldItemId,
   RegionId,
   UpgradeId,
 } from '../types/game';
 import { CandyFactoryPanel } from './CandyFactoryPanel';
+import { CelebrityDexPanel } from './CelebrityDexPanel';
 import { PokedexDetailModal } from './PokedexDetailModal';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
+export type ShopSubTab = 'shop' | 'candy' | 'dex' | 'celebrity' | 'settings';
+
 interface ShopDexTabProps {
   state: GameState;
+  subTab?: ShopSubTab;
+  onChangeSubTab?: (t: ShopSubTab) => void;
   updateCheck: UpdateCheckResult | null;
   updateChecking: boolean;
   downloadProgress: { percent: number; text: string } | null;
@@ -60,10 +66,16 @@ interface ShopDexTabProps {
   onTravelRoute?: (routeId: string) => void;
   onOpenTrainerCard?: () => void;
   onToggleRegionLock?: () => void;
+  onGiftCelebrity?: (celebId: string, giftKind: CelebrityGiftKind) => void;
+  onChatCelebrity?: (celebId: string) => { quote: string; leveledUp: boolean } | null;
+  onSetShowcaseCelebrity?: (celebId: string | null) => void;
+  onSummonCelebrityAssist?: (celebId: string) => void;
 }
 
 export function ShopDexTab({
   state,
+  subTab,
+  onChangeSubTab,
   updateCheck,
   updateChecking,
   downloadProgress,
@@ -87,8 +99,17 @@ export function ShopDexTab({
   onTravelRoute,
   onOpenTrainerCard,
   onToggleRegionLock,
+  onGiftCelebrity,
+  onChatCelebrity,
+  onSetShowcaseCelebrity,
+  onSummonCelebrityAssist,
 }: ShopDexTabProps) {
-  const [sub, setSub] = useState<'shop' | 'factory' | 'dex' | 'settings'>('shop');
+  const [internalSub, setInternalSub] = useState<ShopSubTab>('shop');
+  const sub = subTab ?? internalSub;
+  const setSub = (t: ShopSubTab) => {
+    setInternalSub(t);
+    onChangeSubTab?.(t);
+  };
   const [dexRegion, setDexRegion] = useState<RegionId>('kanto');
   const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
   const [detailSpeciesId, setDetailSpeciesId] = useState<number | null>(null);
@@ -119,51 +140,75 @@ export function ShopDexTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* 4 Sub-Tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* 5 Sub-Tabs */}
+      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setSub('shop')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
+          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
             sub === 'shop' ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100' : 'text-slate-400'
           }`}
         >
-          <ShoppingBag className="w-3 h-3" />
+          <ShoppingBag className="w-2.5 h-2.5 shrink-0" />
           商店
         </button>
         <button
           type="button"
-          onClick={() => setSub('factory')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
-            sub === 'factory' ? 'bg-pink-500/22 border border-pink-400/55 text-pink-100' : 'text-slate-400'
+          onClick={() => setSub('candy')}
+          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+            sub === 'candy' ? 'bg-pink-500/22 border border-pink-400/55 text-pink-100' : 'text-slate-400'
           }`}
         >
-          🍬工坊
+          🍬糖果
         </button>
         <button
           type="button"
           onClick={() => setSub('dex')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
+          title={`全国图鉴 ${totalDex.caught}/721`}
+          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
             sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
           }`}
         >
-          <BookOpen className="w-3 h-3" />
-          {totalDex.caught}
+          <BookOpen className="w-2.5 h-2.5 shrink-0" />
+          图鉴
+        </button>
+        <button
+          type="button"
+          onClick={() => setSub('celebrity')}
+          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+            sub === 'celebrity'
+              ? 'bg-gradient-to-r from-rose-500/30 to-amber-400/25 border border-rose-300/65 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.22)]'
+              : 'text-slate-400'
+          }`}
+        >
+          <Star className="w-2.5 h-2.5 shrink-0 text-amber-300" />
+          名人
         </button>
         <button
           type="button"
           onClick={() => setSub('settings')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 ${
+          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
             sub === 'settings' ? 'bg-purple-500/22 border border-purple-400/55 text-purple-100' : 'text-slate-400'
           }`}
         >
-          <Settings className="w-3 h-3" />
+          <Settings className="w-2.5 h-2.5 shrink-0" />
           设置
         </button>
       </div>
 
+      {/* ===== CELEBRITY DEX & BOND ===== */}
+      {sub === 'celebrity' && (
+        <CelebrityDexPanel
+          state={state}
+          onGift={(celebId, giftKind) => onGiftCelebrity?.(celebId, giftKind)}
+          onChat={(celebId) => onChatCelebrity?.(celebId) ?? null}
+          onSetShowcase={(celebId) => onSetShowcaseCelebrity?.(celebId)}
+          onSummonAssist={(celebId) => onSummonCelebrityAssist?.(celebId)}
+        />
+      )}
+
       {/* ===== CANDY FACTORY & SHINY AURA ===== */}
-      {sub === 'factory' && (
+      {sub === 'candy' && (
         <CandyFactoryPanel
           state={state}
           onUpgradeFactory={onUpgradeFactory}
