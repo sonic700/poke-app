@@ -406,6 +406,7 @@ export interface CelebrityProgress {
 export interface CelebrityState {
   progress: Record<string, CelebrityProgress>;
   showcaseId: string | null;
+  selectedOutfits?: Record<string, string>;
   activeAssist?: {
     celebrityId: string;
     remainingBattles: number;
@@ -429,6 +430,7 @@ export interface GameState {
 
   activeRegionId: RegionId;
   activeRouteId: string;
+  farmLoopGymId?: string | null;
   weatherByRegion: Record<RegionId, WeatherType>;
   weatherTimerMs: number;
 

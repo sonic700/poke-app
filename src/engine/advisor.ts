@@ -16,6 +16,8 @@ import type {
   RegionId,
 } from '../types/game';
 import { getShinyDexBonus } from './candyFactory';
+import { getCelebrityBonuses } from './celebrities';
+import { getEliteBonuses } from './eliteTiers';
 import { getDailyFeaturedRaids } from './missions';
 import {
   COMBAT_DIFFICULTY,
@@ -25,7 +27,9 @@ import {
   computePokemonStats,
   getCurrentLevelCap,
   getNextUndefeatedGym,
+  getPokedexMilestoneBonus,
   getRegionBadges,
+  getRouteMasteryBonus,
   isRegionUnlocked,
   isSpeciesAllowedByRegionLock,
   validateBossParty,
@@ -1809,4 +1813,244 @@ export function autoEquipBestHeldItems(state: GameState): GameState {
     heldItems: nextHeldItems,
     logs: appendLog(state.logs, 'system', logText),
   };
+}
+
+export interface FarmingRecommendation {
+  kind: 'coins' | 'exp' | 'dex';
+  title: string;
+  targetType: 'route' | 'gym';
+  targetId: string;
+  targetName: string;
+  regionName: string;
+  metricText: string;
+  detailText: string;
+}
+
+function formatRateCompact(val: number): string {
+  if (val >= 100_000_000) return `${(val / 100_000_000).toFixed(2)}亿`;
+  if (val >= 10_000) return `${(val / 10_000).toFixed(1)}万`;
+  return Math.round(val).toLocaleString();
+}
+
+export function getOptimalFarmingRecommendations(state: GameState): FarmingRecommendation[] {
+  const speedMult = (state.gameSpeed ?? 1) * (1 + (state.upgrades.battle_speed ?? 0) * 0.1);
+  const routeMastery = getRouteMasteryBonus(state);
+  const dexMilestone = getPokedexMilestoneBonus(state);
+  const eliteCoinMult = getEliteBonuses(state).coinMult;
+  const celebBonuses = getCelebrityBonuses(state);
+  const partySet = new Set(state.partyUids);
+  const amuletMult = state.collection.some(
+    (p) => partySet.has(p.uid) && p.heldItem === 'amulet_coin'
+  )
+    ? 2.0
+    : 1.0;
+  const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
+  const luckyEggMult =
+    state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1.0;
+
+  const coinProgressMult = routeMastery.coinMult * dexMilestone.coinExpMult;
+  const expProgressMult = routeMastery.expMult * dexMilestone.coinExpMult;
+  const routeCoinMult = eliteCoinMult * amuletMult * celebBonuses.coinMult * coinProgressMult;
+  const gymCoinMult = celebBonuses.coinMult * coinProgressMult;
+  const totalExpMult = expShareMult * luckyEggMult * celebBonuses.expMult * expProgressMult;
+
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const party = getActivePartyMons(state);
+  const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
+  const totalPartyPower = partyStats.reduce((sum, s) => sum + s.power, 0);
+  const totalPartyMaxHp = partyStats.reduce((sum, s) => sum + s.maxHp, 0);
+
+  let bestCoins: { score: number; rec: FarmingRecommendation } | null = null;
+  let bestExp: { score: number; rec: FarmingRecommendation } | null = null;
+  let bestDex: { uncaught: number; tieScore: number; rec: FarmingRecommendation } | null = null;
+
+  const wildBattlesPerHour = (3600 / 3.4) * speedMult;
+
+  for (const reg of REGIONS) {
+    if (!isRegionUnlocked(state, reg.id)) continue;
+    const badges = getRegionBadges(state, reg.id);
+
+    for (const route of reg.routes) {
+      if (badges < route.requiredBadges) continue;
+      const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
+
+      // Fast KO speed modifier based on party power vs typical wild enemy at avgLv
+      const typicalEnemyPower = Math.max(80, 70 + avgLv * 11.5);
+      const speedRatio = totalPartyPower > 0 ? totalPartyPower / (typicalEnemyPower * 1.15) : 1;
+      const koFactor = Math.max(0.55, Math.min(1.35, 0.72 + speedRatio * 0.28));
+      const battlesPerHour = Math.round(wildBattlesPerHour * koFactor);
+
+      const coinsPerHour = Math.round(battlesPerHour * (14 + avgLv * 3.8) * routeCoinMult);
+      const expPerHour = Math.round(battlesPerHour * (8 + avgLv * 2.4) * totalExpMult);
+
+      if (!bestCoins || coinsPerHour > bestCoins.score) {
+        bestCoins = {
+          score: coinsPerHour,
+          rec: {
+            kind: 'coins',
+            title: '🪙 刷钱最高',
+            targetType: 'route',
+            targetId: route.id,
+            targetName: route.name,
+            regionName: reg.name,
+            metricText: `约 ${formatRateCompact(coinsPerHour)} 金币/时`,
+            detailText: `Lv.${route.minLevel}-${route.maxLevel} · 预计 ${battlesPerHour} 场/时`,
+          },
+        };
+      }
+
+      if (!bestExp || expPerHour > bestExp.score) {
+        bestExp = {
+          score: expPerHour,
+          rec: {
+            kind: 'exp',
+            title: '📘 练级最高',
+            targetType: 'route',
+            targetId: route.id,
+            targetName: route.name,
+            regionName: reg.name,
+            metricText: `约 ${formatRateCompact(expPerHour)} EXP/时`,
+            detailText: `Lv.${route.minLevel}-${route.maxLevel} · 预计 ${battlesPerHour} 场/时`,
+          },
+        };
+      }
+
+      const uniqueSpawns = Array.from(new Set(route.spawns));
+      const uncaught = uniqueSpawns.filter((sid) => !state.pokedex[sid]?.caught).length;
+      if (uncaught > 0) {
+        const tieScore = coinsPerHour;
+        if (
+          !bestDex ||
+          uncaught > bestDex.uncaught ||
+          (uncaught === bestDex.uncaught && tieScore > bestDex.tieScore)
+        ) {
+          bestDex = {
+            uncaught,
+            tieScore,
+            rec: {
+              kind: 'dex',
+              title: '📖 补图鉴最优',
+              targetType: 'route',
+              targetId: route.id,
+              targetName: route.name,
+              regionName: reg.name,
+              metricText: `未收录 ${uncaught}/${uniqueSpawns.length}`,
+              detailText: `集齐路线可得金币/经验 +1.5% 精通加成`,
+            },
+          };
+        }
+      }
+    }
+  }
+
+  // Evaluate defeated Gyms / Leagues for rematch farming using a fast deterministic heuristic
+  if (party.length > 0) {
+    const defeatedSet = new Set(state.defeatedGymIds ?? []);
+    for (const gym of ALL_GYMS) {
+      if (!defeatedSet.has(gym.id)) continue;
+      const reg = REGION_MAP[gym.regionId];
+      if (!reg) continue;
+      const hpMult = gym.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult;
+
+      let totalEnemyHp = 0;
+      let totalEnemyPower = 0;
+      let offMultSum = 0;
+      for (const m of gym.team) {
+        const sp = POKEDEX[m.speciesId] ?? POKEDEX[25];
+        const enemyTypes =
+          m.megaId && MEGA_FORMS[m.megaId] ? MEGA_FORMS[m.megaId].types : sp.types;
+        const fakeEnemy: OwnedPokemon = {
+          uid: 'rec_enemy',
+          speciesId: m.speciesId,
+          level: m.level,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: m.megaId ?? null,
+          supremeRank: 0,
+          caughtAt: 0,
+          caughtRegion: gym.regionId,
+          locked: false,
+          ivs: [24, 24, 24, 24, 24, 24],
+        };
+        const st = computePokemonStats(fakeEnemy);
+        totalEnemyHp += st.maxHp * hpMult;
+        totalEnemyPower += st.power * Math.sqrt(hpMult);
+
+        let bestOff = 1;
+        for (const pSt of partyStats) {
+          let monBest = 0;
+          for (const atkType of pSt.types) {
+            const eff =
+              typeEffectiveness(atkType, enemyTypes) *
+              applyPrimalAbilityMult(atkType, enemyTypes, m.megaId).mult;
+            if (eff > monBest) monBest = eff;
+          }
+          if (monBest > bestOff) bestOff = monBest;
+        }
+        offMultSum += bestOff;
+      }
+
+      const avgOffMult = Math.min(2.2, Math.max(0.7, offMultSum / Math.max(1, gym.team.length)));
+      const powerRatio =
+        (totalPartyPower * avgOffMult * 0.92 + totalPartyMaxHp * 0.08) /
+        Math.max(1, totalEnemyPower);
+
+      // Map power ratio smoothly to win rate % and skip gyms below 70%
+      const estWinRatePct = Math.max(0, Math.min(100, Math.round((powerRatio - 0.55) * 145)));
+      if (estWinRatePct < 70) continue;
+
+      const avgGymLv =
+        gym.team.reduce((s, m) => s + m.level, 0) / Math.max(1, gym.team.length);
+      const hpRatio = totalEnemyHp / Math.max(1, totalPartyPower * avgOffMult);
+      const estDurationSec = Math.max(
+        4.5,
+        Math.min(78, 3.2 + gym.team.length * 1.45 + hpRatio * 14)
+      );
+      const battlesPerHour = Math.round((3600 / (estDurationSec + 1.2)) * speedMult);
+      const rematchCoins = Math.max(150, Math.round(gym.rewardCoins * 0.35 * gymCoinMult));
+      const rematchExp = Math.round(Math.max(gym.levelCapBefore, avgGymLv) * 6 * totalExpMult);
+      const coinsPerHour = Math.round(battlesPerHour * rematchCoins * (estWinRatePct / 100));
+      const expPerHour = Math.round(battlesPerHour * rematchExp * (estWinRatePct / 100));
+
+      if (!bestCoins || coinsPerHour > bestCoins.score) {
+        bestCoins = {
+          score: coinsPerHour,
+          rec: {
+            kind: 'coins',
+            title: '🪙 刷钱最高',
+            targetType: 'gym',
+            targetId: gym.id,
+            targetName: `${gym.leaderName} · ${gym.badgeName}`,
+            regionName: reg.name,
+            metricText: `约 ${formatRateCompact(coinsPerHour)} 金币/时`,
+            detailText: `预估胜率 ${estWinRatePct}% · 重战赏金 +${formatRateCompact(rematchCoins)}/场`,
+          },
+        };
+      }
+
+      if (!bestExp || expPerHour > bestExp.score) {
+        bestExp = {
+          score: expPerHour,
+          rec: {
+            kind: 'exp',
+            title: '📘 练级最高',
+            targetType: 'gym',
+            targetId: gym.id,
+            targetName: `${gym.leaderName} · ${gym.badgeName}`,
+            regionName: reg.name,
+            metricText: `约 ${formatRateCompact(expPerHour)} EXP/时`,
+            detailText: `预估胜率 ${estWinRatePct}% · 约 ${battlesPerHour} 场/时`,
+          },
+        };
+      }
+    }
+  }
+
+  const out: FarmingRecommendation[] = [];
+  if (bestCoins) out.push(bestCoins.rec);
+  if (bestExp) out.push(bestExp.rec);
+  if (bestDex) out.push(bestDex.rec);
+  return out;
 }

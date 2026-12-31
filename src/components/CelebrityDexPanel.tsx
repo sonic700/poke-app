@@ -1,12 +1,22 @@
 import { Crown, Heart, Lock, MessageCircle, Sparkles, Swords, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { CELEBRITIES, CELEBRITY_MAP, type CelebrityBuffType, type CelebrityDef } from '../data/celebrities';
+import {
+  CELEBRITIES,
+  CELEBRITY_MAP,
+  TOTAL_PORTRAIT_ARTWORKS,
+  type CelebrityBuffType,
+  type CelebrityDef,
+  type CelebrityOutfit,
+} from '../data/celebrities';
 import { REGION_MAP, REGIONS } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import {
   CELEBRITY_LEVEL_THRESHOLDS,
+  getCelebrityActivePortrait,
   getCelebrityBonuses,
+  getCelebrityOutfits,
   getCelebrityProgress,
+  isCelebrityOutfitUnlocked,
   isCelebrityUnlocked,
 } from '../engine/celebrities';
 import { getTodayDateKey } from '../engine/missions';
@@ -19,9 +29,18 @@ interface CelebrityDexPanelProps {
   onChat: (celebId: string) => { quote: string; leveledUp: boolean } | null;
   onSetShowcase: (celebId: string | null) => void;
   onSummonAssist: (celebId: string) => void;
+  onSelectOutfit?: (celebId: string, outfitId: string) => void;
 }
 
-type CelebFilter = 'female' | 'portrait' | 'champion' | 'all' | RegionId;
+type CelebFilter = 'female' | 'outfit' | 'champion' | 'all' | RegionId;
+
+interface LightboxArtwork {
+  key: string;
+  celeb: CelebrityDef;
+  outfit: CelebrityOutfit;
+  outfitLabel: string;
+  portraitFile: string;
+}
 
 const BUFF_META: Record<CelebrityBuffType, { icon: string; label: string; colorClass: string }> = {
   power: { icon: '⚔️', label: '战力', colorClass: 'text-rose-200 border-rose-300/35 bg-rose-500/12' },
@@ -39,7 +58,7 @@ const GIFT_META: Array<{ kind: CelebrityGiftKind; icon: string; label: string; c
 ];
 
 function isChampionCeleb(celeb: CelebrityDef): boolean {
-  return celeb.id.endsWith('_league') || celeb.id === 'kanto_red';
+  return celeb.id.endsWith('_league') || celeb.id === 'kanto_red' || celeb.id.includes('_e4_');
 }
 
 function formatPct(pct: number): string {
@@ -82,9 +101,11 @@ export function CelebrityDexPanel({
   onChat,
   onSetShowcase,
   onSummonAssist,
+  onSelectOutfit,
 }: CelebrityDexPanelProps) {
   const [filter, setFilter] = useState<CelebFilter>('female');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
   const [tapIdx, setTapIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [chatBubble, setChatBubble] = useState<{ celebId: string; text: string; leveledUp: boolean } | null>(null);
@@ -98,20 +119,23 @@ export function CelebrityDexPanel({
   const counts = useMemo(() => {
     let female = 0;
     let portrait = 0;
+    let outfit = 0;
     let champion = 0;
     for (const c of CELEBRITIES) {
       if (c.gender === 'female') female += 1;
-      if (c.portraitFile) portrait += 1;
+      const outfits = getCelebrityOutfits(c);
+      if (outfits.length > 0) portrait += 1;
+      if (outfits.length >= 2) outfit += 1;
       if (isChampionCeleb(c)) champion += 1;
     }
-    return { female, portrait, champion, all: CELEBRITIES.length };
+    return { female, portrait, outfit, champion, all: CELEBRITIES.length };
   }, []);
 
   const filteredList = useMemo(() => {
     return CELEBRITIES.filter((c) => {
       if (filter === 'all') return true;
       if (filter === 'female') return c.gender === 'female';
-      if (filter === 'portrait') return Boolean(c.portraitFile);
+      if (filter === 'outfit') return getCelebrityOutfits(c).length >= 2;
       if (filter === 'champion') return isChampionCeleb(c);
       return c.regionId === filter;
     });
@@ -123,8 +147,28 @@ export function CelebrityDexPanel({
   const selectedCeleb = selectedId ? CELEBRITY_MAP[selectedId] ?? null : null;
   const selectedUnlocked = selectedCeleb ? isCelebrityUnlocked(state, selectedCeleb.id) : false;
   const selectedProgress = selectedCeleb ? getCelebrityProgress(state, selectedCeleb.id) : null;
+  const selectedOutfits = useMemo(
+    () => (selectedCeleb ? getCelebrityOutfits(selectedCeleb) : []),
+    [selectedCeleb]
+  );
+  const selectedActivePortrait = selectedCeleb
+    ? getCelebrityActivePortrait(state, selectedCeleb.id)
+    : undefined;
+  const selectedEffectiveOutfit = useMemo(() => {
+    if (selectedOutfits.length === 0) return null;
+    if (previewOutfitId) {
+      const matched = selectedOutfits.find((o) => o.id === previewOutfitId);
+      if (matched) return matched;
+    }
+    if (selectedActivePortrait) {
+      const matched = selectedOutfits.find((o) => o.portraitFile === selectedActivePortrait);
+      if (matched) return matched;
+    }
+    return selectedOutfits[0];
+  }, [selectedOutfits, previewOutfitId, selectedActivePortrait]);
+  const selectedPortraitFile = selectedEffectiveOutfit?.portraitFile ?? selectedCeleb?.portraitFile;
   const selectedHasPortrait = Boolean(
-    selectedCeleb?.portraitFile && !brokenPortraits[selectedCeleb.id]
+    selectedPortraitFile && !brokenPortraits[selectedPortraitFile]
   );
 
   const selectedIdx = useMemo(
@@ -132,18 +176,35 @@ export function CelebrityDexPanel({
     [selectedCeleb, filteredList]
   );
 
-  const portraitList = useMemo(
-    () => filteredList.filter((c) => Boolean(c.portraitFile && !brokenPortraits[c.id])),
-    [filteredList, brokenPortraits]
-  );
+  const allArtworks = useMemo<LightboxArtwork[]>(() => {
+    const items: LightboxArtwork[] = [];
+    for (const c of filteredList) {
+      for (const o of getCelebrityOutfits(c)) {
+        if (!brokenPortraits[o.portraitFile]) {
+          items.push({
+            key: `${c.id}:${o.id}`,
+            celeb: c,
+            outfit: o,
+            outfitLabel: o.label,
+            portraitFile: o.portraitFile,
+          });
+        }
+      }
+    }
+    return items;
+  }, [filteredList, brokenPortraits]);
 
-  const portraitIdx = useMemo(
-    () => (selectedCeleb ? portraitList.findIndex((c) => c.id === selectedCeleb.id) : -1),
-    [selectedCeleb, portraitList]
-  );
+  const artIdx = useMemo(() => {
+    if (!selectedCeleb || !selectedEffectiveOutfit) return -1;
+    return allArtworks.findIndex(
+      (a) => a.celeb.id === selectedCeleb.id && a.outfit.id === selectedEffectiveOutfit.id
+    );
+  }, [selectedCeleb, selectedEffectiveOutfit, allArtworks]);
 
-  const markPortraitBroken = (celebId: string) => {
-    setBrokenPortraits((prev) => (prev[celebId] ? prev : { ...prev, [celebId]: true }));
+  const markPortraitBroken = (portraitFile: string) => {
+    setBrokenPortraits((prev) =>
+      prev[portraitFile] ? prev : { ...prev, [portraitFile]: true }
+    );
   };
 
   const stepSelected = (delta: number) => {
@@ -153,23 +214,27 @@ export function CelebrityDexPanel({
         ? 0
         : (selectedIdx + delta + filteredList.length) % filteredList.length;
     setSelectedId(filteredList[nextIdx].id);
+    setPreviewOutfitId(null);
     setTapIdx(0);
     setChatBubble(null);
   };
 
-  const stepLightboxPortrait = (delta: number) => {
-    if (portraitList.length === 0) return;
+  const stepLightboxArtwork = (delta: number) => {
+    if (allArtworks.length === 0) return;
     const nextIdx =
-      portraitIdx === -1
+      artIdx === -1
         ? 0
-        : (portraitIdx + delta + portraitList.length) % portraitList.length;
-    setSelectedId(portraitList[nextIdx].id);
+        : (artIdx + delta + allArtworks.length) % allArtworks.length;
+    const next = allArtworks[nextIdx];
+    setSelectedId(next.celeb.id);
+    setPreviewOutfitId(next.outfit.id);
     setTapIdx(0);
     setChatBubble(null);
   };
 
   const openDetail = (celebId: string) => {
     setSelectedId(celebId);
+    setPreviewOutfitId(null);
     setTapIdx(0);
     setLightboxOpen(false);
     setChatBubble(null);
@@ -250,8 +315,8 @@ export function CelebrityDexPanel({
           {(
             [
               ['female', `💖 女角(${counts.female})`],
-              ['portrait', `✨ 立绘(${counts.portrait})`],
-              ['champion', `👑 冠军(${counts.champion})`],
+              ['outfit', `✨ 换装(${counts.outfit})`],
+              ['champion', '👑 冠/天王'],
               ['all', `全部(${counts.all})`],
             ] as const
           ).map(([key, label]) => {
@@ -299,7 +364,7 @@ export function CelebrityDexPanel({
 
       {/* Portrait Hint Banner */}
       <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-500/12 via-amber-400/10 to-rose-500/12 border border-rose-300/25 text-[9.5px] font-bold text-rose-100/90 text-center truncate">
-        {`✨ 共 ${counts.portrait} 位精绘立绘 · 当前 ${filteredList.length} 位 · 详情可左右切换`}
+        {`✨ 共 ${TOTAL_PORTRAIT_ARTWORKS} 张精绘立绘（${counts.portrait}位角色 + ${counts.outfit}套盛装）· 详情可切换`}
       </div>
 
       {/* 2-Column Vertical Aspect 3/4 Gacha Cards */}
@@ -330,6 +395,11 @@ export function CelebrityDexPanel({
                   )
                 );
 
+          const cardOutfits = getCelebrityOutfits(celeb);
+          const cardPortrait = getCelebrityActivePortrait(state, celeb.id);
+          const cardHasMultiOutfit = cardOutfits.length >= 2;
+          const cardShowPortrait = Boolean(cardPortrait && !brokenPortraits[cardPortrait]);
+
           return (
             <div
               key={celeb.id}
@@ -353,13 +423,13 @@ export function CelebrityDexPanel({
               }`}
             >
               {/* Visual Layer: Portrait or Gradient Crest + Ace Sprite */}
-              {celeb.portraitFile && !brokenPortraits[celeb.id] ? (
+              {cardShowPortrait && cardPortrait ? (
                 <img
-                  src={celeb.portraitFile}
+                  src={cardPortrait}
                   alt={celeb.name}
                   loading="eager"
                   decoding="async"
-                  onError={() => markPortraitBroken(celeb.id)}
+                  onError={() => markPortraitBroken(cardPortrait)}
                   className="block absolute inset-0 w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
                 />
               ) : (
@@ -387,7 +457,7 @@ export function CelebrityDexPanel({
                   <span className="mt-1 text-[8.5px] font-bold text-slate-300/80 tracking-wider">
                     {celeb.aceName}
                   </span>
-                  {celeb.portraitFile && brokenPortraits[celeb.id] && (
+                  {cardPortrait && brokenPortraits[cardPortrait] && (
                     <span className="mt-0.5 px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-300/35 text-[7.5px] font-bold text-rose-200">
                       立绘加载失败
                     </span>
@@ -408,11 +478,16 @@ export function CelebrityDexPanel({
                   ) : isChampionCeleb(celeb) ? (
                     <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/70 text-amber-100 text-[8px] font-black flex items-center gap-0.5 backdrop-blur-sm">
                       <Crown className="w-2.5 h-2.5" />
-                      冠军
+                      {celeb.id.includes('_e4_') ? '天王' : '冠军'}
                     </span>
                   ) : (
                     <span className="px-1.5 py-0.5 rounded-full bg-black/55 border border-white/15 text-slate-200 text-[8px] font-bold backdrop-blur-sm">
                       {REGION_MAP[celeb.regionId].name.replace('地区', '')}
+                    </span>
+                  )}
+                  {cardHasMultiOutfit && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-gradient-to-r from-fuchsia-500/80 to-amber-400/80 text-white text-[7.5px] font-black shadow backdrop-blur-sm">
+                      {`✨${cardOutfits.length}套`}
                     </span>
                   )}
                   {isAssisting && (
@@ -613,6 +688,53 @@ export function CelebrityDexPanel({
 
               {/* Scrollable Modal Body */}
               <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-2.5">
+                {/* Outfit Toggle Pills (when character has 2+ outfits) */}
+                {selectedOutfits.length >= 2 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {selectedOutfits.map((outfit) => {
+                      const isActivePreview = selectedEffectiveOutfit?.id === outfit.id;
+                      const unlockedOutfit = isCelebrityOutfitUnlocked(
+                        state,
+                        selectedCeleb.id,
+                        outfit.id
+                      );
+                      const isSelectedOutfit =
+                        (state.celebrities?.selectedOutfits?.[selectedCeleb.id] ?? 'default') ===
+                          outfit.id ||
+                        (!state.celebrities?.selectedOutfits?.[selectedCeleb.id] &&
+                          outfit.id === 'default');
+                      return (
+                        <button
+                          key={outfit.id}
+                          type="button"
+                          onClick={() => {
+                            setPreviewOutfitId(outfit.id);
+                            if (unlockedOutfit) {
+                              onSelectOutfit?.(selectedCeleb.id, outfit.id);
+                            }
+                          }}
+                          className={`flex-1 min-w-0 py-1.5 px-2.5 rounded-xl border text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 ${
+                            isActivePreview
+                              ? outfit.id === 'default'
+                                ? 'bg-gradient-to-r from-sky-500/30 to-rose-400/25 border-sky-300/75 text-white shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+                                : 'bg-gradient-to-r from-fuchsia-500/35 to-amber-400/30 border-amber-300/80 text-amber-50 shadow-[0_0_14px_rgba(251,191,36,0.32)]'
+                              : 'bg-black/40 border-white/15 text-slate-300 hover:border-white/30'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {outfit.id === 'default'
+                              ? `👗 ${outfit.label}`
+                              : `✨ ${outfit.label}${unlockedOutfit ? '' : ` · Lv.${outfit.unlockLevel}`}`}
+                          </span>
+                          {unlockedOutfit && isSelectedOutfit && selectedUnlocked && (
+                            <span className="text-[9px] text-emerald-300 shrink-0">✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* Large Tappable 3/4 Portrait Card */}
                 <div
                   role="button"
@@ -634,13 +756,18 @@ export function CelebrityDexPanel({
                       : 'border-rose-300/45 shadow-[0_12px_32px_rgba(0,0,0,0.55)]'
                   }`}
                 >
-                  {selectedHasPortrait && selectedCeleb.portraitFile ? (
+                  {selectedHasPortrait && selectedPortraitFile ? (
                     <img
-                      src={selectedCeleb.portraitFile}
-                      alt={selectedCeleb.name}
+                      key={selectedPortraitFile}
+                      src={selectedPortraitFile}
+                      alt={
+                        selectedEffectiveOutfit
+                          ? `${selectedCeleb.name} · ${selectedEffectiveOutfit.label}`
+                          : selectedCeleb.name
+                      }
                       loading="eager"
                       decoding="async"
-                      onError={() => markPortraitBroken(selectedCeleb.id)}
+                      onError={() => markPortraitBroken(selectedPortraitFile)}
                       className="block w-full h-full object-cover object-top"
                     />
                   ) : (
@@ -656,7 +783,7 @@ export function CelebrityDexPanel({
                         size={128}
                         silhouette={!selectedUnlocked}
                       />
-                      {selectedCeleb.portraitFile && brokenPortraits[selectedCeleb.id] && (
+                      {selectedPortraitFile && brokenPortraits[selectedPortraitFile] && (
                         <span className="mt-2 px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/40 text-[9.5px] font-bold text-rose-200">
                           立绘加载失败，已切换至王牌徽章
                         </span>
@@ -666,7 +793,7 @@ export function CelebrityDexPanel({
 
                   {/* Top status pills */}
                   <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 flex-wrap min-w-0">
                       {isShowcase && selectedUnlocked && (
                         <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-400 to-amber-300 text-[#1d0d13] text-[9px] font-black shadow">
                           💖 当前看板娘
@@ -677,9 +804,20 @@ export function CelebrityDexPanel({
                           {`⚔️ 助战剩${activeAssist?.remainingBattles ?? 0}场`}
                         </span>
                       )}
+                      {selectedEffectiveOutfit &&
+                        selectedEffectiveOutfit.id !== 'default' &&
+                        !isCelebrityOutfitUnlocked(
+                          state,
+                          selectedCeleb.id,
+                          selectedEffectiveOutfit.id
+                        ) && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#1a1026]/88 border border-amber-300/70 text-amber-200 text-[8.5px] font-black shadow backdrop-blur-sm">
+                            {`预览中 · 羁绊 Lv.${selectedEffectiveOutfit.unlockLevel} 可设为看板装扮`}
+                          </span>
+                        )}
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full border text-[9.5px] font-black tabular-nums backdrop-blur-sm ${
+                      className={`px-2 py-0.5 rounded-full border text-[9.5px] font-black tabular-nums backdrop-blur-sm shrink-0 ${
                         selectedUnlocked
                           ? isMaxLv
                             ? 'bg-amber-400 text-[#1f1202] border-amber-200'
@@ -912,20 +1050,29 @@ export function CelebrityDexPanel({
       })()}
 
       {/* Full-Screen Unobstructed Portrait Lightbox */}
-      {lightboxOpen && selectedCeleb?.portraitFile && (
+      {lightboxOpen && selectedCeleb && selectedPortraitFile && (() => {
+        const currentArt = artIdx >= 0 ? allArtworks[artIdx] : null;
+        const displayName = currentArt ? currentArt.celeb.name : selectedCeleb.name;
+        const displayOutfitLabel = currentArt
+          ? currentArt.outfitLabel
+          : selectedEffectiveOutfit?.label ?? '常服';
+        const displayFile = currentArt ? currentArt.portraitFile : selectedPortraitFile;
+        const displayHasPortrait = !brokenPortraits[displayFile];
+        return (
         <div
           className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-3 gap-2.5"
           role="dialog"
           aria-modal="true"
           onClick={() => setLightboxOpen(false)}
         >
-          {selectedHasPortrait ? (
+          {displayHasPortrait ? (
             <img
-              src={selectedCeleb.portraitFile}
-              alt={selectedCeleb.name}
+              key={displayFile}
+              src={displayFile}
+              alt={`${displayName} · ${displayOutfitLabel}`}
               loading="eager"
               decoding="async"
-              onError={() => markPortraitBroken(selectedCeleb.id)}
+              onError={() => markPortraitBroken(displayFile)}
               className="w-full max-w-[392px] max-h-[78dvh] object-contain rounded-2xl shadow-2xl border border-rose-300/35"
               onClick={(e) => e.stopPropagation()}
             />
@@ -952,7 +1099,7 @@ export function CelebrityDexPanel({
             className="text-xs font-black text-rose-100 text-center truncate max-w-[380px]"
             onClick={(e) => e.stopPropagation()}
           >
-            {`${selectedCeleb.name} · ${selectedCeleb.title}`}
+            {`${displayName} · ${displayOutfitLabel}`}
           </div>
           <div
             className="w-full max-w-[392px] flex items-center justify-between gap-1.5"
@@ -960,24 +1107,24 @@ export function CelebrityDexPanel({
           >
             <button
               type="button"
-              disabled={portraitList.length === 0 || (portraitList.length === 1 && portraitIdx !== -1)}
-              onClick={() => stepLightboxPortrait(-1)}
+              disabled={allArtworks.length === 0 || (allArtworks.length === 1 && artIdx !== -1)}
+              onClick={() => stepLightboxArtwork(-1)}
               className="px-2.5 py-1.5 rounded-full bg-white/12 border border-white/25 text-[11px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
             >
-              ◀ 上一位
+              ◀ 上一张
             </button>
             <span className="text-[11px] font-black text-amber-200 tabular-nums shrink-0">
-              {portraitIdx >= 0
-                ? `${portraitIdx + 1}/${portraitList.length}`
-                : `0/${portraitList.length}`}
+              {artIdx >= 0
+                ? `${artIdx + 1}/${allArtworks.length}`
+                : `0/${allArtworks.length}`}
             </span>
             <button
               type="button"
-              disabled={portraitList.length === 0 || (portraitList.length === 1 && portraitIdx !== -1)}
-              onClick={() => stepLightboxPortrait(1)}
+              disabled={allArtworks.length === 0 || (allArtworks.length === 1 && artIdx !== -1)}
+              onClick={() => stepLightboxArtwork(1)}
               className="px-2.5 py-1.5 rounded-full bg-white/12 border border-white/25 text-[11px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
             >
-              下一位 ▶
+              下一张 ▶
             </button>
             <button
               type="button"
@@ -988,7 +1135,8 @@ export function CelebrityDexPanel({
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

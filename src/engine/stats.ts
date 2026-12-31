@@ -312,6 +312,102 @@ export function countTotalDex(state: GameState): { caught: number; shiny: number
   return { caught, shiny, total: 721 };
 }
 
+export interface RouteMasteryBonus {
+  masteredRouteIds: string[];
+  masteredCount: number;
+  totalRoutes: number;
+  coinMult: number;
+  expMult: number;
+}
+
+export function getRouteMasteryBonus(state: GameState): RouteMasteryBonus {
+  const masteredRouteIds: string[] = [];
+  let totalRoutes = 0;
+
+  for (const reg of REGIONS) {
+    for (const route of reg.routes) {
+      totalRoutes += 1;
+      if (
+        route.spawns.length > 0 &&
+        route.spawns.every((speciesId) => Boolean(state.pokedex[speciesId]?.caught))
+      ) {
+        masteredRouteIds.push(route.id);
+      }
+    }
+  }
+
+  const masteredCount = masteredRouteIds.length;
+  const mult = 1 + Math.min(0.6, masteredCount * 0.015);
+  return {
+    masteredRouteIds,
+    masteredCount,
+    totalRoutes,
+    coinMult: mult,
+    expMult: mult,
+  };
+}
+
+export interface PokedexMilestoneTier {
+  count: number;
+  label: string;
+  rewardDesc: string;
+  coinExpBonus: number;
+  catchBonusPct: number;
+  shinyMult: number;
+  unlocked: boolean;
+}
+
+export interface PokedexMilestoneInfo {
+  caught: number;
+  currentTierLabel: string;
+  nextThreshold: number | null;
+  coinExpMult: number;
+  catchBonusPct: number;
+  shinyMult: number;
+  hasShinyCharm: boolean;
+  tiers: PokedexMilestoneTier[];
+}
+
+const POKEDEX_MILESTONE_DEFS: ReadonlyArray<Omit<PokedexMilestoneTier, 'unlocked'>> = [
+  { count: 25, label: '初识图鉴', rewardDesc: '金币/经验+5% · 捕获+2%', coinExpBonus: 0.05, catchBonusPct: 2, shinyMult: 1.0 },
+  { count: 60, label: '探索先锋', rewardDesc: '金币/经验+10% · 捕获+4% · 闪光×1.05', coinExpBonus: 0.1, catchBonusPct: 4, shinyMult: 1.05 },
+  { count: 120, label: '图鉴学者', rewardDesc: '金币/经验+18% · 捕获+6% · 闪光×1.15', coinExpBonus: 0.18, catchBonusPct: 6, shinyMult: 1.15 },
+  { count: 200, label: '生态专家', rewardDesc: '金币/经验+25% · 捕获+8% · 闪光×1.25', coinExpBonus: 0.25, catchBonusPct: 8, shinyMult: 1.25 },
+  { count: 320, label: '地区博士', rewardDesc: '金币/经验+35% · 捕获+10% · 闪光×1.4', coinExpBonus: 0.35, catchBonusPct: 10, shinyMult: 1.4 },
+  { count: 450, label: '✨闪耀护符', rewardDesc: '闪耀护符激活！金币/经验+45% · 捕获+12% · 闪光×1.6', coinExpBonus: 0.45, catchBonusPct: 12, shinyMult: 1.6 },
+  { count: 600, label: '大师学者', rewardDesc: '金币/经验+55% · 捕获+15% · 闪光×1.75', coinExpBonus: 0.55, catchBonusPct: 15, shinyMult: 1.75 },
+  { count: 721, label: '全国制霸', rewardDesc: '全国图鉴圆满！金币/经验+70% · 捕获+18% · 闪光×1.8', coinExpBonus: 0.7, catchBonusPct: 18, shinyMult: 1.8 },
+];
+
+export function getPokedexMilestoneBonus(state: GameState): PokedexMilestoneInfo {
+  const { caught } = countTotalDex(state);
+  const tiers: PokedexMilestoneTier[] = POKEDEX_MILESTONE_DEFS.map((def) => ({
+    ...def,
+    unlocked: caught >= def.count,
+  }));
+
+  let activeTier: PokedexMilestoneTier | null = null;
+  let nextThreshold: number | null = null;
+  for (const tier of tiers) {
+    if (tier.unlocked) {
+      activeTier = tier;
+    } else if (nextThreshold === null) {
+      nextThreshold = tier.count;
+    }
+  }
+
+  return {
+    caught,
+    currentTierLabel: activeTier ? activeTier.label : '未达成',
+    nextThreshold,
+    coinExpMult: 1 + (activeTier?.coinExpBonus ?? 0),
+    catchBonusPct: activeTier?.catchBonusPct ?? 0,
+    shinyMult: activeTier?.shinyMult ?? 1.0,
+    hasShinyCharm: caught >= 450,
+    tiers,
+  };
+}
+
 export function computeShinyChance(
   state: GameState,
   regionId: RegionId,
@@ -329,6 +425,7 @@ export function computeShinyChance(
   }
   chance *= getEliteBonuses(state).shinyMult;
   chance *= getCelebrityBonuses(state).shinyMult;
+  chance *= getPokedexMilestoneBonus(state).shinyMult;
   if (options?.moonNow !== undefined) {
     chance *= getMoonPhaseState(options.moonNow).shinyMult;
   }
@@ -372,6 +469,7 @@ export function computeCaptureChancePct(
   const charmLv = state.upgrades.catch_charm ?? 0;
   const raidBonus = (state.upgrades.raid_power ?? 0) * 0.8;
   const celebCatchBonus = getCelebrityBonuses(state).catchBonusPct;
+  const dexCatchBonus = getPokedexMilestoneBonus(state).catchBonusPct;
 
   if (sp?.isLegendary || sp?.isMythical || options.isRaid) {
     const base = sp?.isMythical ? 1.2 : 1.5;
@@ -379,14 +477,15 @@ export function computeCaptureChancePct(
       base * Math.pow(ballMult, 0.85) * berryMult * 2.2 +
       raidBonus +
       charmLv * 0.4 +
-      celebCatchBonus;
+      celebCatchBonus +
+      dexCatchBonus;
     return Math.max(1, Math.min(55, Math.round(pct * 10) / 10));
   }
 
   // Exact Poke'Catch Online wild catch scaling (Pidgey 60%, Squirtle ~10.6%, Snorlax ~5.9%)
   const catchRate = sp?.catchRate ?? 90;
   const base = Math.min(60, (catchRate / 255) * 100 * 0.6);
-  const pct = base * ballMult * berryMult + charmLv * 3 + celebCatchBonus;
+  const pct = base * ballMult * berryMult + charmLv * 3 + celebCatchBonus + dexCatchBonus;
   return Math.max(1, Math.min(92, Math.round(pct * 10) / 10));
 }
 

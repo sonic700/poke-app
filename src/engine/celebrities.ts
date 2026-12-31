@@ -1,4 +1,4 @@
-import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
+import { CELEBRITIES, CELEBRITY_MAP, type CelebrityDef, type CelebrityOutfit } from '../data/celebrities';
 import { BERRIES } from '../data/items';
 import type {
   BerryId,
@@ -156,7 +156,72 @@ function getBaseCelebrityState(state: GameState) {
   return {
     progress: { ...(state.celebrities?.progress ?? {}) },
     showcaseId: state.celebrities?.showcaseId ?? null,
+    selectedOutfits: { ...(state.celebrities?.selectedOutfits ?? {}) },
     activeAssist: state.celebrities?.activeAssist ?? null,
+  };
+}
+
+export function getCelebrityOutfits(celeb: CelebrityDef): CelebrityOutfit[] {
+  if (celeb.outfits && celeb.outfits.length > 0) {
+    return celeb.outfits;
+  }
+  if (celeb.portraitFile) {
+    return [
+      {
+        id: 'default',
+        label: '常服',
+        unlockLevel: 1,
+        themeTag: '经典常服',
+        portraitFile: celeb.portraitFile,
+      },
+    ];
+  }
+  return [];
+}
+
+export function isCelebrityOutfitUnlocked(
+  state: GameState,
+  celebId: string,
+  outfitId: string
+): boolean {
+  const def = CELEBRITY_MAP[celebId];
+  if (!def || !isCelebrityUnlocked(state, celebId)) return false;
+  const outfit = getCelebrityOutfits(def).find((o) => o.id === outfitId);
+  if (!outfit) return false;
+  if (outfit.id === 'default') return true;
+  return getCelebrityProgress(state, celebId).level >= outfit.unlockLevel;
+}
+
+export function getCelebrityActivePortrait(
+  state: GameState,
+  celebId: string
+): string | undefined {
+  const def = CELEBRITY_MAP[celebId];
+  if (!def) return undefined;
+  const outfits = getCelebrityOutfits(def);
+  const selectedId = state.celebrities?.selectedOutfits?.[celebId];
+  if (selectedId && isCelebrityOutfitUnlocked(state, celebId, selectedId)) {
+    const matched = outfits.find((o) => o.id === selectedId);
+    if (matched) return matched.portraitFile;
+  }
+  return def.portraitFile ?? outfits[0]?.portraitFile;
+}
+
+export function selectCelebrityOutfit(
+  state: GameState,
+  celebId: string,
+  outfitId: string
+): GameState {
+  const def = CELEBRITY_MAP[celebId];
+  if (!def) return state;
+  const exists = getCelebrityOutfits(def).some((o) => o.id === outfitId);
+  if (!exists || !isCelebrityOutfitUnlocked(state, celebId, outfitId)) return state;
+
+  const nextCelebs = getBaseCelebrityState(state);
+  nextCelebs.selectedOutfits[celebId] = outfitId;
+  return {
+    ...state,
+    celebrities: nextCelebs,
   };
 }
 

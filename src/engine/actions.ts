@@ -26,6 +26,7 @@ import {
   nextUid,
   pushLog,
   spawnWildBattle,
+  startGymBattle,
 } from './simulation';
 import {
   buildCounterParty,
@@ -33,6 +34,7 @@ import {
   getNextUndefeatedGym,
   getRegionBadges,
   isRegionUnlocked,
+  validateBossParty,
 } from './stats';
 
 export function travelToRoute(state: GameState, routeId: string): GameState {
@@ -46,10 +48,41 @@ export function travelToRoute(state: GameState, routeId: string): GameState {
     ...state,
     activeRegionId: route.regionId,
     activeRouteId: route.id,
+    farmLoopGymId: null,
     logs: pushLog(state.logs, 'system', `🗺 已前往【${REGION_MAP[route.regionId].name} · ${route.name}】开始探索抓宠！`),
   };
   next.battle = spawnWildBattle(next);
   return next;
+}
+
+export function setFarmLoopGym(state: GameState, gymId: string | null): GameState {
+  if (gymId === null) {
+    return {
+      ...state,
+      farmLoopGymId: null,
+      logs: pushLog(state.logs, 'gym', '⏹ 已停止道馆自动循环挂机'),
+    };
+  }
+
+  const gym = GYM_MAP[gymId];
+  if (!gym || !state.defeatedGymIds.includes(gymId)) {
+    return state;
+  }
+
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`),
+    };
+  }
+
+  const flagged: GameState = {
+    ...state,
+    farmLoopGymId: gymId,
+    logs: pushLog(state.logs, 'gym', `🔁 已开启【${gym.leaderName}】自动循环刷馆模式！`),
+  };
+  return startGymBattle(flagged, gymId);
 }
 
 export function selectRegion(state: GameState, regionId: RegionId): GameState {

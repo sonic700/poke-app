@@ -1,9 +1,9 @@
 {
-    "versionCode":  21,
-    "versionName":  "3.5.3",
-    "apkFile":  "app/PokeCatchIdle-v3.5.3.apk",
-    "sizeBytes":  4259978,
-    "sha256":  "dae027fcaaa3ab7d3ae43fa9c1bd69476a26400cc53897ca3401fc159d9a35ed",
-    "updatedAt":  "2026-12-31T22:09:33+08:00",
-    "changelog":  "v3.5.3: 补全全部50种Mega/原始回归形态与18种特殊形态独立像素立绘；修复安卓WebView跨版本更新缓存问题并在名人图鉴详情/全图模式新增左右切换浏览全部27张角色精绘；修复Mega团战合并双Mega限制与战斗中切换Mega血条上限同步。"
+    "versionCode":  22,
+    "versionName":  "3.6.0",
+    "apkFile":  "app/PokeCatchIdle-v3.6.0.apk",
+    "sizeBytes":  5929837,
+    "sha256":  "6fbf354451b979277b376a424ae0d90089206da34addededc89d8facd85b3cff",
+    "updatedAt":  "2026-12-31T22:32:20+08:00",
+    "changelog":  "v3.6.0: 立绘大扩展（新增科拿/梨花/小遥/芙蓉/希嘉娜/小光/嘉德丽雅/透子/芽衣/莎莉娜10位人气女角色 + 全23位女馆主/冠军Lv.3羁绊盛装换装立绘，精绘总数达60张）；深度吸收原版优点：新增道馆/联盟自动循环刷取、路线制霸大师光环、战术助手最优挂机收益排行、图鉴里程碑与闪耀护符、触屏应援合击、以及道馆战馆主立绘横幅！"
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getPokemonAbility } from '../data/abilities';
-import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS } from '../data/celebrities';
+import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS, TOTAL_PORTRAIT_ARTWORKS } from '../data/celebrities';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST, SPRITE_SHEETS } from '../data/pokedex';
@@ -23,6 +23,7 @@ import {
   manualEvolvePokemon,
   saveTeamPreset,
   setBuddyPokemon,
+  setFarmLoopGym,
   setHuntingTarget,
   switchPokemonForm,
   togglePartyMember,
@@ -50,6 +51,7 @@ import {
   startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
+  tapBattleAssist,
   buildEnemyUnit,
   WEATHER_DURATION_MS,
 } from './simulation';
@@ -80,6 +82,8 @@ import {
   computeShinyChance,
   expForLevel,
   getCurrentLevelCap,
+  getPokedexMilestoneBonus,
+  getRouteMasteryBonus,
   isRegionUnlocked,
   isSpeciesAllowedByRegionLock,
   RAID_TIER_CONFIG,
@@ -93,6 +97,7 @@ import {
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
   focusTrainPokemon,
+  getOptimalFarmingRecommendations,
   listAdvisorTargets,
   scaleAdvisorTargetForTier,
 } from './advisor';
@@ -108,10 +113,13 @@ import {
 } from './battleTower';
 import {
   chatCelebrity,
+  getCelebrityActivePortrait,
   getCelebrityBonuses,
   getCelebrityProgress,
   giftCelebrity,
+  isCelebrityOutfitUnlocked,
   isCelebrityUnlocked,
+  selectCelebrityOutfit,
   setShowcaseCelebrity,
   summonCelebrityAssist,
 } from './celebrities';
@@ -1524,12 +1532,13 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(Object.keys(reset.telemetry?.damageByUid ?? {})).toHaveLength(0);
   });
 
-  it('supports v3.5.0 Celebrity Dex (55 total, 23 female, 27 portraits), affinity gifts/chat/assist, uncapped offline & auto-dex cruise', () => {
+  it('supports v3.6.0 Celebrity Dex (65 total, 33 female, 37 portrait chars, 60 artworks), affinity gifts/chat/assist, uncapped offline & auto-dex cruise', () => {
     // 1. Exact roster integrity
-    expect(CELEBRITIES).toHaveLength(55);
-    expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(23);
-    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(27);
-    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(27);
+    expect(CELEBRITIES).toHaveLength(65);
+    expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(33);
+    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(37);
+    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(37);
+    expect(TOTAL_PORTRAIT_ARTWORKS).toBe(60);
     expect(CELEBRITY_MAP.sinnoh_league.name).toBe('竹兰');
     expect(CELEBRITY_MAP.kanto_red.gymId).toBe('kanto_league');
 
@@ -1710,11 +1719,16 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     }
     expect(new Set(formIndices).size).toBe(shapeForms.length);
 
-    // 3. All 27 portrait-bearing celebrities point to ./portraits/*.jpg
+    // 3. All 37 portrait-bearing celebrities point to ./portraits/*.jpg (60 total artworks incl. 23 alt outfits)
     const portraitCelebs = CELEBRITIES.filter((c) => Boolean(c.portraitFile));
-    expect(portraitCelebs).toHaveLength(27);
+    expect(portraitCelebs).toHaveLength(37);
     for (const c of portraitCelebs) {
       expect(c.portraitFile).toMatch(/^\.\/portraits\/[a-z0-9_]+\.jpg$/);
+    }
+    const altOutfits = CELEBRITIES.flatMap((c) => (c.outfits ?? []).filter((o) => o.id === 'alt'));
+    expect(altOutfits).toHaveLength(23);
+    for (const o of altOutfits) {
+      expect(o.portraitFile).toMatch(/^\.\/portraits\/[a-z0-9_]+_alt\.jpg$/);
     }
 
     // 4. Merging a captured Mega raid boss into an owned party member must NOT create 2 Megas in party
@@ -1735,5 +1749,83 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     ).length;
     expect(partyMegaCount).toBe(1);
     expect(merged.collection.find((p) => p.uid === 'ray_base')?.megaId).toBeNull();
+  });
+
+  it('supports v3.6.0 outfits (Lv.3), gym farm loop, route mastery, pokedex milestones, tap assist & optimal farm advisor', () => {
+    // 1. Outfit Lv.3 unlock & selection
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      defeatedGymIds: ['kanto_g1', 'kanto_g2'],
+      stardust: 1000,
+    };
+    expect(isCelebrityOutfitUnlocked(s, 'kanto_g2', 'default')).toBe(true);
+    expect(isCelebrityOutfitUnlocked(s, 'kanto_g2', 'alt')).toBe(false);
+    expect(getCelebrityActivePortrait(s, 'kanto_g2')).toBe('./portraits/kanto_g2.jpg');
+    // Cannot equip alt before Lv.3
+    const blocked = selectCelebrityOutfit(s, 'kanto_g2', 'alt');
+    expect(getCelebrityActivePortrait(blocked, 'kanto_g2')).toBe('./portraits/kanto_g2.jpg');
+    // Raise Misty to >= Lv.3 (threshold 100 exp)
+    for (let i = 0; i < 3; i++) {
+      s = giftCelebrity(s, 'kanto_g2', 'stardust', 2000 + i * 10);
+    }
+    expect(getCelebrityProgress(s, 'kanto_g2').level).toBeGreaterThanOrEqual(3);
+    expect(isCelebrityOutfitUnlocked(s, 'kanto_g2', 'alt')).toBe(true);
+    s = selectCelebrityOutfit(s, 'kanto_g2', 'alt');
+    expect(getCelebrityActivePortrait(s, 'kanto_g2')).toBe('./portraits/kanto_g2_alt.jpg');
+
+    // 2. Route mastery & Pokédex milestones
+    const kantoR1 = REGIONS[0].routes[0];
+    const masteredDex = { ...s.pokedex };
+    for (const sid of kantoR1.spawns) {
+      masteredDex[sid] = { seen: true, caught: true, shinyCaught: false, count: 1 };
+    }
+    for (let id = 1; id <= 65; id++) {
+      masteredDex[id] = { seen: true, caught: true, shinyCaught: false, count: 1 };
+    }
+    const progressed = { ...s, pokedex: masteredDex };
+    const mastery = getRouteMasteryBonus(progressed);
+    expect(mastery.masteredRouteIds).toContain(kantoR1.id);
+    expect(mastery.coinMult).toBeGreaterThan(1);
+    const milestone = getPokedexMilestoneBonus(progressed);
+    expect(milestone.caught).toBeGreaterThanOrEqual(65);
+    expect(milestone.shinyMult).toBeGreaterThan(1);
+    expect(milestone.hasShinyCharm).toBe(false);
+
+    // 3. Optimal farming recommendations
+    const recs = getOptimalFarmingRecommendations(progressed);
+    expect(recs.length).toBeGreaterThanOrEqual(2);
+    expect(recs.some((r) => r.kind === 'coins')).toBe(true);
+    expect(recs.some((r) => r.kind === 'exp')).toBe(true);
+
+    // 4. Gym farm loop start & rematch + stop
+    const strongState = {
+      ...progressed,
+      collection: [
+        ...progressed.collection,
+        { uid: 'ace_1', speciesId: 3, level: 80, exp: 0, shiny: true, stars: 5, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['ace_1'],
+    };
+    const looping = setFarmLoopGym(strongState, 'kanto_g1');
+    expect(looping.farmLoopGymId).toBe('kanto_g1');
+    expect(looping.battle?.kind).toBe('gym');
+    expect(looping.battle?.gymId).toBe('kanto_g1');
+    // Tap assist deals bonus damage while fighting
+    const hpBefore = looping.battle!.enemyQueue[0].hp;
+    const assisted = tapBattleAssist(looping, 5000);
+    expect(assisted.damage).toBeGreaterThan(0);
+    expect(assisted.state.battle!.enemyQueue[0].hp).toBeLessThan(hpBefore);
+    // Win looped gym => stays in gym battle loop & awards rematch coins!
+    const coinsBefore = assisted.state.coins;
+    let sim = assisted.state;
+    for (let i = 0; i < 40; i++) {
+      sim = stepGameState(sim, 300, () => 0.5, 6000 + i * 300);
+      if (sim.coins > coinsBefore) break;
+    }
+    expect(sim.coins).toBeGreaterThan(coinsBefore);
+    expect(sim.farmLoopGymId).toBe('kanto_g1');
+    const stopped = setFarmLoopGym(sim, null);
+    expect(stopped.farmLoopGymId).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { Check, Crown, Lock, X } from 'lucide-react';
 import { CELEBRITY_MAP } from '../data/celebrities';
 import { REGIONS, REGION_MAP } from '../data/regions';
-import { getCelebrityProgress } from '../engine/celebrities';
+import { getCelebrityActivePortrait, getCelebrityProgress } from '../engine/celebrities';
 import { countTotalDex } from '../engine/stats';
 import {
   DEFAULT_TRAINER_PROFILE,
@@ -124,12 +124,14 @@ export function TrainerCardModal({
               </div>
             </div>
 
-            {showcaseCeleb && showcaseProgress && (
+            {showcaseCeleb && showcaseProgress && (() => {
+              const showcasePortrait = getCelebrityActivePortrait(state, showcaseCeleb.id);
+              return (
               <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-rose-950/60 via-[#1a162d]/80 to-amber-950/45 border border-rose-300/30 px-2.5 py-2">
                 <div className="w-11 h-11 rounded-xl overflow-hidden border border-rose-300/60 bg-slate-900 shrink-0 shadow-[0_0_12px_rgba(251,113,133,0.28)] flex items-center justify-center">
-                  {showcaseCeleb.portraitFile ? (
+                  {showcasePortrait ? (
                     <img
-                      src={showcaseCeleb.portraitFile}
+                      src={showcasePortrait}
                       alt={showcaseCeleb.name}
                       className="w-full h-full object-cover object-top"
                     />
@@ -155,7 +157,8 @@ export function TrainerCardModal({
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </section>
 
           {/* 6 Regions × 8 Badges Wall */}

@@ -1,13 +1,17 @@
 import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
-import { CELEBRITY_MAP } from '../data/celebrities';
+import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
-import { getCelebrityProgress, isCelebrityUnlocked } from '../engine/celebrities';
+import {
+  getCelebrityActivePortrait,
+  getCelebrityProgress,
+  isCelebrityUnlocked,
+} from '../engine/celebrities';
 import { getMoonPhaseState } from '../engine/moonCycle';
 import {
   getActiveBerryLabel,
@@ -22,6 +26,7 @@ import {
   expForLevel,
   getCurrentLevelCap,
   getNextUndefeatedGym,
+  getRouteMasteryBonus,
   RAID_TIER_CONFIG,
 } from '../engine/stats';
 import type { BallId, BerryId, GameState } from '../types/game';
@@ -51,6 +56,8 @@ interface AdventureTabProps {
   onResetTelemetry?: () => void;
   onOpenCelebrityDex?: () => void;
   onToggleAutoDexCruise?: () => void;
+  onToggleFarmLoopGym?: (gymId: string | null) => void;
+  onTapBattleAssist?: () => void;
 }
 
 const LOG_COLOR: Record<string, string> = {
@@ -90,11 +97,39 @@ export function AdventureTab({
   onResetTelemetry,
   onOpenCelebrityDex,
   onToggleAutoDexCruise,
+  onToggleFarmLoopGym,
+  onTapBattleAssist,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
   const [huntPickerOpen, setHuntPickerOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [showcaseTapIdx, setShowcaseTapIdx] = useState(0);
+  const [failedShowcaseSrc, setFailedShowcaseSrc] = useState<string | null>(null);
+  const [failedLeaderSrc, setFailedLeaderSrc] = useState<string | null>(null);
+  const [tapPulse, setTapPulse] = useState(false);
+  const lastTapAssistRef = useRef(0);
+  const tapPulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tapPulseTimerRef.current !== null) {
+        window.clearTimeout(tapPulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTapAssist = () => {
+    if (!onTapBattleAssist || !battle || battle.capturePhase) return;
+    const ts = Date.now();
+    if (ts - lastTapAssistRef.current < 220) return;
+    lastTapAssistRef.current = ts;
+    onTapBattleAssist();
+    setTapPulse(true);
+    if (tapPulseTimerRef.current !== null) {
+      window.clearTimeout(tapPulseTimerRef.current);
+    }
+    tapPulseTimerRef.current = window.setTimeout(() => setTapPulse(false), 180);
+  };
   const battle = state.battle;
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
@@ -107,6 +142,8 @@ export function AdventureTab({
   const enemy = battle ? battle.enemyQueue[battle.enemyIndex] : null;
 
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  const routeMastery = getRouteMasteryBonus(state);
+  const isRouteMastered = routeMastery.masteredRouteIds.includes(route.id);
   const region = REGION_MAP[state.activeRegionId];
   const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
   const weatherMeta = WEATHER_META[weather];
@@ -197,11 +234,27 @@ export function AdventureTab({
       ? showcaseCelebRaw
       : undefined;
   const showcaseProgress = showcaseCeleb ? getCelebrityProgress(state, showcaseCeleb.id) : null;
+  const showcasePortrait = showcaseCeleb
+    ? getCelebrityActivePortrait(state, showcaseCeleb.id) ?? showcaseCeleb.portraitFile
+    : undefined;
   const showcaseTapLines = showcaseCeleb?.quotes.tap ?? [];
   const activeShowcaseQuote =
     showcaseTapLines.length > 0
       ? showcaseTapLines[showcaseTapIdx % showcaseTapLines.length]
       : showcaseCeleb?.quotes.intro ?? '';
+
+  const gymLeaderMatches =
+    (battle?.kind === 'gym' || battle?.kind === 'league') && battle.gymId
+      ? CELEBRITIES.filter((c) => c.gymId === battle.gymId)
+      : [];
+  const gymLeaderCeleb =
+    gymLeaderMatches.length > 0
+      ? gymLeaderMatches.find((c) => battle?.title.includes(c.name)) ?? gymLeaderMatches[0]
+      : undefined;
+  const gymLeaderPortrait = gymLeaderCeleb
+    ? getCelebrityActivePortrait(state, gymLeaderCeleb.id) ?? gymLeaderCeleb.portraitFile
+    : undefined;
+  const isLoopingThisGym = Boolean(battle?.gymId && state.farmLoopGymId === battle.gymId);
 
   const activeAssist = state.celebrities?.activeAssist;
   const activeAssistCeleb =
@@ -223,6 +276,11 @@ export function AdventureTab({
             <span className="truncate">
               {region.name} · {route.name}
             </span>
+            {isRouteMastered && (
+              <span className="px-1.5 py-[0.5px] rounded-full bg-amber-400/22 border border-amber-300/70 text-[8.5px] font-black text-amber-200 shrink-0 whitespace-nowrap">
+                ⭐制霸
+              </span>
+            )}
           </button>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -343,10 +401,11 @@ export function AdventureTab({
             className="w-11 h-11 rounded-xl overflow-hidden border border-rose-300/65 bg-slate-900 shrink-0 shadow-[0_0_12px_rgba(251,113,133,0.28)] flex items-center justify-center active:scale-95"
             title="打开名人图鉴"
           >
-            {showcaseCeleb.portraitFile ? (
+            {showcasePortrait && failedShowcaseSrc !== showcasePortrait ? (
               <img
-                src={showcaseCeleb.portraitFile}
+                src={showcasePortrait}
                 alt={showcaseCeleb.name}
+                onError={() => setFailedShowcaseSrc(showcasePortrait)}
                 className="w-full h-full object-cover object-top"
               />
             ) : (
@@ -457,9 +516,73 @@ export function AdventureTab({
           )}
         </div>
 
-        {/* Enemy Row (Top Right) */}
+        {/* In-Battle Gym Leader Portrait Banner */}
+        {(battle?.kind === 'gym' || battle?.kind === 'league') &&
+          battle.gymId &&
+          (gymLeaderCeleb || isLoopingThisGym) && (
+            <div className="mt-2 rounded-xl px-2 py-1.5 bg-gradient-to-r from-[#2c1f10]/90 via-[#1f1b33]/90 to-[#142038]/90 border border-amber-400/40 flex items-center justify-between gap-2">
+              {gymLeaderCeleb ? (
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-full overflow-hidden border border-amber-300/75 bg-slate-900 shrink-0 shadow-[0_0_10px_rgba(251,191,36,0.28)] flex items-center justify-center">
+                    {gymLeaderPortrait && failedLeaderSrc !== gymLeaderPortrait ? (
+                      <img
+                        src={gymLeaderPortrait}
+                        alt={gymLeaderCeleb.name}
+                        onError={() => setFailedLeaderSrc(gymLeaderPortrait)}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <PokemonSprite
+                        speciesId={gymLeaderCeleb.aceSpeciesId}
+                        megaId={gymLeaderCeleb.aceMegaId}
+                        size={34}
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-black text-amber-100 truncate">
+                      {gymLeaderCeleb.name}
+                    </div>
+                    <div className="text-[9px] text-slate-300 truncate">
+                      {gymLeaderCeleb.title}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <span className="text-[10px] font-black text-amber-100 truncate">
+                  {battle.title}
+                </span>
+              )}
+              {isLoopingThisGym && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFarmLoopGym?.(null)}
+                  className="px-2 py-1 rounded-lg bg-rose-500/25 border border-rose-400/60 text-[9.5px] font-black text-rose-100 shrink-0 whitespace-nowrap active:scale-95"
+                >
+                  🔁 刷馆循环 · 停止
+                </button>
+              )}
+            </div>
+          )}
+
+        {/* Enemy Row (Top Right) - Tappable for Active Tap Assist */}
         {enemy && (
-          <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div
+            role={onTapBattleAssist && !battle?.capturePhase ? 'button' : undefined}
+            tabIndex={onTapBattleAssist && !battle?.capturePhase ? 0 : undefined}
+            onClick={handleTapAssist}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleTapAssist();
+              }
+            }}
+            className={`mt-2.5 flex items-center justify-between gap-2 rounded-xl transition select-none ${
+              onTapBattleAssist && !battle?.capturePhase
+                ? 'cursor-pointer active:scale-[0.99]'
+                : ''
+            } ${tapPulse ? 'ring-1 ring-amber-300/70 bg-amber-400/10' : ''}`}
+          >
             <div className="min-w-0 flex-1 bg-black/40 border border-white/10 rounded-xl p-2">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1 min-w-0">
@@ -612,8 +735,8 @@ export function AdventureTab({
           </div>
         )}
 
-        {/* Center Combat Move Toast */}
-        <div className="my-1 min-h-[18px] flex items-center justify-center">
+        {/* Center Combat Move Toast + Active Tap Assist Pill */}
+        <div className="my-1 min-h-[18px] flex items-center justify-center gap-1.5 flex-wrap">
           {battle?.lastEffectText && (
             <span
               className="px-2.5 py-0.5 rounded-full bg-black/55 border border-white/10 text-[10px] font-extrabold tabular-nums"
@@ -621,6 +744,19 @@ export function AdventureTab({
             >
               ⚡ {battle.lastEffectText}
             </span>
+          )}
+          {onTapBattleAssist && enemy && !battle?.capturePhase && (
+            <button
+              type="button"
+              onClick={handleTapAssist}
+              className={`px-2 py-0.5 rounded-full border text-[9px] font-bold transition active:scale-95 ${
+                tapPulse
+                  ? 'bg-amber-400/30 border-amber-300 text-amber-100'
+                  : 'bg-sky-500/15 border-sky-300/35 text-sky-200/90'
+              }`}
+            >
+              👆 轻触应援合击
+            </button>
           )}
         </div>
 

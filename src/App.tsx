@@ -30,6 +30,7 @@ import {
   renameTrainer,
   saveTeamPreset,
   setBuddyPokemon,
+  setFarmLoopGym,
   setHuntingTarget,
   summonRegionWeather,
   switchPokemonForm,
@@ -58,6 +59,7 @@ import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine
 import {
   chatCelebrity,
   giftCelebrity,
+  selectCelebrityOutfit,
   setShowcaseCelebrity,
   summonCelebrityAssist,
 } from './engine/celebrities';
@@ -96,6 +98,7 @@ import {
   startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
+  tapBattleAssist,
 } from './engine/simulation';
 import {
   TRAINER_AVATARS,
@@ -713,6 +716,8 @@ export default function App() {
                   updateAutoCatch(prev, { autoDexCruise: !prev.autoCatch.autoDexCruise })
                 )
               }
+              onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
+              onTapBattleAssist={() => setState((prev) => tapBattleAssist(prev).state)}
             />
           )}
 
@@ -727,6 +732,7 @@ export default function App() {
                 setState((prev) => startGymBattle(prev, gid));
                 setActiveTab('adventure');
               }}
+              onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
               onEnterSafari={(regId) => setState((prev) => enterSafariZone(prev, regId))}
               onSafariAction={(act) => setState((prev) => safariAction(prev, act))}
@@ -876,6 +882,9 @@ export default function App() {
               onSummonCelebrityAssist={(celebId) =>
                 setState((prev) => summonCelebrityAssist(prev, celebId))
               }
+              onSelectCelebrityOutfit={(celebId, outfitId) =>
+                setState((prev) => selectCelebrityOutfit(prev, celebId, outfitId))
+              }
             />
           )}
         </main>
@@ -941,6 +950,7 @@ export default function App() {
               setState((prev) => travelToRoute(prev, rid));
               setActiveTab('adventure');
             }}
+            onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
             onChallengeTarget={handleChallengeAdvisorTarget}
           />
         )}

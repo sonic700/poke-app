@@ -28,6 +28,7 @@ import {
   buildTrainedTeamPlans,
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
+  getOptimalFarmingRecommendations,
   listAdvisorTargets,
   scaleAdvisorTargetForTier,
 } from '../engine/advisor';
@@ -48,6 +49,7 @@ export interface TacticalAdvisorModalProps {
   onFocusTrain: (uid: string) => void;
   onFeedRareCandy: (uid: string) => void;
   onTravelRoute: (routeId: string) => void;
+  onToggleFarmLoopGym?: (gymId: string | null) => void;
   onChallengeTarget: (target: AdvisorTarget) => void;
 }
 
@@ -183,6 +185,7 @@ export function TacticalAdvisorModal({
   onFocusTrain,
   onFeedRareCandy,
   onTravelRoute,
+  onToggleFarmLoopGym,
   onChallengeTarget,
 }: TacticalAdvisorModalProps) {
   const [activeTab, setActiveTab] = useState<AdvisorTab>('party');
@@ -243,6 +246,11 @@ export function TacticalAdvisorModal({
   }, [activeTab, state, effectiveTarget, trainMode]);
 
   const weatherAlerts = useMemo(() => findWeatherExclusiveAlerts(state), [state]);
+
+  const optimalFarmingRecs = useMemo(
+    () => getOptimalFarmingRecommendations(state),
+    [state]
+  );
 
   const farmingRadar = useMemo(() => {
     if (activeTab !== 'radar') return null;
@@ -542,6 +550,71 @@ export function TacticalAdvisorModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-2.5">
+          {/* Optimal Farming Leaderboard (Always Visible at Top) */}
+          {optimalFarmingRecs.length > 0 && (
+            <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#231d12]/90 via-[#151e34]/90 to-[#181730]/90 p-2.5">
+              <div className="text-[11px] font-black text-amber-200 flex items-center gap-1 mb-2">
+                <Zap className="w-3.5 h-3.5 text-amber-300" />
+                <span>⚡ 最优挂机收益排行</span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {optimalFarmingRecs.map((rec) => {
+                  const badge =
+                    rec.kind === 'coins'
+                      ? '🪙 刷钱'
+                      : rec.kind === 'exp'
+                        ? '📘 练级'
+                        : '📖 补图鉴';
+                  const toneClass =
+                    rec.kind === 'coins'
+                      ? 'text-amber-200 border-amber-400/35 bg-amber-500/12'
+                      : rec.kind === 'exp'
+                        ? 'text-sky-200 border-sky-400/35 bg-sky-500/12'
+                        : 'text-purple-200 border-purple-400/35 bg-purple-500/12';
+                  return (
+                    <div
+                      key={`${rec.kind}-${rec.targetType}-${rec.targetId}`}
+                      className="rounded-xl border border-white/10 bg-black/40 p-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`px-1.5 py-[0.5px] rounded border text-[9px] font-black shrink-0 ${toneClass}`}
+                          >
+                            {badge}
+                          </span>
+                          <span className="text-[10.5px] font-black text-white truncate">
+                            {rec.regionName} · {rec.targetName}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[9.5px] font-bold text-amber-300 tabular-nums truncate">
+                          {rec.metricText}
+                        </div>
+                        <div className="text-[9px] text-slate-400 truncate">
+                          {rec.detailText}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (rec.targetType === 'gym') {
+                            onToggleFarmLoopGym?.(rec.targetId);
+                          } else {
+                            onTravelRoute(rec.targetId);
+                          }
+                          onClose();
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-[10px] font-black shrink-0 whitespace-nowrap active:scale-95"
+                      >
+                        🚀 前往
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* ==================== TAB 1: 胜率与配队 ==================== */}
           {activeTab === 'party' && (
             <>

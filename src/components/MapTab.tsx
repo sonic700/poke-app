@@ -7,6 +7,7 @@ import { TYPE_META } from '../data/types';
 import {
   countRegionDex,
   getRegionBadges,
+  getRouteMasteryBonus,
   isRegionUnlocked,
 } from '../engine/stats';
 import type { GameState, RegionId } from '../types/game';
@@ -19,6 +20,7 @@ interface MapTabProps {
   state: GameState;
   onTravelRoute: (routeId: string) => void;
   onChallengeGym: (gymId: string) => void;
+  onToggleFarmLoopGym?: (gymId: string | null) => void;
   onSummonWeather: (regionId: RegionId) => void;
   onEnterSafari: (regionId: RegionId) => void;
   onSafariAction: (action: 'ball' | 'bait' | 'mud' | 'next' | 'exit') => void;
@@ -42,6 +44,7 @@ export function MapTab({
   state,
   onTravelRoute,
   onChallengeGym,
+  onToggleFarmLoopGym,
   onSummonWeather,
   onEnterSafari,
   onSafariAction,
@@ -64,6 +67,9 @@ export function MapTab({
   const dex = countRegionDex(state, viewRegion);
   const weather = state.weatherByRegion[viewRegion] ?? 'clear';
   const wMeta = WEATHER_META[weather];
+  const mastery = getRouteMasteryBonus(state);
+  const masteredRouteSet = new Set(mastery.masteredRouteIds);
+  const masteryPct = Math.round((mastery.coinMult - 1) * 100);
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
@@ -216,6 +222,11 @@ export function MapTab({
 
       {/* Routes List */}
       <section className="flex flex-col gap-2">
+        <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/18 via-yellow-500/10 to-slate-900/80 border border-amber-400/35 text-[10px] font-black text-amber-200 tabular-nums flex items-center justify-between gap-2">
+          <span className="truncate">
+            {`⭐ 路线制霸 ${mastery.masteredCount}/${mastery.totalRoutes} · 金币/经验 +${masteryPct}%`}
+          </span>
+        </div>
         <div className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5 px-1">
           <MapPin className="w-3.5 h-3.5 text-amber-300" />
           探索路线（标 NEW 为图鉴未收录）
@@ -223,6 +234,7 @@ export function MapTab({
         {reg.routes.map((rt) => {
           const rtUnlocked = unlocked && badges >= rt.requiredBadges;
           const isHere = state.activeRouteId === rt.id;
+          const isMastered = masteredRouteSet.has(rt.id);
           const wSpawns = rt.weatherSpawns?.[weather] ?? [];
           const allSpecies = Array.from(new Set([...rt.spawns, ...rt.rareSpawns, ...wSpawns]));
           const uncaughtCount = allSpecies.filter((id) => !state.pokedex[id]?.caught).length;
@@ -236,8 +248,13 @@ export function MapTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <div className="text-xs font-extrabold text-white flex items-center gap-1.5 flex-wrap">
                     <span className="truncate">{rt.name}</span>
+                    {isMastered && (
+                      <span className="px-1.5 py-[0.5px] rounded-full bg-amber-400/25 border border-amber-300/75 text-[8.5px] text-amber-200 font-black shrink-0">
+                        ⭐ 制霸
+                      </span>
+                    )}
                     {uncaughtCount > 0 && (
                       <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 border border-amber-400/50 text-[8.5px] text-amber-200 font-bold shrink-0">
                         缺 {uncaughtCount} 只
@@ -363,32 +380,50 @@ export function MapTab({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!canFight}
-                  onClick={() => onChallengeGym(gym.id)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black shrink-0 flex items-center gap-1 active:scale-95 ${
-                    cleared
-                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-                      : canFight
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950'
-                        : 'bg-white/5 text-slate-500'
-                  }`}
-                >
-                  {cleared ? (
-                    <>
-                      <Check className="w-3 h-3" />
-                      再战
-                    </>
-                  ) : canFight ? (
-                    <>
-                      <Swords className="w-3 h-3" />
-                      挑战
-                    </>
-                  ) : (
-                    <Lock className="w-3 h-3" />
-                  )}
-                </button>
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!canFight}
+                    onClick={() => onChallengeGym(gym.id)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black shrink-0 flex items-center gap-1 active:scale-95 ${
+                      cleared
+                        ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                        : canFight
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950'
+                          : 'bg-white/5 text-slate-500'
+                    }`}
+                  >
+                    {cleared ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        再战
+                      </>
+                    ) : canFight ? (
+                      <>
+                        <Swords className="w-3 h-3" />
+                        挑战
+                      </>
+                    ) : (
+                      <Lock className="w-3 h-3" />
+                    )}
+                  </button>
+                  {cleared && (() => {
+                    const isLooping = state.farmLoopGymId === gym.id;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onToggleFarmLoopGym?.(isLooping ? null : gym.id)}
+                        className={`px-2 py-1 rounded-lg border text-[9px] font-black whitespace-nowrap active:scale-95 ${
+                          isLooping
+                            ? 'bg-rose-500/25 border-rose-400/60 text-rose-100'
+                            : 'bg-amber-400/18 border-amber-400/50 text-amber-200'
+                        }`}
+                      >
+                        {isLooping ? '⏹ 停止刷馆' : '🔁 刷馆挂机'}
+                      </button>
+                    );
+                  })()}
+                </div>
               </div>
             );
           })}
