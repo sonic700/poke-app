@@ -73,13 +73,13 @@ export const COMBAT_DIFFICULTY = {
   wildHpMult: 0.95,
   gymHpMult: 1.75,
   leagueHpMult: 2.15,
-  raidHpScale: 1.25,
+  raidHpScale: 1.55,
   wildEnemyDmg: 0.78,
   gymEnemyDmg: 1.05,
   leagueEnemyDmg: 1.15,
-  raidEnemyDmg: 1.12,
+  raidEnemyDmg: 1.30,
   eliteEnemyDmg: 1.25,
-  raidAllyAssistPct: 0.12,
+  raidAllyAssistPct: 0.08,
   enemyBaseCdMs: 780,
 } as const;
 

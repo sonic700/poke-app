@@ -35,6 +35,7 @@ import {
   setFarmLoopGym,
   setFarmLoopRaid,
   setHuntingTarget,
+  summonExactWeather,
   summonRegionWeather,
   switchPokemonForm,
   toggleAutoBuyRaidTickets,
@@ -42,6 +43,7 @@ import {
   togglePartyPin,
   togglePokemonLock,
   toggleShinyVisual,
+  trackRoutePokemon,
   travelToRoute,
   updateAutoCatch,
   upgradeSupremeRank,
@@ -79,6 +81,7 @@ import {
 import {
   maxEvStatWithVitamins,
   resetPokemonEvs,
+  togglePokemonEvLock,
   useEvVitamin as applyEvVitamin,
   useGoldBottleCap as applyGoldBottleCap,
   useNatureMint as applyNatureMint,
@@ -134,7 +137,7 @@ import {
   type UpdateCheckResult,
 } from './engine/updater';
 import { performWonderTrade } from './engine/wonderTrade';
-import type { GameState, WonderTradeRecord } from './types/game';
+import type { GameState, RaidJumpTarget, WonderTradeRecord } from './types/game';
 
 type TabId = 'adventure' | 'map' | 'team' | 'raids' | 'shop';
 
@@ -157,6 +160,12 @@ export default function App() {
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [trainerCardOpen, setTrainerCardOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const [raidJumpTarget, setRaidJumpTarget] = useState<RaidJumpTarget | null>(null);
+
+  const openRaidsWithTarget = (target?: RaidJumpTarget) => {
+    setRaidJumpTarget(target ?? null);
+    setActiveTab('raids');
+  };
 
   // Multi-mirror GitHub OTA auto-update state
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
@@ -468,7 +477,7 @@ export default function App() {
     { id: 'adventure', label: '冒险', icon: Swords },
     { id: 'map', label: '地图', icon: Compass },
     { id: 'team', label: '队伍', icon: Users },
-    { id: 'raids', label: '传说战', icon: Flame, badge: state.raidTickets > 0 },
+    { id: 'raids', label: '传说战', icon: Flame },
     { id: 'shop', label: '商店图鉴', icon: ShoppingBag },
   ];
 
@@ -708,7 +717,7 @@ export default function App() {
                 setState((prev) => ({ ...prev, gameSpeed: prev.gameSpeed === 1 ? 2 : 1 }))
               }
               onOpenMap={() => setActiveTab('map')}
-              onOpenRaids={() => setActiveTab('raids')}
+              onOpenRaids={openRaidsWithTarget}
               onSetHuntingTarget={(speciesId) => setState((prev) => setHuntingTarget(prev, speciesId))}
               onResetTelemetry={() => setState((prev) => resetBattleTelemetry(prev))}
               onOpenCelebrityDex={() => {
@@ -739,6 +748,11 @@ export default function App() {
               }}
               onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
+              onSummonExactWeather={(regId, w) => setState((prev) => summonExactWeather(prev, regId, w))}
+              onTrackPokemon={(routeId, speciesId, reqW) => {
+                setState((prev) => trackRoutePokemon(prev, routeId, speciesId, reqW));
+                setActiveTab('adventure');
+              }}
               onEnterSafari={(regId) => setState((prev) => enterSafariZone(prev, regId))}
               onSafariAction={(act) => setState((prev) => safariAction(prev, act))}
               onDigTile={(idx, tool) => setState((prev) => digUndergroundTile(prev, idx, tool))}
@@ -784,7 +798,7 @@ export default function App() {
               onApplyPreset={(slotIndex) => setState((prev) => applyTeamPreset(prev, slotIndex))}
               onDeletePreset={(slotIndex) => setState((prev) => deleteTeamPreset(prev, slotIndex))}
               onOpenAdvisor={() => setAdvisorOpen(true)}
-              onOpenRaids={() => setActiveTab('raids')}
+              onOpenRaids={openRaidsWithTarget}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
               onToggleShinyVisual={(uid) => setState((prev) => toggleShinyVisual(prev, uid))}
               onTogglePartyPin={(uid) => setState((prev) => togglePartyPin(prev, uid))}
@@ -802,6 +816,7 @@ export default function App() {
                 setState((prev) => maxEvStatWithVitamins(prev, uid, statIdx))
               }
               onResetEvs={(uid) => setState((prev) => resetPokemonEvs(prev, uid))}
+              onToggleEvLock={(uid) => setState((prev) => togglePokemonEvLock(prev, uid))}
             />
           )}
 
@@ -833,6 +848,9 @@ export default function App() {
                 }
               }}
               onSummonWeather={(regId) => setState((prev) => summonRegionWeather(prev, regId))}
+              onSummonExactWeather={(regId, w) => setState((prev) => summonExactWeather(prev, regId, w))}
+              jumpTarget={raidJumpTarget}
+              onConsumeJumpTarget={() => setRaidJumpTarget(null)}
               onStartTower={() => setState((prev) => startBattleTowerRun(prev))}
               onFightTowerFloor={() => setState((prev) => fightBattleTowerFloor(prev).state)}
               onClimbTowerBatch={() => setState((prev) => climbBattleTowerBatch(prev, 10))}
@@ -885,6 +903,11 @@ export default function App() {
                 setState((prev) => travelToRoute(prev, rid));
                 setActiveTab('adventure');
               }}
+              onTrackPokemon={(routeId, speciesId, reqW) => {
+                setState((prev) => trackRoutePokemon(prev, routeId, speciesId, reqW));
+                setActiveTab('adventure');
+              }}
+              onOpenRaids={openRaidsWithTarget}
               onOpenTrainerCard={() => setTrainerCardOpen(true)}
               onToggleRegionLock={() =>
                 setState((prev) => ({

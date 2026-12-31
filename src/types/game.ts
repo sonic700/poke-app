@@ -98,6 +98,14 @@ export interface OwnedPokemon {
   nature?: NatureId;
   ivs?: StatTuple;
   evs?: StatTuple;
+  /** When true, wild battles won't automatically add EVs (manual vitamins still work) */
+  evLocked?: boolean;
+}
+
+export interface RaidJumpTarget {
+  tab: 'legendary' | 'mega';
+  raidId?: string;
+  megaId?: string;
 }
 
 export interface EnemyUnit {

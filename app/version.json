@@ -1,9 +1,9 @@
 {
-    "versionCode":  23,
-    "versionName":  "3.6.1",
-    "apkFile":  "app/PokeCatchIdle-v3.6.1.apk",
+    "versionCode":  24,
+    "versionName":  "3.6.2",
+    "apkFile":  "app/PokeCatchIdle-v3.6.2.apk",
     "sizeBytes":  5933933,
-    "sha256":  "4abaa2caab88985bdaf3e6b9c4f1b8a2b1847bc7dec8147ac51fac51f1b1fdcf",
-    "updatedAt":  "2026-12-31T23:06:51+08:00",
-    "changelog":  "v3.6.1: 新增传说/Mega/高闪团战自动连刷与券不足自动补购；点击顶部今日加成传说卡自动定位跳转高亮；队伍新增换位模式与前移/后移/设为首发；修复蓄电/储水/引火/飘浮等双免疫对战卡死问题（智能切换非免疫招式+挣扎破局防卡死兜底）。"
+    "sha256":  "030902a7dc076985f53a9cce062db7515e4d83e8e5c4cbc1fa906f2c81176d0e",
+    "updatedAt":  "2026-12-31T23:45:42+08:00",
+    "changelog":  "v3.6.2: 对齐原版传说/Mega/高闪团战免费无限入场与连刷；修复地区路线宝可梦图标显示不全并支持点击任意宝可梦自动前往追踪（含自动定向召唤限定天气）；修复Mega电龙石等点击去获取跳转至天气Mega战并高亮定位；校准高跨级传说Boss战力难度；洗努力值后自动锁定野生EV增长避免刷怪污染（可手动开关且不影响喂营养剂）。"
 }

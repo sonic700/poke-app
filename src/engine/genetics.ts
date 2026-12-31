@@ -149,7 +149,7 @@ export function awardBattleEvs(state: GameState, defeatedSpeciesId: number): Gam
   let changed = false;
 
   const nextCollection = state.collection.map((mon) => {
-    if (!partySet.has(mon.uid)) return mon;
+    if (!partySet.has(mon.uid) || mon.evLocked) return mon;
     const evs = cloneEvs(mon.evs);
     const total = sumTuple(evs);
     const gain = mon.pokerus ? 4 : 2;
@@ -317,7 +317,7 @@ export function resetPokemonEvs(state: GameState, uid: string): GameState {
   if (sumTuple(cloneEvs(mon.evs)) === 0) return state;
 
   const nextCollection = state.collection.map((m) =>
-    m.uid === uid ? { ...m, evs: [0, 0, 0, 0, 0, 0] as StatTuple } : m
+    m.uid === uid ? { ...m, evs: [0, 0, 0, 0, 0, 0] as StatTuple, evLocked: true } : m
   );
 
   return {
@@ -327,7 +327,29 @@ export function resetPokemonEvs(state: GameState, uid: string): GameState {
     logs: pushLog(
       state.logs,
       'system',
-      `🧹 【${getSpeciesName(mon)}】的努力值已重置清零（-${EV_RESET_COIN_COST} 金币）。`
+      `🔄 已清零【${getSpeciesName(mon)}】努力值并自动锁定野生EV增长（喂营养剂不受影响，-${EV_RESET_COIN_COST} 金币）。`
+    ),
+  };
+}
+
+export function togglePokemonEvLock(state: GameState, uid: string): GameState {
+  const mon = state.collection.find((m) => m.uid === uid);
+  if (!mon) return state;
+
+  const nextLocked = !mon.evLocked;
+  const nextCollection = state.collection.map((m) =>
+    m.uid === uid ? { ...m, evLocked: nextLocked } : m
+  );
+
+  return {
+    ...state,
+    collection: nextCollection,
+    logs: pushLog(
+      state.logs,
+      'system',
+      nextLocked
+        ? `🔒 已锁定【${getSpeciesName(mon)}】野生战斗EV增长（可安心用营养剂精调）`
+        : `🔓 已解锁【${getSpeciesName(mon)}】野生战斗EV增长`
     ),
   };
 }

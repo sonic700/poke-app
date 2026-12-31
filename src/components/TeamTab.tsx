@@ -10,7 +10,7 @@ import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
-import type { GameState, HeldItemId, NatureId, OwnedPokemon, WonderTradeRecord } from '../types/game';
+import type { GameState, HeldItemId, NatureId, OwnedPokemon, RaidJumpTarget, WonderTradeRecord } from '../types/game';
 import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
@@ -37,7 +37,7 @@ interface TeamTabProps {
   onApplyPreset?: (slotIndex: number) => void;
   onDeletePreset?: (slotIndex: number) => void;
   onOpenAdvisor?: () => void;
-  onOpenRaids?: () => void;
+  onOpenRaids?: (target?: RaidJumpTarget) => void;
   onToggleLock: (uid: string) => void;
   onToggleShinyVisual?: (uid: string) => void;
   onTogglePartyPin?: (uid: string) => void;
@@ -53,6 +53,7 @@ interface TeamTabProps {
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onResetEvs: (uid: string) => void;
+  onToggleEvLock?: (uid: string) => void;
 }
 
 export type BoxFilter = 'all' | 'locked' | 'evolve' | 'shiny' | 'legendary' | 'mega' | 'form';
@@ -94,6 +95,7 @@ export function TeamTab({
   onUseVitamin,
   onMaxEvStat,
   onResetEvs,
+  onToggleEvLock,
 }: TeamTabProps) {
   const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
   const [internalFilter, setInternalFilter] = useState<BoxFilter>('all');
@@ -949,6 +951,7 @@ export function TeamTab({
               onUseVitamin={onUseVitamin}
               onMaxEvStat={onMaxEvStat}
               onResetEvs={onResetEvs}
+              onToggleEvLock={onToggleEvLock}
             />
           </div>
         </section>

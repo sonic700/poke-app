@@ -3,11 +3,11 @@ import { useMemo, useState } from 'react';
 import { getPokemonAbility } from '../data/abilities';
 import { WEATHER_META } from '../data/items';
 import { MEGA_FORMS, MEGA_LIST, POKEDEX, type MegaFormDef } from '../data/pokedex';
-import { WEATHER_MEGA_RAIDS } from '../data/raids';
+import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { SPECIAL_FORM_LIST, SPECIAL_FORMS, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
-import type { GameState, OwnedPokemon } from '../types/game';
+import type { GameState, OwnedPokemon, RaidJumpTarget } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
 
 interface MegaStudioPanelProps {
@@ -15,7 +15,7 @@ interface MegaStudioPanelProps {
   onEquipMega: (uid: string, megaId: string | null) => void;
   onSwitchForm?: (uid: string, formId: string | null) => void;
   onToggleShinyVisual?: (uid: string) => void;
-  onOpenRaids?: () => void;
+  onOpenRaids?: (target?: RaidJumpTarget) => void;
 }
 
 type StudioMode = 'mega' | 'forms';
@@ -340,7 +340,10 @@ export function MegaStudioPanel({
                           {isLegOrMyth && (
                             <button
                               type="button"
-                              onClick={() => onOpenRaids?.()}
+                              onClick={() => {
+                                const match = LEGENDARY_RAIDS.find((r) => r.speciesId === speciesId);
+                                onOpenRaids?.({ tab: 'legendary', raidId: match?.id });
+                              }}
                               className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[9.5px] font-black text-amber-200 shrink-0 active:scale-95"
                             >
                               去传说战
@@ -546,7 +549,11 @@ export function MegaStudioPanel({
                       ) : !hasStone || (m.isLegendaryMega && !ownedBase) ? (
                         <button
                           type="button"
-                          onClick={() => onOpenRaids?.()}
+                          onClick={() =>
+                            m.isLegendaryMega
+                              ? onOpenRaids?.({ tab: 'legendary', megaId: m.id })
+                              : onOpenRaids?.({ tab: 'mega', megaId: m.id, raidId: weatherRaid?.id })
+                          }
                           className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[10px] font-black text-amber-200 active:scale-95"
                         >
                           去获取

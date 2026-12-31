@@ -1,6 +1,6 @@
 import { Award, Check, CloudRain, Compass, Lock, MapPin, Swords } from 'lucide-react';
 import { useState } from 'react';
-import { WEATHER_META } from '../data/items';
+import { ALL_WEATHERS, WEATHER_META } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import { REGION_MAP, REGIONS } from '../data/regions';
 import { TYPE_META } from '../data/types';
@@ -10,7 +10,7 @@ import {
   getRouteMasteryBonus,
   isRegionUnlocked,
 } from '../engine/stats';
-import type { GameState, RegionId } from '../types/game';
+import type { GameState, RegionId, WeatherType } from '../types/game';
 import { GameCornerPanel } from './GameCornerPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { SafariZonePanel } from './SafariZonePanel';
@@ -19,6 +19,8 @@ import { UndergroundPanel } from './UndergroundPanel';
 interface MapTabProps {
   state: GameState;
   onTravelRoute: (routeId: string) => void;
+  onTrackPokemon?: (routeId: string, speciesId: number, requiredWeather?: WeatherType) => void;
+  onSummonExactWeather?: (regionId: RegionId, weather: WeatherType) => void;
   onChallengeGym: (gymId: string) => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
   onSummonWeather: (regionId: RegionId) => void;
@@ -43,6 +45,8 @@ interface MapTabProps {
 export function MapTab({
   state,
   onTravelRoute,
+  onTrackPokemon,
+  onSummonExactWeather,
   onChallengeGym,
   onToggleFarmLoopGym,
   onSummonWeather,
@@ -213,6 +217,52 @@ export function MapTab({
           </span>
           <span className="text-slate-300 truncate">{wMeta.bonusDesc}</span>
         </div>
+        {/* 6-Weather Exact Summon Quick Picker */}
+        <div className="mt-1.5 grid grid-cols-3 gap-1">
+          {ALL_WEATHERS.map((w) => {
+            const wm = WEATHER_META[w];
+            const isCur = w === weather;
+            const disabled = !unlocked || isCur || state.stardust < 35;
+            return (
+              <button
+                key={w}
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (!isCur) onSummonExactWeather?.(viewRegion, w);
+                }}
+                title={
+                  isCur
+                    ? `当前已为${wm.name}`
+                    : !unlocked
+                      ? '请先解锁该地区'
+                      : state.stardust < 35
+                        ? '星尘不足（需 35 星尘）'
+                        : `消耗 35 星尘定向召唤【${wm.name}】`
+                }
+                className={`px-1.5 py-1 rounded-lg border text-[9.5px] font-bold flex items-center justify-between gap-1 whitespace-nowrap transition active:scale-95 ${
+                  isCur
+                    ? 'bg-white/12 text-white shadow-inner cursor-default'
+                    : disabled
+                      ? 'bg-black/30 border-white/8 text-slate-500 opacity-60 cursor-not-allowed'
+                      : 'bg-slate-900/80 border-white/12 text-slate-200 hover:bg-sky-500/18 hover:border-sky-400/50'
+                }`}
+                style={isCur ? { borderColor: wm.color, backgroundColor: `${wm.color}22` } : undefined}
+              >
+                <span className="truncate">
+                  {wm.icon} {wm.name}
+                </span>
+                <span
+                  className={`text-[8px] font-black shrink-0 tabular-nums ${
+                    isCur ? 'text-amber-200' : disabled ? 'text-slate-500' : 'text-sky-300'
+                  }`}
+                >
+                  {isCur ? '当前' : '35尘'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         {!unlocked && reg.unlockRequirement && (
           <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-950/50 border border-rose-400/40 text-[10px] text-rose-200 font-bold">
             🔒 需先击败【{REGION_MAP[reg.unlockRequirement].name}】联盟冠军方可踏入此地区！
@@ -228,16 +278,56 @@ export function MapTab({
           </span>
         </div>
         <div className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5 px-1">
-          <MapPin className="w-3.5 h-3.5 text-amber-300" />
-          探索路线（标 NEW 为图鉴未收录）
+          <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="leading-snug">探索路线（点击任意宝可梦自动前往追踪，天气限定自动定向召唤）</span>
         </div>
         {reg.routes.map((rt) => {
           const rtUnlocked = unlocked && badges >= rt.requiredBadges;
           const isHere = state.activeRouteId === rt.id;
           const isMastered = masteredRouteSet.has(rt.id);
-          const wSpawns = rt.weatherSpawns?.[weather] ?? [];
-          const allSpecies = Array.from(new Set([...rt.spawns, ...rt.rareSpawns, ...wSpawns]));
-          const uncaughtCount = allSpecies.filter((id) => !state.pokedex[id]?.caught).length;
+          const spawnMap = new Map<
+            number,
+            {
+              sid: number;
+              isNormal: boolean;
+              isRare: boolean;
+              weathers: WeatherType[];
+              requiredWeather?: WeatherType;
+            }
+          >();
+          const ensureSpawn = (sid: number) => {
+            let entry = spawnMap.get(sid);
+            if (!entry) {
+              entry = { sid, isNormal: false, isRare: false, weathers: [] };
+              spawnMap.set(sid, entry);
+            }
+            return entry;
+          };
+          for (const sid of rt.spawns) ensureSpawn(sid).isNormal = true;
+          for (const sid of rt.rareSpawns) ensureSpawn(sid).isRare = true;
+          for (const [wKey, list] of Object.entries(rt.weatherSpawns ?? {}) as Array<
+            [WeatherType, number[] | undefined]
+          >) {
+            if (!list) continue;
+            for (const sid of list) {
+              const entry = ensureSpawn(sid);
+              if (!entry.weathers.includes(wKey)) entry.weathers.push(wKey);
+            }
+          }
+          const spawnEntries = Array.from(spawnMap.values()).map((entry) => ({
+            ...entry,
+            requiredWeather:
+              !entry.isNormal && !entry.isRare && entry.weathers.length > 0
+                ? entry.weathers.includes(weather)
+                  ? weather
+                  : entry.weathers[0]
+                : undefined,
+          }));
+          const uncaughtCount = spawnEntries.filter((e) => !state.pokedex[e.sid]?.caught).length;
+          const weatherExclusiveCount = spawnEntries.filter((e) => Boolean(e.requiredWeather)).length;
+          const activeWeatherMatchesCount = spawnEntries.filter(
+            (e) => e.requiredWeather && e.weathers.includes(weather)
+          ).length;
 
           return (
             <div
@@ -263,9 +353,12 @@ export function MapTab({
                   </div>
                   <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
                     野怪 Lv.{rt.minLevel}~{rt.maxLevel}
-                    {wSpawns.length > 0 && (
+                    {weatherExclusiveCount > 0 && (
                       <span className="ml-1.5 text-sky-300">
-                        · {wMeta.icon}天气限定 +{wSpawns.length}
+                        · 天气限定 {weatherExclusiveCount}
+                        {activeWeatherMatchesCount > 0
+                          ? `（${wMeta.icon}已现 ${activeWeatherMatchesCount}）`
+                          : ''}
                       </span>
                     )}
                   </div>
@@ -286,37 +379,73 @@ export function MapTab({
                 </button>
               </div>
 
-              {/* Spawn Sprite Preview Strip */}
-              <div className="mt-2 flex gap-1 overflow-x-auto poke-scroll pb-0.5">
-                {allSpecies.map((sid) => {
+              {/* Spawn Grid (4 columns wrapping, zero clipping) */}
+              <div className="mt-2 grid grid-cols-4 gap-1.5 pt-1">
+                {spawnEntries.map((entry) => {
+                  const { sid, isRare, weathers, requiredWeather: reqWeather } = entry;
                   const caught = Boolean(state.pokedex[sid]?.caught);
-                  const isWeather = wSpawns.includes(sid);
-                  const isRare = rt.rareSpawns.includes(sid);
+                  const isTracking = state.hunting?.speciesId === sid;
+                  const weatherMatches = reqWeather ? weathers.includes(weather) : false;
+                  const spName = POKEDEX[sid]?.name ?? String(sid);
+                  const rwMeta = reqWeather ? WEATHER_META[reqWeather] : null;
                   return (
-                    <div
+                    <button
                       key={sid}
-                      title={`${POKEDEX[sid]?.name ?? sid}${caught ? ' (已收录)' : ' (未收录)'}`}
-                      className={`relative p-1 rounded-lg border shrink-0 flex flex-col items-center ${
-                        !caught
-                          ? 'bg-amber-500/12 border-amber-400/55'
-                          : isWeather
-                            ? 'bg-sky-500/12 border-sky-400/40'
-                            : 'bg-black/35 border-white/8'
+                      type="button"
+                      disabled={!rtUnlocked}
+                      onClick={() => onTrackPokemon?.(rt.id, sid, reqWeather)}
+                      title={`${spName}${caught ? ' (已收录)' : ' (未收录)'}${
+                        reqWeather && rwMeta
+                          ? ` · ${rwMeta.name}限定${weatherMatches ? '（当前已满足）' : '（点击自动召唤）'}`
+                          : ''
+                      }`}
+                      className={`px-1 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-0.5 min-w-0 transition active:scale-95 disabled:cursor-not-allowed ${
+                        isTracking
+                          ? 'bg-cyan-500/20 border-cyan-300 ring-1 ring-amber-300/80 shadow-sm'
+                          : !caught
+                            ? 'bg-amber-500/12 border-amber-400/55 hover:bg-amber-500/20'
+                            : reqWeather && weatherMatches
+                              ? 'bg-sky-500/14 border-sky-400/50 hover:bg-sky-500/22'
+                              : reqWeather
+                                ? 'bg-slate-900/75 border-slate-500/40 hover:border-sky-400/45'
+                                : 'bg-black/35 border-white/10 hover:border-white/25'
                       }`}
                     >
-                      <PokemonSprite speciesId={sid} size={32} />
-                      <span className="text-[7.5px] text-slate-300 max-w-[38px] truncate leading-none">
-                        {POKEDEX[sid]?.name}
+                      <div className="w-full min-h-[13px] flex items-center justify-center">
+                        {isTracking ? (
+                          <span className="px-1 py-[0.5px] rounded bg-cyan-400/25 border border-cyan-300/70 text-[8px] font-black text-cyan-100 leading-none whitespace-nowrap">
+                            🎯追踪
+                          </span>
+                        ) : !caught ? (
+                          <span className="px-1.5 py-[0.5px] rounded bg-amber-400 text-slate-950 text-[8px] font-black leading-none whitespace-nowrap">
+                            新
+                          </span>
+                        ) : isRare ? (
+                          <span className="px-1 py-[0.5px] rounded bg-amber-400/18 border border-amber-300/45 text-[7.5px] font-black text-amber-200 leading-none whitespace-nowrap">
+                            ⭐稀有
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <PokemonSprite speciesId={sid} size={36} />
+
+                      <span className="text-[9px] font-bold leading-tight text-center break-keep w-full text-slate-100">
+                        {spName}
                       </span>
-                      {!caught && (
-                        <span className="absolute -top-1 -right-1 px-1 rounded bg-amber-400 text-slate-950 text-[7px] font-black">
-                          新
+
+                      {reqWeather && rwMeta && (
+                        <span
+                          className={`px-1 py-[1px] rounded text-[7.5px] font-bold leading-none whitespace-nowrap border ${
+                            weatherMatches
+                              ? 'bg-sky-500/25 border-sky-400/60 text-sky-200'
+                              : 'bg-slate-800/90 border-slate-600/60 text-slate-400'
+                          }`}
+                        >
+                          {rwMeta.icon}
+                          {rwMeta.name}
                         </span>
                       )}
-                      {isRare && caught && (
-                        <span className="absolute -top-1 -right-1 text-[8px]">⭐</span>
-                      )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>

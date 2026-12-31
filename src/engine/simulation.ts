@@ -59,30 +59,14 @@ export const RAID_MASTER_GAUGE_PER_MISS = 5;
 export const RAID_TICKET_COST = 450;
 
 /**
- * Automatically buy missing raid tickets using coins when `autoBuyRaidTickets` is enabled.
- * Returns the original state unchanged if already stocked, disabled, or coins are insufficient.
+ * Pass-through kept for API compatibility — all raids are free entry & free auto-loop.
  */
 export function ensureRaidTickets(
   state: GameState,
-  needed: number,
-  now: number = Date.now()
+  _needed: number,
+  _now: number = Date.now()
 ): GameState {
-  if (state.raidTickets >= needed) return state;
-  if (!state.autoBuyRaidTickets) return state;
-  const missing = needed - state.raidTickets;
-  const cost = missing * RAID_TICKET_COST;
-  if (state.coins < cost) return state;
-  return {
-    ...state,
-    coins: state.coins - cost,
-    raidTickets: state.raidTickets + missing,
-    logs: pushLog(
-      state.logs,
-      'raid',
-      `🎫 自动补购 ${missing} 张团战入场券（-${cost}金币）`,
-      now
-    ),
-  };
+  return state;
 }
 
 function tryContinueRaidLoop(
@@ -113,7 +97,7 @@ function tryContinueRaidLoop(
     logs: pushLog(
       state.logs,
       'raid',
-      '⏹ 团战连刷已自动停止（入场券/金币不足或条件变更），已返回野外路线。',
+      '⏹ 团战连刷已自动停止（天气/队伍条件变更），已返回野外路线。',
       now
     ),
   };
@@ -1115,7 +1099,7 @@ export function stepGameState(
         battle.kind === 'raid_mega' ||
         battle.kind === 'raid_shiny';
       const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
-      // In Raids, all alive teammates contribute 12% assist damage alongside the active attacker!
+      // In Raids, all alive teammates contribute 8% assist damage alongside the active attacker!
       const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
       const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct : 1.0;
       const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
@@ -2086,8 +2070,6 @@ export function startLegendaryRaid(
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
     };
   }
-  const prepared = ensureRaidTickets(state, raid.ticketCost, now);
-  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const cfg = RAID_TIER_CONFIG[tier];
   const dailyBonus = getRaidDailyBonuses(raid.id, now);
   const level = Math.min(250, raid.level + cfg.lvBonus);
@@ -2095,7 +2077,7 @@ export function startLegendaryRaid(
   const shiny = cfg.unlocksShiny
     ? true
     : rng() <
-      computeShinyChance(prepared, raid.regionId, { moonNow: now }) * 2.5 * dailyBonus.shinyMult;
+      computeShinyChance(state, raid.regionId, { moonNow: now }) * 2.5 * dailyBonus.shinyMult;
   const enemy = buildEnemyUnit(
     raid.speciesId,
     level,
@@ -2104,11 +2086,10 @@ export function startLegendaryRaid(
   );
   const displayName = (raid.formId && SPECIAL_FORMS[raid.formId]?.name) || enemy.name;
   return {
-    ...prepared,
+    ...state,
     farmLoopGymId: null,
-    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      prepared,
+      state,
       'raid_legendary',
       `${displayName} 团体战 · ${cfg.label}`,
       [enemy],
@@ -2121,9 +2102,9 @@ export function startLegendaryRaid(
       }
     ),
     logs: pushLog(
-      prepared.logs,
+      state.logs,
       'raid',
-      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
+      `🔥 全队 6 人免费讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
       now
     ),
   };
@@ -2139,18 +2120,15 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`),
     };
   }
-  const prepared = ensureRaidTickets(state, raid.ticketCost);
-  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const enemy = buildEnemyUnit(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
     megaId: raid.megaId,
     hpMult: Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10,
   });
   return {
-    ...prepared,
+    ...state,
     farmLoopGymId: null,
-    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      prepared,
+      state,
       'raid_mega',
       `${enemy.name} · Mega石战`,
       [enemy],
@@ -2162,9 +2140,9 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
       }
     ),
     logs: pushLog(
-      prepared.logs,
+      state.logs,
       'raid',
-      `💎 天气共鸣！消耗 ${raid.ticketCost} 张团体战券挑战【${enemy.name}】争夺进化石！`
+      `💎 天气共鸣！免费挑战【${enemy.name}】争夺进化石！`
     ),
   };
 }
@@ -2184,8 +2162,6 @@ export function startShinyRaid(
       logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
     };
   }
-  const prepared = ensureRaidTickets(state, raid.ticketCost, now);
-  if (prepared.raidTickets < raid.ticketCost) return prepared;
   const shiny = rng() < raid.shinyChance;
   const enemy = buildEnemyUnit(
     raid.speciesId,
@@ -2194,11 +2170,10 @@ export function startShinyRaid(
     { shiny, hpMult: raid.hpMult }
   );
   return {
-    ...prepared,
+    ...state,
     farmLoopGymId: null,
-    raidTickets: prepared.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
-      prepared,
+      state,
       'raid_shiny',
       `${shiny ? '✨闪光 ' : ''}${enemy.name} 闪光团战`,
       [enemy],
@@ -2210,9 +2185,9 @@ export function startShinyRaid(
       }
     ),
     logs: pushLog(
-      prepared.logs,
+      state.logs,
       'raid',
-      `✨ 消耗 ${raid.ticketCost} 张团体战券，开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 闪光团体战（25% 闪光率）！`,
+      `✨ 开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 免费闪光团战（25% 闪光率）！`,
       now
     ),
   };

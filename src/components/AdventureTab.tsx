@@ -303,7 +303,7 @@ export function AdventureTab({
               onClick={onOpenRaids}
               className="px-2 py-1 rounded-xl bg-purple-500/20 border border-purple-400/50 text-[10px] font-black text-purple-200 active:scale-95"
             >
-              🔥传说({state.raidTickets})
+              🔥传说战
             </button>
           </div>
         </div>
@@ -526,7 +526,7 @@ export function AdventureTab({
             className="mt-1.5 w-full px-2 py-1 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-rose-500/20 border border-amber-300/55 text-[9.5px] font-black text-amber-100 flex items-center justify-center gap-1 active:scale-[0.99]"
           >
             <span className="truncate">
-              {`🔁 团战连刷中 · 券${state.raidTickets}${state.autoBuyRaidTickets ? '·自动买券' : ''} · 停止`}
+              🔁 团战连刷中（免费无限）· 停止
             </span>
           </button>
         )}

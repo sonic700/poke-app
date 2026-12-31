@@ -28,12 +28,14 @@ import {
   setFarmLoopGym,
   setFarmLoopRaid,
   setHuntingTarget,
+  summonExactWeather,
   switchPokemonForm,
   toggleAutoBuyRaidTickets,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
   toggleShinyVisual,
+  trackRoutePokemon,
 } from './actions';
 import {
   getDailyFeaturedRaids,
@@ -73,6 +75,7 @@ import {
   mergeIvs,
   resetPokemonEvs,
   rollIvs,
+  togglePokemonEvLock,
   useEvVitamin,
   useGoldBottleCap,
   useNatureMint,
@@ -920,8 +923,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(COMBAT_DIFFICULTY.wildHpMult).toBe(0.95);
     expect(COMBAT_DIFFICULTY.gymHpMult).toBe(1.75);
     expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(2.15);
-    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.25);
-    expect(COMBAT_DIFFICULTY.raidAllyAssistPct).toBe(0.12);
+    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.55);
+    expect(COMBAT_DIFFICULTY.raidAllyAssistPct).toBe(0.08);
 
     // Fusion star bonus calibrated to +3%/star
     const s1 = computePokemonStats({ ...fresh.collection[0], stars: 1, level: 50 });
@@ -1913,11 +1916,14 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // Toggle auto-buy ON
     raidState = toggleAutoBuyRaidTickets(raidState);
     expect(raidState.autoBuyRaidTickets).toBe(true);
-    const firstRaidId = LEGENDARY_RAIDS.find((r) => r.regionId === 'kanto')?.id!;
+    // Free raid entry: entering at 0 tickets never deducts coins or blocks entry!
+    const firstRaid = LEGENDARY_RAIDS.find((r) => r.regionId === 'kanto');
+    expect(firstRaid).toBeDefined();
+    const firstRaidId = firstRaid!.id;
     raidState = setFarmLoopRaid(raidState, { kind: 'raid_legendary', raidId: firstRaidId, tier: 0 }, () => 0.5, 1000);
     expect(raidState.farmLoopRaid?.raidId).toBe(firstRaidId);
     expect(raidState.battle?.kind).toBe('raid_legendary');
-    expect(raidState.coins).toBeLessThan(5000); // auto-bought tickets!
+    expect(raidState.coins).toBe(5000);
 
     const firstBattleId = raidState.battle!.id;
     let reEnteredRaid = false;
@@ -1962,5 +1968,87 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(partyState.battle!.partyHp).toEqual([10, 30, 20]);
     expect(partyState.battle!.partyMaxHp).toEqual([100, 300, 200]);
     expect(partyState.battle!.activeSlot).toBe(0);
+  });
+
+  it('supports v3.6.2 Garchomp vs Levitate, free raids at 0 tickets/coins, EV auto-lock on reset, and exact-weather auto-track', () => {
+    // 1. Garchomp (#445) vs Gengar (#94, levitate) uses Dragon move, never Ground!
+    const garchompHit = calculateDamage(
+      { speciesId: 445, types: ['dragon', 'ground'], attack: 180, spAttack: 100, level: 70 },
+      { types: ['ghost', 'poison'], defense: 90, spDefense: 100, abilityId: 'levitate' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(garchompHit.damage).toBeGreaterThan(0);
+    expect(garchompHit.attackType).toBe('dragon');
+
+    // 2. Free raid entry & loop works with 0 tickets and 0 coins
+    let freeState = createInitialGameState(1000);
+    freeState = {
+      ...freeState,
+      coins: 0,
+      raidTickets: 0,
+      defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3', 'kanto_g4', 'kanto_g5', 'kanto_g6', 'kanto_g7', 'kanto_g8'],
+      collection: [
+        { uid: 'f_ace', speciesId: 150, level: 90, exp: 0, shiny: false, stars: 3, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['f_ace'],
+    };
+    const kantoLeg = LEGENDARY_RAIDS.find((r) => r.regionId === 'kanto')!;
+    const afterLeg = startLegendaryRaid(freeState, kantoLeg.id, () => 0.5, 2000, 0);
+    expect(afterLeg.battle?.kind).toBe('raid_legendary');
+    expect(afterLeg.raidTickets).toBe(0);
+
+    const kantoMega = WEATHER_MEGA_RAIDS.find((r) => r.regionId === 'kanto')!;
+    const megaReady = {
+      ...freeState,
+      weatherByRegion: { ...freeState.weatherByRegion, kanto: kantoMega.weather },
+    };
+    const afterMega = startWeatherMegaRaid(megaReady, kantoMega.id);
+    expect(afterMega.battle?.kind).toBe('raid_mega');
+
+    const dailyShinies = getDailyShinyRaids(2000);
+    const afterShiny = startShinyRaid(freeState, dailyShinies[0].id, () => 0.5, 2000);
+    expect(afterShiny.battle?.kind).toBe('raid_shiny');
+
+    // 3. Resetting EVs auto-locks wild EV gains while vitamins still work
+    let evState = createInitialGameState(1000);
+    const uid = evState.partyUids[0];
+    evState = { ...evState, coins: 2000 };
+    evState = useEvVitamin(evState, uid, 1);
+    expect(evState.collection.find((p) => p.uid === uid)?.evs?.[1]).toBe(10);
+    evState = resetPokemonEvs(evState, uid);
+    expect(evState.collection.find((p) => p.uid === uid)?.evs).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(evState.collection.find((p) => p.uid === uid)?.evLocked).toBe(true);
+    // Wild battle EVs are blocked while locked
+    evState = awardBattleEvs(evState, 149);
+    expect(evState.collection.find((p) => p.uid === uid)?.evs).toEqual([0, 0, 0, 0, 0, 0]);
+    // Manual vitamin STILL works while locked
+    evState = useEvVitamin(evState, uid, 1);
+    expect(evState.collection.find((p) => p.uid === uid)?.evs?.[1]).toBe(10);
+    // Toggle unlock restores wild battle EV gain
+    evState = togglePokemonEvLock(evState, uid);
+    expect(evState.collection.find((p) => p.uid === uid)?.evLocked).toBe(false);
+    evState = awardBattleEvs(evState, 149);
+    expect(evState.collection.find((p) => p.uid === uid)?.evs?.[1]).toBe(12);
+
+    // 4. Exact weather summon & route auto-track
+    let trackState = createInitialGameState(1000);
+    trackState = {
+      ...trackState,
+      stardust: 100,
+      weatherByRegion: { ...trackState.weatherByRegion, kanto: 'clear' },
+    };
+    const exact = summonExactWeather(trackState, 'kanto', 'thunderstorm');
+    expect(exact.weatherByRegion.kanto).toBe('thunderstorm');
+    expect(exact.stardust).toBe(65);
+
+    const kantoR1 = REGIONS[0].routes[0];
+    const targetSp = kantoR1.spawns[0];
+    const tracked = trackRoutePokemon(trackState, kantoR1.id, targetSp, 'rain');
+    expect(tracked.activeRouteId).toBe(kantoR1.id);
+    expect(tracked.hunting?.speciesId).toBe(targetSp);
+    expect(tracked.weatherByRegion.kanto).toBe('rain');
+    expect(tracked.stardust).toBe(65);
   });
 });

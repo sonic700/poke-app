@@ -1,4 +1,4 @@
-import { Check, CloudLightning, Flame, Gem, Lock, Swords, Ticket } from 'lucide-react';
+import { Check, CloudLightning, Flame, Gem, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
@@ -15,7 +15,7 @@ import {
   RAID_TIER_CONFIG,
   validateBossParty,
 } from '../engine/stats';
-import type { FarmLoopRaid, GameState, RegionId } from '../types/game';
+import type { FarmLoopRaid, GameState, RaidJumpTarget, RegionId, WeatherType } from '../types/game';
 import { BattleTowerPanel } from './BattleTowerPanel';
 import { EliteTiersPanel } from './EliteTiersPanel';
 import { PokemonSprite } from './PokemonSprite';
@@ -25,10 +25,13 @@ interface RaidsTabProps {
   onStartLegendaryRaid: (raidId: string, tier?: number) => void;
   onStartMegaRaid: (raidId: string) => void;
   onStartShinyRaid?: (raidId: string) => void;
-  onBuyRaidTicket: () => void;
+  onBuyRaidTicket?: () => void;
   onToggleAutoBuyRaidTickets?: () => void;
   onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
   onSummonWeather: (regionId: RegionId) => void;
+  onSummonExactWeather?: (regionId: RegionId, weather: WeatherType) => void;
+  jumpTarget?: RaidJumpTarget | null;
+  onConsumeJumpTarget?: () => void;
   onStartTower: () => void;
   onFightTowerFloor: () => void;
   onClimbTowerBatch: () => void;
@@ -66,10 +69,11 @@ export function RaidsTab({
   onStartLegendaryRaid,
   onStartMegaRaid,
   onStartShinyRaid,
-  onBuyRaidTicket,
-  onToggleAutoBuyRaidTickets,
   onSetFarmLoopRaid,
   onSummonWeather,
+  onSummonExactWeather,
+  jumpTarget,
+  onConsumeJumpTarget,
   onStartTower,
   onFightTowerFloor,
   onClimbTowerBatch,
@@ -92,10 +96,6 @@ export function RaidsTab({
     };
   }, []);
 
-  const canAffordTickets = (cost: number) =>
-    state.raidTickets >= cost ||
-    (Boolean(state.autoBuyRaidTickets) && state.coins >= (cost - state.raidTickets) * 450);
-
   const jumpToLegendaryRaid = (raid: (typeof LEGENDARY_RAIDS)[number]) => {
     setTab('legendary');
     setLegFilter(
@@ -114,6 +114,45 @@ export function RaidsTab({
       setHighlightedRaidId((cur) => (cur === raid.id ? null : cur));
     }, 2600);
   };
+
+  useEffect(() => {
+    if (!jumpTarget) return;
+    if (jumpTarget.tab === 'mega') {
+      setTab('mega');
+      setMegaFilter('all');
+      const found = WEATHER_MEGA_RAIDS.find(
+        (r) =>
+          (jumpTarget.raidId && r.id === jumpTarget.raidId) ||
+          (jumpTarget.megaId && r.megaId === jumpTarget.megaId)
+      );
+      if (found) {
+        setHighlightedRaidId(found.id);
+        if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+        scrollTimerRef.current = window.setTimeout(() => {
+          document.getElementById(`mega-raid-card-${found.id}`)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+        }, 80);
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedRaidId((cur) => (cur === found.id ? null : cur));
+        }, 2600);
+      }
+      onConsumeJumpTarget?.();
+    } else if (jumpTarget.tab === 'legendary') {
+      setTab('legendary');
+      const found = LEGENDARY_RAIDS.find(
+        (r) =>
+          (jumpTarget.raidId && r.id === jumpTarget.raidId) ||
+          (jumpTarget.megaId && r.megaId === jumpTarget.megaId)
+      );
+      if (found) {
+        jumpToLegendaryRaid(found);
+      }
+      onConsumeJumpTarget?.();
+    }
+  }, [jumpTarget, onConsumeJumpTarget]);
 
   const activeLoop = state.farmLoopRaid ?? null;
   const kalosCleared = state.clearedRegions.includes('kalos');
@@ -145,7 +184,7 @@ export function RaidsTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* Header: Raid Tickets & Supreme Gems */}
+      {/* Header: Free Raid Entry & Supreme Gems */}
       <section className="poke-card-active rounded-2xl p-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="min-w-0">
@@ -154,34 +193,12 @@ export function RaidsTab({
               传说神兽 & 天气 Mega 团体战
             </div>
             <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums flex items-center gap-2 flex-wrap">
-              <span className="text-amber-300 font-bold">🎫 入场券 {state.raidTickets}/5</span>
               <span className="text-purple-300 font-bold">💠 至尊宝石 {state.supremeGems}</span>
               <span>胜场 {state.stats.totalRaidsWon}</span>
             </div>
           </div>
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <button
-              type="button"
-              disabled={state.coins < 450 || state.raidTickets >= 10}
-              onClick={onBuyRaidTicket}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 disabled:opacity-40 text-[10px] font-black text-amber-200 flex items-center gap-1 shrink-0 active:scale-95"
-            >
-              <Ticket className="w-3 h-3" />
-              买券(450金)
-            </button>
-            {onToggleAutoBuyRaidTickets && (
-              <button
-                type="button"
-                onClick={onToggleAutoBuyRaidTickets}
-                className={`px-2 py-0.5 rounded-lg border text-[9px] font-black whitespace-nowrap active:scale-95 ${
-                  state.autoBuyRaidTickets
-                    ? 'bg-emerald-500/22 border-emerald-400/60 text-emerald-200'
-                    : 'bg-white/5 border-white/15 text-slate-300'
-                }`}
-              >
-                {`🎫 自动买券: ${state.autoBuyRaidTickets ? '开' : '关'}`}
-              </button>
-            )}
+          <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/18 border border-emerald-400/55 text-[10px] font-black text-emerald-200 shrink-0 whitespace-nowrap">
+            🆓 免费无限入场 · 支持连刷
           </div>
         </div>
 
@@ -287,7 +304,7 @@ export function RaidsTab({
           {dailyShinyRaids.map((raid) => {
             const sp = POKEDEX[raid.speciesId];
             const reg = REGION_MAP[raid.regionId];
-            const canFight = partyRule.ok && canAffordTickets(raid.ticketCost);
+            const canFight = partyRule.ok;
             const isLoopingThis =
               activeLoop?.kind === 'raid_shiny' && activeLoop.raidId === raid.id;
             return (
@@ -313,7 +330,7 @@ export function RaidsTab({
                         : 'bg-white/6 text-slate-500'
                     }`}
                   >
-                    ✨ 讨伐({raid.ticketCost}券)
+                    ✨ 讨伐
                   </button>
                   {onSetFarmLoopRaid &&
                     (isLoopingThis ? (
@@ -482,7 +499,7 @@ export function RaidsTab({
             );
             const cleared = state.raidTierCleared?.[raid.id] ?? -1;
             const selectedTier = selectedTierByRaid[raid.id] ?? 0;
-            const canFight = unlocked && partyRule.ok && canAffordTickets(raid.ticketCost);
+            const canFight = unlocked && partyRule.ok;
             const isLoopingThis =
               activeLoop?.kind === 'raid_legendary' &&
               activeLoop.raidId === raid.id &&
@@ -652,10 +669,7 @@ export function RaidsTab({
                               {raid.requiresKalosLeague ? '通卡洛斯联盟' : `${raid.requiredBadges}徽章`}
                             </>
                           ) : (
-                            <>
-                              <Swords className="w-3 h-3" />
-                              讨伐({raid.ticketCost}券)
-                            </>
+                            <>🔥 讨伐</>
                           )}
                         </button>
                         {onSetFarmLoopRaid &&
@@ -737,18 +751,22 @@ export function RaidsTab({
             const weatherMatches = curWeather === raid.weather;
             const owned = state.ownedMegaStones.includes(raid.megaId);
             const reqMeta = WEATHER_META[raid.weather];
-            const canFight =
-              partyRule.ok && regUnlocked && weatherMatches && canAffordTickets(raid.ticketCost);
+            const canFight = partyRule.ok && regUnlocked && weatherMatches;
             const isLoopingThis =
               activeLoop?.kind === 'raid_mega' && activeLoop.raidId === raid.id;
 
             return (
               <div
                 key={raid.id}
+                id={`mega-raid-card-${raid.id}`}
                 className={`rounded-2xl p-2.5 border transition ${
                   weatherMatches && regUnlocked
                     ? 'poke-card-active'
                     : 'poke-card opacity-80'
+                } ${
+                  highlightedRaidId === raid.id
+                    ? 'ring-2 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.55)]'
+                    : ''
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -781,11 +799,15 @@ export function RaidsTab({
                           <button
                             type="button"
                             disabled={state.stardust < 35}
-                            onClick={() => onSummonWeather(raid.regionId)}
+                            onClick={() =>
+                              onSummonExactWeather
+                                ? onSummonExactWeather(raid.regionId, raid.weather)
+                                : onSummonWeather(raid.regionId)
+                            }
                             className="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/45 disabled:opacity-40 text-[9px] font-bold text-sky-200 flex items-center gap-0.5"
                           >
                             <CloudLightning className="w-2.5 h-2.5" />
-                            换天气
+                            召唤{reqMeta.name}(35星尘)
                           </button>
                         )}
                         <button
@@ -798,7 +820,7 @@ export function RaidsTab({
                               : 'bg-white/6 text-slate-500'
                           }`}
                         >
-                          {!partyRule.ok ? '限队超限' : !regUnlocked ? '未解锁地区' : weatherMatches ? `挑战(${raid.ticketCost}券)` : '等天气'}
+                          {!partyRule.ok ? '限队超限' : !regUnlocked ? '未解锁地区' : weatherMatches ? '💎 挑战' : '等天气'}
                         </button>
                         {onSetFarmLoopRaid &&
                           (isLoopingThis ? (

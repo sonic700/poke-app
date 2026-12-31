@@ -10,7 +10,7 @@ import { TYPE_META } from '../data/types';
 import { getDailyShinyRaids, SHINY_RAID_POOL } from '../engine/shinyRaids';
 import { getRegionBadges, isRegionUnlocked } from '../engine/stats';
 import { FOSSIL_DEFS } from '../engine/underground';
-import type { GameState, OwnedPokemon, WeatherType } from '../types/game';
+import type { GameState, OwnedPokemon, RaidJumpTarget, WeatherType } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
 
 export interface PokedexDetailModalProps {
@@ -18,6 +18,8 @@ export interface PokedexDetailModalProps {
   speciesId: number;
   onClose: () => void;
   onTravelRoute?: (routeId: string) => void;
+  onTrackPokemon?: (routeId: string, speciesId: number, requiredWeather?: WeatherType) => void;
+  onOpenRaids?: (target?: RaidJumpTarget) => void;
 }
 
 const STAT_META = [
@@ -60,6 +62,7 @@ interface RouteSource {
   requiredBadges: number;
   regionUnlocked: boolean;
   tags: string[];
+  requiredWeather?: WeatherType;
 }
 
 function pickBestOwned(collection: OwnedPokemon[], speciesId: number): OwnedPokemon | null {
@@ -111,6 +114,8 @@ export function PokedexDetailModal({
   speciesId,
   onClose,
   onTravelRoute,
+  onTrackPokemon,
+  onOpenRaids,
 }: PokedexDetailModalProps) {
   const [activeId, setActiveId] = useState(speciesId);
   const sp = POKEDEX[activeId] ?? POKEDEX[speciesId];
@@ -136,19 +141,30 @@ export function PokedexDetailModal({
     for (const region of REGIONS) {
       const regUnlocked = isRegionUnlocked(state, region.id);
       const badges = getRegionBadges(state, region.id);
+      const curWeather = state.weatherByRegion[region.id] ?? 'clear';
       for (const route of region.routes) {
         const tags: string[] = [];
-        if (route.spawns.includes(activeId)) tags.push('常见');
-        if (route.rareSpawns.includes(activeId)) tags.push('稀有');
+        const inNormal = route.spawns.includes(activeId);
+        const inRare = route.rareSpawns.includes(activeId);
+        const matchedWeathers: WeatherType[] = [];
+        if (inNormal) tags.push('常见');
+        if (inRare) tags.push('稀有');
         if (route.weatherSpawns) {
           for (const w of ALL_WEATHERS) {
             const list = route.weatherSpawns[w];
             if (list && list.includes(activeId)) {
+              matchedWeathers.push(w);
               tags.push(`${WEATHER_META[w].icon}${WEATHER_META[w].name}`);
             }
           }
         }
         if (tags.length > 0) {
+          const requiredWeather =
+            !inNormal && !inRare && matchedWeathers.length > 0
+              ? matchedWeathers.includes(curWeather)
+                ? curWeather
+                : matchedWeathers[0]
+              : undefined;
           out.push({
             routeId: route.id,
             regionName: region.name,
@@ -159,6 +175,7 @@ export function PokedexDetailModal({
             requiredBadges: route.requiredBadges,
             regionUnlocked: regUnlocked,
             tags,
+            requiredWeather,
           });
         }
       }
@@ -512,12 +529,21 @@ export function PokedexDetailModal({
                         )}
                       </div>
                     </div>
-                    {onTravelRoute && (
+                    {(onTrackPokemon || onTravelRoute) && (
                       <button
                         type="button"
                         disabled={!src.unlocked}
+                        title={
+                          src.unlocked && src.requiredWeather
+                            ? `自动前往并召唤${WEATHER_META[src.requiredWeather].name}追踪`
+                            : undefined
+                        }
                         onClick={() => {
-                          onTravelRoute(src.routeId);
+                          if (onTrackPokemon) {
+                            onTrackPokemon(src.routeId, activeId, src.requiredWeather);
+                          } else {
+                            onTravelRoute?.(src.routeId);
+                          }
                           onClose();
                         }}
                         className={`px-2 py-1 rounded-lg text-[9.5px] font-black shrink-0 flex items-center gap-0.5 active:scale-95 ${
@@ -555,9 +581,22 @@ export function PokedexDetailModal({
                           : ` · 需${raid.requiredBadges ?? 0}徽章`}
                       </div>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[9px] font-black text-purple-200 shrink-0">
-                      团体战
-                    </span>
+                    {onOpenRaids ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenRaids({ tab: 'legendary', raidId: raid.id });
+                          onClose();
+                        }}
+                        className="px-2 py-1 rounded-lg bg-purple-500/30 hover:bg-purple-500/45 border border-purple-300/60 text-[9.5px] font-black text-purple-100 shrink-0 active:scale-95"
+                      >
+                        去团战
+                      </button>
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[9px] font-black text-purple-200 shrink-0">
+                        团体战
+                      </span>
+                    )}
                   </div>
                 ))}
 

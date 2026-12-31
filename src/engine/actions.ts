@@ -13,6 +13,7 @@ import type {
   RegionId,
   TeamPreset,
   UpgradeId,
+  WeatherType,
 } from '../types/game';
 import { getShinyDexBonus } from './candyFactory';
 import {
@@ -31,6 +32,7 @@ import {
   startLegendaryRaid,
   startShinyRaid,
   startWeatherMegaRaid,
+  WEATHER_DURATION_MS,
 } from './simulation';
 import {
   buildCounterParty,
@@ -1432,6 +1434,71 @@ export function deleteTeamPreset(state: GameState, slotIndex: number): GameState
       `🗑 已删除队伍预设槽位 ${slotIndex + 1}【${existing.name}】。`
     ),
   };
+}
+
+export function summonExactWeather(
+  state: GameState,
+  regionId: RegionId,
+  targetWeather: WeatherType
+): GameState {
+  const cost = 35;
+  if (!isRegionUnlocked(state, regionId)) return state;
+  if (state.stardust < cost) return state;
+  if (state.weatherByRegion[regionId] === targetWeather) return state;
+  const reg = REGION_MAP[regionId];
+  const wMeta = WEATHER_META[targetWeather];
+  if (!reg || !wMeta) return state;
+  return {
+    ...state,
+    stardust: state.stardust - cost,
+    weatherByRegion: { ...state.weatherByRegion, [regionId]: targetWeather },
+    weatherTimerMs: WEATHER_DURATION_MS,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🌦️ 定向召唤成功！【${reg.name}】天气已切换为「${wMeta.icon}${wMeta.name}」（-35星尘）！`
+    ),
+  };
+}
+
+export function trackRoutePokemon(
+  state: GameState,
+  routeId: string,
+  speciesId: number,
+  requiredWeather?: WeatherType
+): GameState {
+  const route = ROUTE_MAP[routeId];
+  if (!route) return state;
+  const unlocked =
+    isRegionUnlocked(state, route.regionId) &&
+    getRegionBadges(state, route.regionId) >= route.requiredBadges;
+  if (!unlocked) {
+    return {
+      ...state,
+      logs: pushLog(
+        state.logs,
+        'system',
+        `⚠️ 尚未解锁【${REGION_MAP[route.regionId]?.name ?? route.regionId} · ${route.name}】（需 ${route.requiredBadges} 枚徽章）。`
+      ),
+    };
+  }
+  let next = travelToRoute(state, routeId);
+  next = setHuntingTarget(next, speciesId);
+  if (requiredWeather && next.weatherByRegion[route.regionId] !== requiredWeather) {
+    if (next.stardust >= 35) {
+      next = summonExactWeather(next, route.regionId, requiredWeather);
+    } else {
+      next = {
+        ...next,
+        logs: pushLog(
+          next.logs,
+          'system',
+          `🎯 已前往【${route.name}】追踪【${POKEDEX[speciesId]?.name ?? speciesId}】（需要「${WEATHER_META[requiredWeather].name}」天气，星尘满35可一键定向召唤）`
+        ),
+      };
+    }
+  }
+  return next;
 }
 
 export function setHuntingTarget(state: GameState, speciesId: number | null): GameState {

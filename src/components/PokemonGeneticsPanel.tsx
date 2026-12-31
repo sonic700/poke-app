@@ -10,6 +10,7 @@ export interface PokemonGeneticsPanelProps {
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onResetEvs: (uid: string) => void;
+  onToggleEvLock?: (uid: string) => void;
 }
 
 type StatIdx = 0 | 1 | 2 | 3 | 4 | 5;
@@ -78,6 +79,7 @@ export function PokemonGeneticsPanel({
   onUseVitamin,
   onMaxEvStat,
   onResetEvs,
+  onToggleEvLock,
 }: PokemonGeneticsPanelProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -123,6 +125,14 @@ export function PokemonGeneticsPanel({
           <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-bold text-emerald-200 tabular-nums shrink-0">
             EV {totalEv}/{MAX_TOTAL_EV}
           </span>
+          {mon.evLocked && (
+            <span
+              title="已锁定野生战斗EV获取（手动喂药正常）"
+              className="px-1 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/55 text-[8.5px] font-black text-amber-200 shrink-0 leading-none"
+            >
+              🔒EV
+            </span>
+          )}
         </div>
 
         <button
@@ -137,6 +147,20 @@ export function PokemonGeneticsPanel({
       {/* Expanded genetics & training view */}
       {expanded && (
         <div className="border-t border-white/10 px-2 py-2 flex flex-col gap-2">
+          {/* 1-tap Wild EV lock toggle */}
+          <button
+            type="button"
+            disabled={!onToggleEvLock}
+            onClick={() => onToggleEvLock?.(mon.uid)}
+            className={`w-full py-1.5 px-2.5 rounded-lg border text-[9.5px] font-black flex items-center justify-center gap-1 transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed ${
+              mon.evLocked
+                ? 'bg-amber-400/18 hover:bg-amber-400/28 border-amber-400/60 text-amber-100'
+                : 'bg-slate-900/80 hover:bg-slate-800/90 border-white/15 text-slate-200'
+            }`}
+          >
+            {mon.evLocked ? '🔒 已锁野生EV（喂药正常）' : '🔓 野生EV开启（点此锁定）'}
+          </button>
+
           {/* 6-row compact IV / EV table */}
           <div className="flex flex-col gap-1">
             <div className="grid grid-cols-[40px_24px_1fr_auto] items-center gap-1 px-1 text-[8.5px] font-bold text-slate-400">
@@ -295,6 +319,7 @@ export function PokemonGeneticsPanel({
               type="button"
               disabled={!canResetEvs}
               onClick={() => onResetEvs(mon.uid)}
+              title="清空全部努力值（重置后将自动锁定野生EV获取，防止误刷）"
               className={`py-1.5 px-2 rounded-lg text-[9.5px] font-black border transition shrink-0 ${
                 canResetEvs
                   ? 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/45 text-rose-100'

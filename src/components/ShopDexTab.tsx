@@ -33,8 +33,10 @@ import type {
   CelebrityGiftKind,
   GameState,
   HeldItemId,
+  RaidJumpTarget,
   RegionId,
   UpgradeId,
+  WeatherType,
 } from '../types/game';
 import { CandyFactoryPanel } from './CandyFactoryPanel';
 import { CelebrityDexPanel } from './CelebrityDexPanel';
@@ -68,6 +70,8 @@ interface ShopDexTabProps {
   onResetSave: () => void;
   onSimulateOffline: () => void;
   onTravelRoute?: (routeId: string) => void;
+  onTrackPokemon?: (routeId: string, speciesId: number, requiredWeather?: WeatherType) => void;
+  onOpenRaids?: (target?: RaidJumpTarget) => void;
   onOpenTrainerCard?: () => void;
   onToggleRegionLock?: () => void;
   onGiftCelebrity?: (celebId: string, giftKind: CelebrityGiftKind) => void;
@@ -102,6 +106,8 @@ export function ShopDexTab({
   onResetSave,
   onSimulateOffline,
   onTravelRoute,
+  onTrackPokemon,
+  onOpenRaids,
   onOpenTrainerCard,
   onToggleRegionLock,
   onGiftCelebrity,
@@ -868,6 +874,8 @@ export function ShopDexTab({
           speciesId={detailSpeciesId}
           onClose={() => setDetailSpeciesId(null)}
           onTravelRoute={onTravelRoute}
+          onTrackPokemon={onTrackPokemon}
+          onOpenRaids={onOpenRaids}
         />
       )}
     </div>
