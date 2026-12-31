@@ -28,6 +28,8 @@ interface MapTabProps {
   onBuyTokens: (coins: number) => void;
   onSpinSlots: (bet: 10 | 50 | 100) => { reels: string[]; payout: number; isJackpot: boolean; message: string } | null;
   onRedeemPrize: (prizeId: string) => void;
+  onStartExpedition?: (routeId: string, partyUids: string[]) => void;
+  onClaimExpedition?: (runId: string) => void;
 }
 
 export function MapTab({
@@ -43,6 +45,8 @@ export function MapTab({
   onBuyTokens,
   onSpinSlots,
   onRedeemPrize,
+  onStartExpedition,
+  onClaimExpedition,
 }: MapTabProps) {
   const [subTab, setSubTab] = useState<'routes' | 'safari' | 'underground' | 'casino'>('routes');
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
@@ -115,6 +119,8 @@ export function MapTab({
           onDigTile={onDigTile}
           onNextLayer={onNextUndergroundLayer}
           onReviveFossil={onReviveFossil}
+          onStartExpedition={onStartExpedition}
+          onClaimExpedition={onClaimExpedition}
         />
       ) : subTab === 'casino' ? (
         <GameCornerPanel

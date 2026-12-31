@@ -8,6 +8,7 @@ import { ShopDexTab } from './components/ShopDexTab';
 import { StarterPickerModal } from './components/StarterPickerModal';
 import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
 import { TeamTab } from './components/TeamTab';
+import { TrainerCardModal } from './components/TrainerCardModal';
 import { ALL_MISSIONS } from './data/missions';
 import {
   activateBerry,
@@ -59,15 +60,28 @@ import {
 import { buyHeldItem, equipHeldItem } from './engine/heldItems';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
 import { enterSafariZone, safariAction } from './engine/safari';
-import { advanceUndergroundLayer, digUndergroundTile, reviveFossil } from './engine/underground';
+import {
+  advanceUndergroundLayer,
+  claimUndergroundExpedition,
+  digUndergroundTile,
+  reviveFossil,
+  startUndergroundExpedition,
+} from './engine/underground';
 import {
   abandonPausedShiny,
   computeOfflineProgress,
   startGymBattle,
   startLegendaryRaid,
+  startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
 } from './engine/simulation';
+import {
+  TRAINER_AVATARS,
+  TRAINER_BORDERS,
+  selectTrainerAvatar,
+  selectTrainerBorder,
+} from './engine/trainerCard';
 import {
   playBallShakeSfx,
   playCatchSuccessSfx,
@@ -111,6 +125,7 @@ export default function App() {
   const [teamSubTab, setTeamSubTab] = useState<'team' | 'mega' | 'daycare' | 'trade'>('team');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [trainerCardOpen, setTrainerCardOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
 
   // Multi-mirror GitHub OTA auto-update state
@@ -269,6 +284,10 @@ export default function App() {
 
   const totalDex = countTotalDex(state);
   const levelCap = getCurrentLevelCap(state);
+  const activeAvatar =
+    TRAINER_AVATARS.find((a) => a.id === state.trainerProfile?.avatarId) ?? TRAINER_AVATARS[0];
+  const activeBorder =
+    TRAINER_BORDERS.find((b) => b.id === state.trainerProfile?.borderId) ?? TRAINER_BORDERS[0];
 
   const missionItems = useMemo<MissionViewItem[]>(() => {
     const claimedSet = new Set(state.claimedMissions ?? []);
@@ -346,6 +365,11 @@ export default function App() {
   };
 
   const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
+    if (target.kind === 'tower') {
+      setState((prev) => startBattleTowerRun(prev));
+      setActiveTab('raids');
+      return;
+    }
     if (target.kind === 'gym') {
       setState((prev) => startGymBattle(prev, target.id));
     } else if (target.kind === 'raid_legendary') {
@@ -384,13 +408,21 @@ export default function App() {
           style={{ paddingTop: 'max(var(--safe-top), 10px)' }}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-b from-red-500 via-red-500 to-white border-2 border-slate-900 flex items-center justify-center shrink-0">
-                <div className="w-2.5 h-2.5 rounded-full bg-white border-2 border-slate-900" />
+            <button
+              type="button"
+              onClick={() => setTrainerCardOpen(true)}
+              aria-label="打开训练家名片"
+              className={`flex items-center gap-2 min-w-0 rounded-xl border ${activeBorder.borderClass} ${activeBorder.glowClass} bg-black/25 hover:bg-white/5 px-1.5 py-1 text-left transition active:scale-[0.98]`}
+            >
+              <div
+                className="w-7 h-7 rounded-full border border-white/25 flex items-center justify-center shrink-0 text-sm leading-none"
+                style={{ background: activeAvatar.bg }}
+              >
+                {activeAvatar.icon}
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-black text-white truncate flex items-center gap-1.5">
-                  <span>{state.trainerName}</span>
+                  <span className="truncate">{state.trainerName}</span>
                   <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 border border-amber-400/45 text-[9px] text-amber-200 tabular-nums shrink-0">
                     上限 Lv.{levelCap}
                   </span>
@@ -404,7 +436,7 @@ export default function App() {
                   <span>🏅{state.defeatedGymIds.length}</span>
                 </div>
               </div>
-            </div>
+            </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -617,6 +649,15 @@ export default function App() {
               onBuyTokens={(coins) => setState((prev) => buyGameCornerTokens(prev, coins))}
               onSpinSlots={handleSpinSlots}
               onRedeemPrize={(pid) => setState((prev) => redeemGameCornerPrize(prev, pid))}
+              onStartExpedition={(routeId, partyUids) =>
+                setState((prev) => startUndergroundExpedition(prev, routeId, partyUids))
+              }
+              onClaimExpedition={(runId) =>
+                setState((prev) => {
+                  const res = claimUndergroundExpedition(prev, runId);
+                  return res ? res.state : prev;
+                })
+              }
             />
           )}
 
@@ -657,6 +698,10 @@ export default function App() {
               }}
               onStartMegaRaid={(rid) => {
                 setState((prev) => startWeatherMegaRaid(prev, rid));
+                setActiveTab('adventure');
+              }}
+              onStartShinyRaid={(rid) => {
+                setState((prev) => startShinyRaid(prev, rid));
                 setActiveTab('adventure');
               }}
               onBuyRaidTicket={() => setState((prev) => buyRaidTicket(prev))}
@@ -705,6 +750,17 @@ export default function App() {
               onResetSave={() => setState(resetGameState())}
               onSimulateOffline={() =>
                 setState((prev) => computeOfflineProgress(prev, 3600)?.nextState ?? prev)
+              }
+              onTravelRoute={(rid) => {
+                setState((prev) => travelToRoute(prev, rid));
+                setActiveTab('adventure');
+              }}
+              onOpenTrainerCard={() => setTrainerCardOpen(true)}
+              onToggleRegionLock={() =>
+                setState((prev) => ({
+                  ...prev,
+                  hardcoreRegionLock: !prev.hardcoreRegionLock,
+                }))
               }
             />
           )}
@@ -772,6 +828,16 @@ export default function App() {
               setActiveTab('adventure');
             }}
             onChallengeTarget={handleChallengeAdvisorTarget}
+          />
+        )}
+
+        {/* Trainer Card & Achievements Modal */}
+        {trainerCardOpen && (
+          <TrainerCardModal
+            state={state}
+            onClose={() => setTrainerCardOpen(false)}
+            onSelectAvatar={(id) => setState((prev) => selectTrainerAvatar(prev, id))}
+            onSelectBorder={(id) => setState((prev) => selectTrainerBorder(prev, id))}
           />
         )}
 

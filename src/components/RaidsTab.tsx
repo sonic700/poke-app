@@ -6,6 +6,7 @@ import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { getDailyFeaturedRaids } from '../engine/missions';
+import { getDailyShinyRaids } from '../engine/shinyRaids';
 import {
   computeCaptureChancePct,
   getRegionBadges,
@@ -22,6 +23,7 @@ interface RaidsTabProps {
   state: GameState;
   onStartLegendaryRaid: (raidId: string, tier?: number) => void;
   onStartMegaRaid: (raidId: string) => void;
+  onStartShinyRaid?: (raidId: string) => void;
   onBuyRaidTicket: () => void;
   onSummonWeather: (regionId: RegionId) => void;
   onStartTower: () => void;
@@ -60,6 +62,7 @@ export function RaidsTab({
   state,
   onStartLegendaryRaid,
   onStartMegaRaid,
+  onStartShinyRaid,
   onBuyRaidTicket,
   onSummonWeather,
   onStartTower,
@@ -75,6 +78,7 @@ export function RaidsTab({
   const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
   const kalosCleared = state.clearedRegions.includes('kalos');
   const dailyFeatured = getDailyFeaturedRaids();
+  const dailyShinyRaids = getDailyShinyRaids();
   const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
   const shinyBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.shinyBoostRaidId);
   const partyRule = validateBossParty(state);
@@ -150,6 +154,46 @@ export function RaidsTab({
               </div>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Daily Shiny Theme Raid Strip */}
+      <section className="rounded-2xl p-2.5 bg-gradient-to-r from-fuchsia-950/55 via-slate-900 to-amber-950/55 border border-fuchsia-400/40">
+        <div className="text-[10.5px] font-black text-fuchsia-200 mb-1.5">
+          ✨ 今日高闪主题团战（25% 闪光率！）
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {dailyShinyRaids.map((raid) => {
+            const sp = POKEDEX[raid.speciesId];
+            const reg = REGION_MAP[raid.regionId];
+            const canFight = partyRule.ok && state.raidTickets >= raid.ticketCost;
+            return (
+              <div
+                key={raid.id}
+                className="p-1.5 rounded-xl bg-black/45 border border-fuchsia-400/30 flex flex-col items-center text-center gap-0.5 min-w-0"
+              >
+                <PokemonSprite speciesId={raid.speciesId} shiny size={42} />
+                <div className="text-[10px] font-black text-white truncate max-w-full">
+                  {sp?.name}
+                </div>
+                <div className="text-[8.5px] text-slate-300 tabular-nums leading-tight">
+                  Lv.{raid.level} · {reg.name.replace('地区', '')}
+                </div>
+                <button
+                  type="button"
+                  disabled={!canFight}
+                  onClick={() => onStartShinyRaid?.(raid.id)}
+                  className={`mt-1 w-full py-1 px-1 rounded-lg text-[8.5px] font-black transition active:scale-95 ${
+                    canFight
+                      ? 'bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950'
+                      : 'bg-white/6 text-slate-500'
+                  }`}
+                >
+                  ✨ 讨伐({raid.ticketCost}券)
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 

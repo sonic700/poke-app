@@ -1,15 +1,83 @@
-import { POKEDEX } from '../data/pokedex';
+import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
+import { computePokemonStats } from './stats';
 import type {
   CandyFactoryState,
   GameState,
   HeldItemId,
   LogEntry,
   OwnedPokemon,
+  PokemonType,
+  UndergroundExpeditionRun,
   UndergroundState,
   UndergroundTile,
 } from '../types/game';
+
+export const EXPEDITION_MAX_SLOTS = 2;
+
+export interface ExpeditionRouteDef {
+  id: string;
+  name: string;
+  icon: string;
+  durationMs: number;
+  preferredTypes: PokemonType[];
+  minPower: number;
+  rewardPreview: string;
+  coinBase: number;
+  stardustBase: number;
+}
+
+export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
+  {
+    id: 'exp_fossil',
+    name: '浅层化石脉',
+    icon: '🦴',
+    durationMs: 300_000,
+    preferredTypes: ['rock', 'ground'],
+    minPower: 120,
+    rewardPreview: '随机化石 + 金币/星尘',
+    coinBase: 600,
+    stardustBase: 45,
+  },
+  {
+    id: 'exp_item',
+    name: '晶洞道具坑',
+    icon: '🎒',
+    durationMs: 600_000,
+    preferredTypes: ['steel', 'electric', 'psychic'],
+    minPower: 250,
+    rewardPreview: '携带道具 + 金币/星尘',
+    coinBase: 1200,
+    stardustBase: 85,
+  },
+  {
+    id: 'exp_candy',
+    name: '深渊糖果窟',
+    icon: '🍬',
+    durationMs: 1_200_000,
+    preferredTypes: ['fairy', 'grass', 'bug'],
+    minPower: 400,
+    rewardPreview: '神奇糖果 + 经验糖果 + 星尘',
+    coinBase: 2200,
+    stardustBase: 150,
+  },
+  {
+    id: 'exp_relic',
+    name: '秘境神石坑',
+    icon: '💠',
+    durationMs: 1_800_000,
+    preferredTypes: ['dragon', 'ghost', 'dark'],
+    minPower: 650,
+    rewardPreview: '至尊宝石 + 稀有道具 + 大量星尘',
+    coinBase: 3600,
+    stardustBase: 260,
+  },
+];
+
+export const EXPEDITION_ROUTE_MAP: Record<string, ExpeditionRouteDef> = Object.fromEntries(
+  EXPEDITION_ROUTES.map((r) => [r.id, r])
+);
 
 export const UNDERGROUND_MAX_ENERGY = 12;
 export const UNDERGROUND_REGEN_MS = 90_000;
@@ -139,6 +207,7 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
     fossils,
     totalDigs,
     totalRevived,
+    expeditions: Array.isArray(raw?.expeditions) ? raw.expeditions : [],
   };
 }
 
@@ -568,4 +637,278 @@ export function reviveFossil(
     wasNewDex,
     wasFusion,
   };
+}
+
+function getPokemonTypes(mon: OwnedPokemon): PokemonType[] {
+  if (mon.megaId && MEGA_FORMS[mon.megaId]) {
+    return MEGA_FORMS[mon.megaId].types;
+  }
+  return POKEDEX[mon.speciesId]?.types ?? [];
+}
+
+export function getExpeditionBusyUids(state: GameState): Set<string> {
+  const busy = new Set<string>(state.partyUids ?? []);
+  for (const uid of state.daycare?.slotUids ?? []) {
+    busy.add(uid);
+  }
+  for (const run of state.underground?.expeditions ?? []) {
+    for (const uid of run.partyUids) {
+      busy.add(uid);
+    }
+  }
+  return busy;
+}
+
+export function countPreferredTypeMatches(
+  mons: OwnedPokemon[],
+  preferredTypes: PokemonType[]
+): number {
+  let count = 0;
+  for (const mon of mons) {
+    const types = getPokemonTypes(mon);
+    if (types.some((t) => preferredTypes.includes(t))) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function pickIdleExpeditionTeam(
+  state: GameState,
+  routeId: string,
+  maxCount = 3
+): OwnedPokemon[] {
+  const route = EXPEDITION_ROUTE_MAP[routeId];
+  if (!route) return [];
+  const busy = getExpeditionBusyUids(state);
+  const idle = state.collection.filter((mon) => !busy.has(mon.uid));
+  const powerByUid = new Map<string, number>();
+  for (const mon of idle) {
+    powerByUid.set(mon.uid, computePokemonStats(mon).power);
+  }
+  const scored = [...idle].sort((a, b) => {
+    const aMatch = getPokemonTypes(a).some((t) => route.preferredTypes.includes(t)) ? 1 : 0;
+    const bMatch = getPokemonTypes(b).some((t) => route.preferredTypes.includes(t)) ? 1 : 0;
+    if (aMatch !== bMatch) return bMatch - aMatch;
+    return (powerByUid.get(b.uid) ?? 0) - (powerByUid.get(a.uid) ?? 0);
+  });
+  return scored.slice(0, Math.max(1, Math.min(3, maxCount)));
+}
+
+export function startUndergroundExpedition(
+  state: GameState,
+  routeId: string,
+  partyUids: string[],
+  now: number = Date.now()
+): GameState {
+  const route = EXPEDITION_ROUTE_MAP[routeId];
+  if (!route) return state;
+
+  const ug = normalizeUndergroundState(state.underground);
+  const existingRuns = ug.expeditions ?? [];
+  if (existingRuns.length >= EXPEDITION_MAX_SLOTS) {
+    return state;
+  }
+
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const busy = getExpeditionBusyUids(state);
+  const validUids: string[] = [];
+  const seen = new Set<string>();
+
+  for (const uid of partyUids) {
+    if (validUids.length >= 3) break;
+    if (!uid || seen.has(uid)) continue;
+    if (!byUid.has(uid)) continue;
+    if (busy.has(uid)) continue;
+    seen.add(uid);
+    validUids.push(uid);
+  }
+
+  if (validUids.length < 1) {
+    return state;
+  }
+
+  const newRun: UndergroundExpeditionRun = {
+    id: nextUid('exp'),
+    routeId: route.id,
+    partyUids: validUids,
+    startedAt: now,
+    durationMs: route.durationMs,
+    elapsedMs: 0,
+    completed: false,
+  };
+
+  const logText = `🧭 地下远征出发！【${route.name}】（${validUids.length}只）预计 ${Math.round(
+    route.durationMs / 60_000
+  )} 分钟后归来！`;
+
+  return {
+    ...state,
+    underground: {
+      ...ug,
+      expeditions: [...existingRuns, newRun],
+    },
+    logs: pushLog(state.logs, 'system', logText, now),
+  };
+}
+
+export function advanceUndergroundExpeditions(
+  state: GameState,
+  deltaMs: number
+): GameState {
+  const runs = state.underground?.expeditions;
+  if (!runs || runs.length === 0) {
+    return state;
+  }
+  const safeDelta = Math.max(0, Number.isFinite(deltaMs) ? deltaMs : 0);
+  if (safeDelta === 0) {
+    return state;
+  }
+
+  let changed = false;
+  const nextRuns = runs.map((run) => {
+    if (run.completed) return run;
+    const nextElapsed = Math.min(run.durationMs, run.elapsedMs + safeDelta);
+    const nextCompleted = nextElapsed >= run.durationMs;
+    if (nextElapsed === run.elapsedMs && nextCompleted === run.completed) {
+      return run;
+    }
+    changed = true;
+    return {
+      ...run,
+      elapsedMs: nextElapsed,
+      completed: nextCompleted,
+    };
+  });
+
+  if (!changed) {
+    return state;
+  }
+
+  return {
+    ...state,
+    underground: {
+      ...state.underground,
+      expeditions: nextRuns,
+    },
+  };
+}
+
+export function claimUndergroundExpedition(
+  state: GameState,
+  runId: string,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; summary: string } | null {
+  const ug = normalizeUndergroundState(state.underground);
+  const runs = ug.expeditions ?? [];
+  const run = runs.find((r) => r.id === runId);
+  if (!run || !run.completed) {
+    return null;
+  }
+
+  const route = EXPEDITION_ROUTE_MAP[run.routeId];
+  if (!route) {
+    return null;
+  }
+
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const assignedMons = run.partyUids
+    .map((uid) => byUid.get(uid))
+    .filter((p): p is OwnedPokemon => Boolean(p));
+
+  const matchCount = countPreferredTypeMatches(assignedMons, route.preferredTypes);
+  const typeBonus = 1 + matchCount * 0.25;
+  const totalPower = assignedMons.reduce(
+    (sum, mon) => sum + computePokemonStats(mon).power,
+    0
+  );
+  const powerBonus = totalPower >= route.minPower ? 1.15 : 1.0;
+  const mult = typeBonus * powerBonus;
+
+  const coinsGained = Math.round((route.coinBase + ug.layer * 180) * mult);
+  const stardustGained = Math.round((route.stardustBase + ug.layer * 10) * mult);
+
+  const nextFossils: Record<string, number> = { ...ug.fossils };
+  const nextHeldItems: Partial<Record<HeldItemId, number>> = {
+    ...(state.heldItems ?? {}),
+  };
+  const baseCandy = normalizeCandyFactoryState(state.candyFactory);
+
+  let rareCandiesGained = 0;
+  let expCandiesGained = 0;
+  let gemsGained = 0;
+  const fossilsFound: string[] = [];
+  const itemsFound: string[] = [];
+
+  switch (route.id) {
+    case 'exp_fossil': {
+      const fossilCount = matchCount >= 2 || rng() < 0.35 * typeBonus ? 2 : 1;
+      for (let i = 0; i < fossilCount; i += 1) {
+        const def = FOSSIL_DEFS[safeRandIndex(FOSSIL_DEFS.length, rng)];
+        nextFossils[def.id] = (nextFossils[def.id] ?? 0) + 1;
+        fossilsFound.push(def.name);
+      }
+      break;
+    }
+    case 'exp_item': {
+      const itemCount = matchCount >= 2 && rng() < 0.5 ? 2 : 1;
+      for (let i = 0; i < itemCount; i += 1) {
+        const itemId = HELD_ITEM_POOL[safeRandIndex(HELD_ITEM_POOL.length, rng)];
+        nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) + 1;
+        itemsFound.push(HELD_ITEM_NAMES[itemId]);
+      }
+      break;
+    }
+    case 'exp_candy': {
+      rareCandiesGained = 1 + (matchCount >= 1 && rng() < 0.45 * typeBonus ? 1 : 0);
+      expCandiesGained = 2 + matchCount;
+      break;
+    }
+    case 'exp_relic': {
+      gemsGained = 1 + (matchCount >= 2 && rng() < 0.45 ? 1 : 0);
+      const itemId = HELD_ITEM_POOL[safeRandIndex(HELD_ITEM_POOL.length, rng)];
+      nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) + 1;
+      itemsFound.push(HELD_ITEM_NAMES[itemId]);
+      break;
+    }
+    default:
+      break;
+  }
+
+  const parts: string[] = [];
+  if (gemsGained > 0) parts.push(`至尊宝石 ×${gemsGained}`);
+  if (fossilsFound.length > 0) parts.push(`化石【${fossilsFound.join('、')}】`);
+  if (itemsFound.length > 0) parts.push(`道具【${itemsFound.join('、')}】`);
+  if (rareCandiesGained > 0) parts.push(`神奇糖果 ×${rareCandiesGained}`);
+  if (expCandiesGained > 0) parts.push(`经验糖果 ×${expCandiesGained}`);
+  if (stardustGained > 0) parts.push(`星尘 +${stardustGained}`);
+  if (coinsGained > 0) parts.push(`金币 +${coinsGained}`);
+
+  const summary = parts.join('、');
+  const logText = `🎁 远征归来！【${route.name}】收获：${summary}！`;
+
+  const nextState: GameState = {
+    ...state,
+    coins: (state.coins ?? 0) + coinsGained,
+    stardust: (state.stardust ?? 0) + stardustGained,
+    supremeGems: (state.supremeGems ?? 0) + gemsGained,
+    heldItems: nextHeldItems,
+    candyFactory:
+      rareCandiesGained > 0 || expCandiesGained > 0
+        ? {
+            ...baseCandy,
+            rareCandies: baseCandy.rareCandies + rareCandiesGained,
+            expCandies: baseCandy.expCandies + expCandiesGained,
+          }
+        : baseCandy,
+    underground: {
+      ...ug,
+      fossils: nextFossils,
+      expeditions: runs.filter((r) => r.id !== runId),
+    },
+    logs: pushLog(state.logs, 'system', logText, now),
+  };
+
+  return { state: nextState, summary };
 }

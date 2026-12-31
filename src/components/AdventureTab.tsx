@@ -1,9 +1,11 @@
 import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { useState } from 'react';
+import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
+import { getMoonPhaseState } from '../engine/moonCycle';
 import { getActiveBerryLabel, getPartyPokemon } from '../engine/simulation';
 import {
   computeCaptureChancePct,
@@ -81,9 +83,17 @@ export function AdventureTab({
   const levelCap = getCurrentLevelCap(state);
   const nextGym = getNextUndefeatedGym(state);
   const berryLabel = getActiveBerryLabel(state);
-  const shinyPct = (computeShinyChance(state, state.activeRegionId) * 100).toFixed(2);
+  const moon = getMoonPhaseState();
+  const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
   const farmRates = estimateFarmingRates(state);
   const shinyAura = getShinyDexBonus(state);
+  const enemyAbility = enemy ? getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId) : null;
+  const playerAbility =
+    activeMon && activeStats
+      ? getPokemonAbility(activeMon.speciesId, activeStats.types, activeMon.megaId)
+      : null;
+  const enemyStatus = battle?.enemyStatus ?? null;
+  const playerStatus = battle?.playerStatus ?? null;
 
   const playerHp = battle?.partyHp[activeSlot] ?? activeStats?.maxHp ?? 100;
   const playerMaxHp = battle?.partyMaxHp[activeSlot] ?? activeStats?.maxHp ?? 100;
@@ -122,9 +132,19 @@ export function AdventureTab({
               {region.name} · {route.name}
             </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-400 tabular-nums">
+          <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400 tabular-nums">
             <span style={{ color: weatherMeta.color }} className="font-bold">
               {weatherMeta.icon} {weatherMeta.name}·剩{weatherMinLeft}分
+            </span>
+            <span
+              title={moon.bonusText}
+              className={`px-1 py-[0.5px] rounded border font-bold ${
+                moon.shinyMult > 1
+                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                  : 'bg-white/5 border-white/10 text-slate-300'
+              }`}
+            >
+              {moon.icon} {moon.phaseName}{moon.shinyMult > 1 ? '·✨×1.5' : ''}
             </span>
             <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
             <span className="text-amber-300">✨{shinyPct}%</span>
@@ -265,6 +285,27 @@ export function AdventureTab({
                     {TYPE_META[t].name}
                   </span>
                 ))}
+                {enemyAbility && (
+                  <span
+                    title={enemyAbility.desc}
+                    className="px-1 py-[0.5px] rounded bg-sky-500/18 border border-sky-400/40 text-sky-200 text-[8px] font-bold"
+                  >
+                    特性:{enemyAbility.name}
+                  </span>
+                )}
+                {enemyStatus && (
+                  <span
+                    title={STATUS_META[enemyStatus].desc}
+                    className="px-1 py-[0.5px] rounded border text-[8px] font-black"
+                    style={{
+                      color: STATUS_META[enemyStatus].color,
+                      borderColor: `${STATUS_META[enemyStatus].color}80`,
+                      backgroundColor: `${STATUS_META[enemyStatus].color}24`,
+                    }}
+                  >
+                    {STATUS_META[enemyStatus].icon}{STATUS_META[enemyStatus].name}
+                  </span>
+                )}
                 <span className="text-[8.5px] text-slate-400 ml-auto">{enemy.tag}</span>
               </div>
               <div className="mt-1.5 h-2 rounded-full bg-slate-900/90 overflow-hidden border border-white/10">
@@ -430,6 +471,27 @@ export function AdventureTab({
                     {TYPE_META[t].name}
                   </span>
                 ))}
+                {playerAbility && (
+                  <span
+                    title={playerAbility.desc}
+                    className="px-1 py-[0.5px] rounded bg-sky-500/18 border border-sky-400/40 text-sky-200 text-[8px] font-bold"
+                  >
+                    特性:{playerAbility.name}
+                  </span>
+                )}
+                {playerStatus && (
+                  <span
+                    title={STATUS_META[playerStatus].desc}
+                    className="px-1 py-[0.5px] rounded border text-[8px] font-black"
+                    style={{
+                      color: STATUS_META[playerStatus].color,
+                      borderColor: `${STATUS_META[playerStatus].color}80`,
+                      backgroundColor: `${STATUS_META[playerStatus].color}24`,
+                    }}
+                  >
+                    {STATUS_META[playerStatus].icon}{STATUS_META[playerStatus].name}
+                  </span>
+                )}
                 {state.buddyUid === activeMon.uid && (
                   <span className="px-1 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8px] font-bold">
                     ⭐搭档+30%EXP

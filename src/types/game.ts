@@ -117,7 +117,16 @@ export interface EnemyUnit {
   tag: string;
 }
 
-export type BattleKind = 'wild' | 'gym' | 'league' | 'raid_legendary' | 'raid_mega' | 'elite';
+export type StatusCondition = 'burn' | 'paralyze' | 'poison' | 'freeze' | 'sleep';
+
+export type BattleKind =
+  | 'wild'
+  | 'gym'
+  | 'league'
+  | 'raid_legendary'
+  | 'raid_mega'
+  | 'raid_shiny'
+  | 'elite';
 
 export interface ActiveBattle {
   id: string;
@@ -126,7 +135,10 @@ export interface ActiveBattle {
   routeId?: string;
   gymId?: string;
   raidId?: string;
+  shinyRaidId?: string;
   eliteChallengeId?: string;
+  playerStatus?: StatusCondition | null;
+  enemyStatus?: StatusCondition | null;
   /** Multi-Pokémon queue for Gym / League battles */
   enemyQueue: EnemyUnit[];
   enemyIndex: number;
@@ -287,6 +299,16 @@ export interface UndergroundTile {
   claimed?: boolean;
 }
 
+export interface UndergroundExpeditionRun {
+  id: string;
+  routeId: string;
+  partyUids: string[];
+  startedAt: number;
+  durationMs: number;
+  elapsedMs: number;
+  completed: boolean;
+}
+
 export interface UndergroundState {
   energy: number;
   energyCooldownMs: number;
@@ -295,6 +317,12 @@ export interface UndergroundState {
   fossils: Record<string, number>;
   totalDigs: number;
   totalRevived: number;
+  expeditions?: UndergroundExpeditionRun[];
+}
+
+export interface TrainerProfileState {
+  avatarId: string;
+  borderId: string;
 }
 
 export interface CandyFactoryState {
@@ -318,6 +346,8 @@ export interface GameCornerState {
 export interface GameState {
   version: number;
   trainerName: string;
+  trainerProfile?: TrainerProfileState;
+  hardcoreRegionLock?: boolean;
   starterChosen?: boolean;
   startedAt: number;
   lastTickAt: number;

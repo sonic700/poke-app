@@ -32,6 +32,7 @@ import type {
   UpgradeId,
 } from '../types/game';
 import { CandyFactoryPanel } from './CandyFactoryPanel';
+import { PokedexDetailModal } from './PokedexDetailModal';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
 interface ShopDexTabProps {
@@ -55,6 +56,9 @@ interface ShopDexTabProps {
   onImportSave: (code: string) => boolean;
   onResetSave: () => void;
   onSimulateOffline: () => void;
+  onTravelRoute?: (routeId: string) => void;
+  onOpenTrainerCard?: () => void;
+  onToggleRegionLock?: () => void;
 }
 
 export function ShopDexTab({
@@ -78,10 +82,14 @@ export function ShopDexTab({
   onImportSave,
   onResetSave,
   onSimulateOffline,
+  onTravelRoute,
+  onOpenTrainerCard,
+  onToggleRegionLock,
 }: ShopDexTabProps) {
   const [sub, setSub] = useState<'shop' | 'factory' | 'dex' | 'settings'>('shop');
   const [dexRegion, setDexRegion] = useState<RegionId>('kanto');
   const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
+  const [detailSpeciesId, setDetailSpeciesId] = useState<number | null>(null);
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(state.trainerName);
@@ -357,13 +365,26 @@ export function ShopDexTab({
       {/* ===== 721 REGIONAL POKEDEX ===== */}
       {sub === 'dex' && (
         <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-black text-white">
-              全国图鉴 {totalDex.caught}/721 · ✨闪光 {totalDex.shiny}
-            </span>
-            <span className="text-[10px] text-amber-300 font-bold">
-              集齐单地区 → 该地区闪光率 ×2!
-            </span>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-black text-white">
+                全国图鉴 {totalDex.caught}/721 · ✨闪光 {totalDex.shiny}
+              </div>
+              <div className="text-[9.5px] text-amber-300 font-bold">
+                集齐单地区 → 该地区闪光率 ×2!
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenTrainerCard?.()}
+              className="px-2 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[10px] font-black text-amber-200 shrink-0 active:scale-95"
+            >
+              🪪 训练家名片
+            </button>
+          </div>
+
+          <div className="text-[9.5px] text-sky-300/90 font-semibold">
+            点击任意宝可梦查看出没路线/进化链
           </div>
 
           <div className="grid grid-cols-3 gap-1">
@@ -419,9 +440,11 @@ export function ShopDexTab({
               const shinyCaught = Boolean(rec?.shinyCaught);
               const sp = POKEDEX[id];
               return (
-                <div
+                <button
                   key={id}
-                  className={`p-1 rounded-xl border flex flex-col items-center ${
+                  type="button"
+                  onClick={() => setDetailSpeciesId(id)}
+                  className={`p-1 rounded-xl border flex flex-col items-center transition active:scale-95 hover:border-sky-400/60 ${
                     shinyCaught
                       ? 'bg-amber-400/15 border-amber-400/60'
                       : caught
@@ -438,7 +461,7 @@ export function ShopDexTab({
                   <span className="text-[8px] text-slate-300 truncate max-w-full leading-tight">
                     {caught ? sp?.name : `#${id}`}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -477,6 +500,21 @@ export function ShopDexTab({
                 修改名称
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => onOpenTrainerCard?.()}
+              className="w-full py-2 rounded-xl bg-amber-400/18 border border-amber-400/50 text-[11px] font-black text-amber-200 active:scale-95"
+            >
+              🪪 查看训练家名片 & 48 徽章墙
+            </button>
+            <label className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-200">
+              <span>🔒 硬核地区锁宠（通卡洛斯前仅限本地区宠出战）</span>
+              <input
+                type="checkbox"
+                checked={Boolean(state.hardcoreRegionLock)}
+                onChange={() => onToggleRegionLock?.()}
+              />
+            </label>
           </section>
 
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
@@ -695,6 +733,15 @@ export function ShopDexTab({
             {saveMsg && <div className="text-[10px] text-amber-200">{saveMsg}</div>}
           </section>
         </>
+      )}
+
+      {detailSpeciesId !== null && (
+        <PokedexDetailModal
+          state={state}
+          speciesId={detailSpeciesId}
+          onClose={() => setDetailSpeciesId(null)}
+          onTravelRoute={onTravelRoute}
+        />
       )}
     </div>
   );

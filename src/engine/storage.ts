@@ -41,6 +41,8 @@ export function createInitialGameState(now = Date.now()): GameState {
   const base: GameState = {
     version: 1,
     trainerName: '真新镇训练家',
+    trainerProfile: { avatarId: 'red', borderId: 'classic' },
+    hardcoreRegionLock: false,
     starterChosen: false,
     startedAt: now,
     lastTickAt: now,
@@ -157,6 +159,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       fossils: {},
       totalDigs: 0,
       totalRevived: 0,
+      expeditions: [],
     },
     candyFactory: {
       speedLevel: 0,
@@ -223,6 +226,8 @@ export function loadGameState(): GameState {
     const merged: GameState = {
       ...fresh,
       ...parsed,
+      trainerProfile: parsed.trainerProfile ?? { avatarId: 'red', borderId: 'classic' },
+      hardcoreRegionLock: Boolean(parsed.hardcoreRegionLock),
       starterChosen: parsed.starterChosen ?? true,
       pinnedPartyUids: Array.isArray(parsed.pinnedPartyUids)
         ? parsed.pinnedPartyUids.filter((id): id is string => typeof id === 'string')
@@ -284,6 +289,9 @@ export function loadGameState(): GameState {
         ...(parsed.underground ?? {}),
         grid: Array.isArray(parsed.underground?.grid) ? parsed.underground.grid : [],
         fossils: { ...(parsed.underground?.fossils ?? {}) },
+        expeditions: Array.isArray(parsed.underground?.expeditions)
+          ? parsed.underground.expeditions
+          : [],
       },
       candyFactory: {
         ...fresh.candyFactory,
@@ -333,6 +341,8 @@ export function importSaveCode(code: string): GameState | null {
     const merged: GameState = {
       ...fresh,
       ...parsed,
+      trainerProfile: parsed.trainerProfile ?? { avatarId: 'red', borderId: 'classic' },
+      hardcoreRegionLock: Boolean(parsed.hardcoreRegionLock),
       starterChosen: parsed.starterChosen ?? true,
       pinnedPartyUids: Array.isArray(parsed.pinnedPartyUids)
         ? parsed.pinnedPartyUids.filter((id): id is string => typeof id === 'string')
@@ -394,6 +404,9 @@ export function importSaveCode(code: string): GameState | null {
         ...(parsed.underground ?? {}),
         grid: Array.isArray(parsed.underground?.grid) ? parsed.underground.grid : [],
         fossils: { ...(parsed.underground?.fossils ?? {}) },
+        expeditions: Array.isArray(parsed.underground?.expeditions)
+          ? parsed.underground.expeditions
+          : [],
       },
       candyFactory: {
         ...fresh.candyFactory,

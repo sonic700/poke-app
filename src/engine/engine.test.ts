@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getPokemonAbility } from '../data/abilities';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
@@ -32,11 +33,19 @@ import {
   registerCapture,
   startGymBattle,
   startLegendaryRaid,
+  startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
   buildEnemyUnit,
   WEATHER_DURATION_MS,
 } from './simulation';
+import { getMoonPhaseState } from './moonCycle';
+import { getDailyShinyRaids } from './shinyRaids';
+import {
+  getUnlockedBorderIds,
+  selectTrainerAvatar,
+  selectTrainerBorder,
+} from './trainerCard';
 import {
   awardBattleEvs,
   getIvSummary,
@@ -56,6 +65,7 @@ import {
   computeShinyChance,
   getCurrentLevelCap,
   isRegionUnlocked,
+  isSpeciesAllowedByRegionLock,
   RAID_TIER_CONFIG,
   validateBossParty,
 } from './stats';
@@ -113,10 +123,13 @@ import {
 } from './heldItems';
 import { enterSafariZone, safariAction } from './safari';
 import {
+  advanceUndergroundExpeditions,
   advanceUndergroundLayer,
+  claimUndergroundExpedition,
   digUndergroundTile,
   ensureUndergroundGrid,
   reviveFossil,
+  startUndergroundExpedition,
 } from './underground';
 import {
   canWonderTradePokemon,
@@ -1057,5 +1070,145 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
     s = applyOptimalParty(s, ['b_squirtle', 'b_bulba', 'b_mankey', 'b_nidoran', 'b_machop', 'b_poliwag']);
     expect(s.partyUids).toContain('garde_pin');
+  });
+
+  it('supports v3.1.0 Moon Cycle, Abilities/Status, Daily Shiny Raids, Underground Expeditions, Trainer Card & Battle Tower Advisor', () => {
+    // 1. Moon Cycle (30m day/night + 2h 4-phase moon window)
+    const night = getMoonPhaseState(30 * 60_000);
+    expect(night.isNight).toBe(true);
+    expect(night.duskBallBoost).toBe(true);
+    const fullMoon = getMoonPhaseState(60 * 60_000);
+    expect(fullMoon.phase).toBe('full_moon');
+    expect(fullMoon.shinyMult).toBe(1.5);
+
+    // 2. Abilities & Status Conditions
+    expect(getPokemonAbility(94, ['ghost', 'poison']).id).toBe('levitate');
+    expect(getPokemonAbility(134, ['water']).id).toBe('water_absorb');
+    const groundVsLev = calculateDamage(
+      { speciesId: 76, types: ['ground'], attack: 200, spAttack: 100, level: 80 },
+      { types: ['poison'], defense: 100, spDefense: 100, abilityId: 'levitate' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(groundVsLev.damage).toBe(0);
+
+    const waterVsAbsorb = calculateDamage(
+      { speciesId: 9, types: ['water'], attack: 100, spAttack: 200, level: 80 },
+      { types: ['water'], defense: 100, spDefense: 100, abilityId: 'water_absorb' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(waterVsAbsorb.damage).toBe(0);
+
+    const fireVsFlash = calculateDamage(
+      { speciesId: 6, types: ['fire'], attack: 100, spAttack: 200, level: 80 },
+      { types: ['fire'], defense: 100, spDefense: 100, abilityId: 'flash_fire' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(fireVsFlash.damage).toBe(0);
+
+    const normalAtk = calculateDamage(
+      { speciesId: 68, types: ['fighting'], attack: 220, spAttack: 80, level: 80 },
+      { types: ['normal'], defense: 100, spDefense: 100 },
+      'clear',
+      1,
+      () => 0.5
+    );
+    const burnedAtk = calculateDamage(
+      { speciesId: 68, types: ['fighting'], attack: 220, spAttack: 80, level: 80, status: 'burn' },
+      { types: ['normal'], defense: 100, spDefense: 100 },
+      'clear',
+      1,
+      () => 0.5
+    );
+    const gutsBurnedAtk = calculateDamage(
+      { speciesId: 68, types: ['fighting'], attack: 220, spAttack: 80, level: 80, status: 'burn', abilityId: 'guts' },
+      { types: ['normal'], defense: 100, spDefense: 100 },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(burnedAtk.damage).toBeLessThan(normalAtk.damage);
+    expect(gutsBurnedAtk.damage).toBeGreaterThan(normalAtk.damage);
+
+    const fireNormal = calculateDamage(
+      { speciesId: 6, types: ['fire'], attack: 100, spAttack: 200, level: 80 },
+      { types: ['normal'], defense: 100, spDefense: 100 },
+      'clear',
+      1,
+      () => 0.5
+    );
+    const fireVsThickFat = calculateDamage(
+      { speciesId: 6, types: ['fire'], attack: 100, spAttack: 200, level: 80 },
+      { types: ['normal'], defense: 100, spDefense: 100, abilityId: 'thick_fat' },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(fireVsThickFat.damage).toBeLessThan(fireNormal.damage);
+
+    // 3. Daily Shiny Raids (3 distinct per day, 25% shiny chance)
+    const dailyShinies = getDailyShinyRaids(Date.UTC(2026, 11, 31, 10, 0, 0));
+    expect(dailyShinies).toHaveLength(3);
+    expect(new Set(dailyShinies.map((r) => r.id)).size).toBe(3);
+    let s = createInitialGameState(1000);
+    s = { ...s, raidTickets: 5 };
+    const sr = startShinyRaid(s, dailyShinies[0].id, () => 0.1, 2000);
+    expect(sr.battle?.kind).toBe('raid_shiny');
+    expect(sr.battle?.enemyQueue[0].shiny).toBe(true);
+
+    // 4. Underground Expeditions
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'exp_idle_1', speciesId: 76, level: 40, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+    s = startUndergroundExpedition(s, 'exp_fossil', ['exp_idle_1'], 2000);
+    expect(s.underground.expeditions).toHaveLength(1);
+    expect(s.underground.expeditions![0].completed).toBe(false);
+    s = advanceUndergroundExpeditions(s, 300_000);
+    expect(s.underground.expeditions![0].completed).toBe(true);
+    const claimed = claimUndergroundExpedition(s, s.underground.expeditions![0].id, () => 0.5, 5000);
+    expect(claimed).not.toBeNull();
+    expect(claimed!.state.underground.expeditions).toHaveLength(0);
+
+    // 5. Trainer Card
+    expect(getUnlockedBorderIds(s)).toContain('classic');
+    const champState = {
+      ...s,
+      clearedRegions: ['kanto' as const],
+      raidTierCleared: { raid_articuno: 5 },
+    };
+    const unlocked = getUnlockedBorderIds(champState);
+    expect(unlocked).toContain('kanto_gold');
+    expect(unlocked).toContain('elite_crimson');
+    const profiled = selectTrainerBorder(selectTrainerAvatar(champState, 'cynthia'), 'elite_crimson');
+    expect(profiled.trainerProfile?.avatarId).toBe('cynthia');
+    expect(profiled.trainerProfile?.borderId).toBe('elite_crimson');
+
+    // 6. Battle Tower Advisor & Hardcore Region Lock
+    const targets = listAdvisorTargets(s);
+    const towerTargets = targets.filter((t) => t.kind === 'tower');
+    expect(towerTargets.length).toBeGreaterThanOrEqual(6);
+
+    const lockedState = {
+      ...s,
+      hardcoreRegionLock: true,
+      collection: [
+        ...s.collection,
+        { uid: 'non_kanto', speciesId: 282, level: 90, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+    };
+    expect(isSpeciesAllowedByRegionLock(lockedState, 25)).toBe(true);
+    expect(isSpeciesAllowedByRegionLock(lockedState, 282)).toBe(false);
+    const brock = targets.find((t) => t.kind === 'gym')!;
+    const optLocked = findOptimalPartyForTarget(lockedState, brock);
+    expect(optLocked.optimalPartyUids).not.toContain('non_kanto');
   });
 });

@@ -1,9 +1,11 @@
+import type { AbilityId } from '../data/abilities';
 import { BALLS } from '../data/items';
 import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
 import { getEliteBonuses } from './eliteTiers';
+import { getMoonPhaseState } from './moonCycle';
 import type {
   BallId,
   GameState,
@@ -11,6 +13,7 @@ import type {
   OwnedPokemon,
   PokemonType,
   RegionId,
+  StatusCondition,
   StatTuple,
   WeatherType,
 } from '../types/game';
@@ -108,6 +111,13 @@ export function applyPrimalAbilityMult(
   return { mult: 1 };
 }
 
+export function isSpeciesAllowedByRegionLock(state: GameState, speciesId: number): boolean {
+  if (!state.hardcoreRegionLock || state.clearedRegions.includes('kalos')) return true;
+  const reg = REGION_MAP[state.activeRegionId];
+  if (!reg) return true;
+  return speciesId >= reg.dexStart && speciesId <= reg.dexEnd;
+}
+
 export function validateBossParty(state: GameState): {
   ok: boolean;
   legendaryCount: number;
@@ -141,6 +151,17 @@ export function validateBossParty(state: GameState): {
       megaCount,
       reason: `Mega/原始超出上限（${megaCount}/1），请仅保留 1 只再战!`,
     };
+  }
+  if (state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')) {
+    const hasForeign = party.some((p) => !isSpeciesAllowedByRegionLock(state, p.speciesId));
+    if (hasForeign) {
+      return {
+        ok: false,
+        legendaryCount,
+        megaCount,
+        reason: '硬核地区锁宠已开启，请仅使用当前地区宝可梦出战！',
+      };
+    }
   }
   return { ok: true, legendaryCount, megaCount };
 }
@@ -288,7 +309,11 @@ export function countTotalDex(state: GameState): { caught: number; shiny: number
   return { caught, shiny, total: 721 };
 }
 
-export function computeShinyChance(state: GameState, regionId: RegionId): number {
+export function computeShinyChance(
+  state: GameState,
+  regionId: RegionId,
+  options?: { moonNow?: number }
+): number {
   // Authentic base 1/2048 shiny odds!
   let chance = 1 / 2048;
   const charmLv = state.upgrades.shiny_charm ?? 0;
@@ -300,6 +325,9 @@ export function computeShinyChance(state: GameState, regionId: RegionId): number
     chance *= 2.0;
   }
   chance *= getEliteBonuses(state).shinyMult;
+  if (options?.moonNow !== undefined) {
+    chance *= getMoonPhaseState(options.moonNow).shinyMult;
+  }
   return Math.min(0.32, chance);
 }
 
@@ -318,12 +346,15 @@ export function computeCaptureChancePct(
   state: GameState,
   speciesId: number,
   ballId: BallId,
-  options: { isRaid?: boolean; weather?: WeatherType; shiny?: boolean } = {}
+  options: { isRaid?: boolean; weather?: WeatherType; shiny?: boolean; isNight?: boolean } = {}
 ): number {
   if (ballId === 'master') return 100;
   const sp = POKEDEX[speciesId];
   let ballMult = CALIBRATED_BALL_MULT[ballId] ?? BALLS[ballId].multiplier;
-  if (ballId === 'dusk' && (options.isRaid || (options.weather && options.weather !== 'clear'))) {
+  if (
+    ballId === 'dusk' &&
+    (options.isRaid || options.isNight || (options.weather && options.weather !== 'clear'))
+  ) {
     ballMult = 3.0;
   }
   if (ballId === 'timer' && options.isRaid) {
@@ -357,12 +388,16 @@ export function calculateDamage(
     attack: number;
     spAttack?: number;
     level: number;
+    abilityId?: AbilityId;
+    status?: StatusCondition | null;
   },
   defender: {
     types: PokemonType[];
     defense: number;
     spDefense?: number;
     megaId?: string | null;
+    abilityId?: AbilityId;
+    status?: StatusCondition | null;
   },
   weather: WeatherType,
   extraMult = 1.0,
@@ -392,15 +427,92 @@ export function calculateDamage(
     picked.move.category === 'special'
       ? (attacker.spAttack ?? attacker.attack)
       : attacker.attack;
-  const defStat =
+  let defStat =
     picked.move.category === 'special'
       ? (defender.spDefense ?? defender.defense)
       : defender.defense;
 
+  // Defender ability immunities
+  if (defender.abilityId === 'levitate' && picked.move.type === 'ground') {
+    return {
+      damage: 0,
+      mult: 0,
+      moveName: picked.move.name,
+      attackType: picked.move.type,
+      isCrit: false,
+      drainPct: 0,
+      blockedText: '🎈 飘浮免疫了地面招式!',
+    };
+  }
+  if (defender.abilityId === 'water_absorb' && picked.move.type === 'water') {
+    return {
+      damage: 0,
+      mult: 0,
+      moveName: picked.move.name,
+      attackType: picked.move.type,
+      isCrit: false,
+      drainPct: 0,
+      blockedText: '💧 储水吸收了水招!',
+    };
+  }
+  if (defender.abilityId === 'flash_fire' && picked.move.type === 'fire') {
+    return {
+      damage: 0,
+      mult: 0,
+      moveName: picked.move.name,
+      attackType: picked.move.type,
+      isCrit: false,
+      drainPct: 0,
+      blockedText: '🔥 引火吸收了火招!',
+    };
+  }
+  if (defender.abilityId === 'volt_absorb' && picked.move.type === 'electric') {
+    return {
+      damage: 0,
+      mult: 0,
+      moveName: picked.move.name,
+      attackType: picked.move.type,
+      isCrit: false,
+      drainPct: 0,
+      blockedText: '⚡ 蓄电吸收了电招!',
+    };
+  }
+
+  let modExtraMult = extraMult;
+  // Defender mitigations
+  if (defender.abilityId === 'thick_fat' && (picked.move.type === 'fire' || picked.move.type === 'ice')) {
+    modExtraMult *= 0.5;
+  }
+  if (defender.abilityId === 'intimidate' && picked.move.category === 'physical') {
+    modExtraMult *= 0.85;
+  }
+  if (defender.abilityId === 'marvel_scale' && defender.status) {
+    defStat *= 1.25;
+  }
+
+  // Attacker boosts / burn penalty
+  if (attacker.abilityId === 'huge_power' && picked.move.category === 'physical') {
+    modExtraMult *= 1.35;
+  }
+  if (attacker.abilityId === 'technician' && picked.move.power <= 85) {
+    modExtraMult *= 1.25;
+  }
+  if (attacker.abilityId === 'guts' && attacker.status && picked.move.category === 'physical') {
+    modExtraMult *= 1.3;
+  }
+  if (
+    attacker.status === 'burn' &&
+    picked.move.category === 'physical' &&
+    attacker.abilityId !== 'guts'
+  ) {
+    modExtraMult *= 0.75;
+  }
+
   // Exact official Gen 6 damage formula
   const lv = Math.max(1, attacker.level);
   const base = (((2 * lv) / 5 + 2) * picked.move.power * (offStat / Math.max(1, defStat))) / 50 + 2;
-  const stab = attacker.types.includes(picked.move.type) ? 1.5 : 1.0;
+  const hasStab = attacker.types.includes(picked.move.type);
+  const stab = hasStab ? (attacker.abilityId === 'adaptability' ? 2.0 : 1.5) : 1.0;
   const critChance = 0.0625 + (picked.move.critBonus ?? 0);
   const isCrit = rng() < critChance;
   const critMult = isCrit ? 1.5 : 1.0;
@@ -410,7 +522,7 @@ export function calculateDamage(
   const rand = 0.85 + rng() * 0.15;
 
   const damage =
-    eff === 0 ? 0 : Math.max(1, Math.round(base * stab * critMult * eff * wMult * rand * extraMult));
+    eff === 0 ? 0 : Math.max(1, Math.round(base * stab * critMult * eff * wMult * rand * modExtraMult));
 
   return {
     damage,

@@ -112,6 +112,7 @@ function renderTargetKindBadge(kind: AdvisorTarget['kind']): string {
   if (kind === 'gym') return '道馆/联盟';
   if (kind === 'raid_legendary') return '传说团战';
   if (kind === 'raid_mega') return 'Mega团战';
+  if (kind === 'tower') return '对战塔';
   return '巅峰挑战';
 }
 
@@ -263,6 +264,13 @@ export function TacticalAdvisorModal({
       .filter((n): n is string => Boolean(n));
   }, [state.pinnedPartyUids, monByUid]);
 
+  const regionLockBanner =
+    state.hardcoreRegionLock && !state.clearedRegions.includes('kalos') ? (
+      <div className="rounded-xl border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[10px] font-bold text-amber-200 leading-snug">
+        🔒 硬核地区锁宠已开启：当前仅编入本地区宝可梦
+      </div>
+    ) : null;
+
   const pinnedBanner =
     (state.pinnedPartyUids ?? []).length > 0 && pinnedNames.length > 0 ? (
       <div className="rounded-xl border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[10px] font-bold text-amber-200 leading-snug">
@@ -275,13 +283,15 @@ export function TacticalAdvisorModal({
     let leg = 0;
     let mega = 0;
     let elite = 0;
+    let tower = 0;
     for (const t of targets) {
       if (t.kind === 'gym') gym += 1;
       else if (t.kind === 'raid_legendary') leg += 1;
       else if (t.kind === 'raid_mega') mega += 1;
       else if (t.kind === 'elite') elite += 1;
+      else if (t.kind === 'tower') tower += 1;
     }
-    return { gym, leg, mega, elite };
+    return { gym, leg, mega, elite, tower };
   }, [targets]);
 
   const categoryPills: Array<{ kind: AdvisorTarget['kind']; label: string }> = [
@@ -289,6 +299,7 @@ export function TacticalAdvisorModal({
     { kind: 'raid_legendary', label: `👑 传说(${categoryCounts.leg})` },
     { kind: 'raid_mega', label: `💎 Mega(${categoryCounts.mega})` },
     { kind: 'elite', label: `🏆 精英(${categoryCounts.elite})` },
+    { kind: 'tower', label: `🗼 对战塔(${categoryCounts.tower})` },
   ];
 
   const handleSelectCategory = (kind: AdvisorTarget['kind']) => {
@@ -314,7 +325,7 @@ export function TacticalAdvisorModal({
           </span>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 mb-1.5">
+        <div className="grid grid-cols-5 gap-1 mb-1.5">
           {categoryPills.map((pill) => {
             const active = targetCategory === pill.kind;
             return (
@@ -322,7 +333,7 @@ export function TacticalAdvisorModal({
                 key={pill.kind}
                 type="button"
                 onClick={() => handleSelectCategory(pill.kind)}
-                className={`py-1 px-0.5 rounded-lg text-[9px] font-black truncate transition active:scale-95 ${
+                className={`py-1 px-0.5 rounded-lg text-[8.5px] font-black truncate transition active:scale-95 ${
                   active
                     ? 'bg-sky-500/28 border border-sky-400/60 text-sky-100'
                     : 'bg-slate-950/70 border border-white/10 text-slate-400 hover:text-slate-200'
@@ -528,6 +539,7 @@ export function TacticalAdvisorModal({
           {activeTab === 'party' && (
             <>
               {targetSelectorBlock}
+              {regionLockBanner}
               {pinnedBanner}
 
               {optimalReport && effectiveTarget && (
@@ -692,6 +704,7 @@ export function TacticalAdvisorModal({
           {activeTab === 'train' && (
             <>
               {targetSelectorBlock}
+              {regionLockBanner}
               {pinnedBanner}
 
               {effectiveTarget && (

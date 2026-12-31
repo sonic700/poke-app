@@ -1,3 +1,4 @@
+import { getPokemonAbility } from '../data/abilities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { HELD_ITEMS } from '../data/heldItems';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
@@ -25,6 +26,7 @@ import {
   getNextUndefeatedGym,
   getRegionBadges,
   isRegionUnlocked,
+  isSpeciesAllowedByRegionLock,
   validateBossParty,
 } from './stats';
 
@@ -34,7 +36,7 @@ const DEFAULT_SIM_RUNS = 12;
 
 export interface AdvisorTarget {
   id: string;
-  kind: 'gym' | 'raid_legendary' | 'raid_mega' | 'elite';
+  kind: 'gym' | 'raid_legendary' | 'raid_mega' | 'elite' | 'tower';
   label: string;
   sublabel: string;
   regionId: RegionId;
@@ -561,6 +563,81 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
     });
   }
 
+  // 5. Battle Tower Milestone Targets (f10, f25, f50, f80, f150, f200)
+  const towerMilestones: Array<{
+    floor: number;
+    title: string;
+    regionId: RegionId;
+    hpMult: number;
+    team: Array<{ speciesId: number; megaId?: string }>;
+  }> = [
+    {
+      floor: 10,
+      title: '初阶守卫',
+      regionId: 'kanto',
+      hpMult: 1.15,
+      team: [{ speciesId: 18, megaId: 'mega_pidgeot' }, { speciesId: 94 }, { speciesId: 144 }],
+    },
+    {
+      floor: 25,
+      title: '进阶试炼',
+      regionId: 'kanto',
+      hpMult: 1.25,
+      team: [{ speciesId: 65, megaId: 'mega_alakazam' }, { speciesId: 145 }, { speciesId: 146 }],
+    },
+    {
+      floor: 50,
+      title: '霸主阶梯',
+      regionId: 'johto',
+      hpMult: 1.35,
+      team: [{ speciesId: 248, megaId: 'mega_tyranitar' }, { speciesId: 249 }, { speciesId: 250 }],
+    },
+    {
+      floor: 80,
+      title: '传奇关隘',
+      regionId: 'sinnoh',
+      hpMult: 1.45,
+      team: [{ speciesId: 445, megaId: 'mega_garchomp' }, { speciesId: 376 }, { speciesId: 373 }],
+    },
+    {
+      floor: 150,
+      title: '神话回廊',
+      regionId: 'sinnoh',
+      hpMult: 1.55,
+      team: [{ speciesId: 150, megaId: 'mega_mewtwo_y' }, { speciesId: 483 }, { speciesId: 484 }],
+    },
+    {
+      floor: 200,
+      title: '巅峰王座',
+      regionId: 'hoenn',
+      hpMult: 1.65,
+      team: [{ speciesId: 384, megaId: 'mega_rayquaza' }, { speciesId: 487 }, { speciesId: 718 }],
+    },
+  ];
+  const bestTowerFloor = state.battleTower?.bestFloor ?? 0;
+  for (const tm of towerMilestones) {
+    const tag = `对战塔·第${tm.floor}层`;
+    const enemies = tm.team.map((member) =>
+      buildEnemyUnitLocal(member.speciesId, tm.floor, tag, {
+        megaId: member.megaId ?? null,
+        hpMult: tm.hpMult,
+      })
+    );
+    const clearedSuffix = bestTowerFloor >= tm.floor ? ' · ✓已达成' : '';
+    targets.push({
+      id: `tower:f${tm.floor}`,
+      kind: 'tower',
+      label: `🗼 第${tm.floor}层 · ${tm.title}`,
+      sublabel: `3只代表首领 · Lv.${tm.floor}${clearedSuffix}`,
+      regionId: tm.regionId,
+      enemies,
+      timeLimitMs: 120_000,
+      isRaid: false,
+      unlocked: true,
+      bossLevel: tm.floor,
+    });
+  }
+
   return targets;
 }
 
@@ -600,6 +677,12 @@ export function simulateMatchupWinRate(
           : COMBAT_DIFFICULTY.gymEnemyDmg) * raidTierDmgMult;
 
   const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
+  const partyAbilities = party.map(
+    (p, idx) => getPokemonAbility(p.speciesId, partyStats[idx].types, p.megaId).id
+  );
+  const enemyAbilities = target.enemies.map(
+    (e) => getPokemonAbility(e.speciesId, e.types, e.megaId).id
+  );
   const partyMaxHp = partyStats.map((s) => s.maxHp);
   const totalPartyMaxHp = partyMaxHp.reduce((s, v) => s + v, 0);
 
@@ -671,12 +754,14 @@ export function simulateMatchupWinRate(
             attack: pStats.attack,
             spAttack: pStats.spAttack,
             level: activeMon.level,
+            abilityId: partyAbilities[activeSlot],
           },
           {
             types: activeEnemy.types,
             defense: activeEnemy.defense,
             spDefense: activeEnemy.spDefense,
             megaId: activeEnemy.megaId,
+            abilityId: enemyAbilities[enemyIndex],
           },
           weather,
           raidPowerMult * teamAssistMult * lifeOrbMult,
@@ -737,12 +822,14 @@ export function simulateMatchupWinRate(
             attack: activeEnemy.attack,
             spAttack: activeEnemy.spAttack,
             level: activeEnemy.level,
+            abilityId: enemyAbilities[enemyIndex],
           },
           {
             types: pStats.types,
             defense: pStats.defense,
             spDefense: pStats.spDefense,
             megaId: activeMon.megaId,
+            abilityId: partyAbilities[activeSlot],
           },
           weather,
           enemyDmgScale * rageMult,
@@ -798,13 +885,20 @@ export function findOptimalPartyForTarget(
 
   const currentParty = getActivePartyMons(state);
   const currentSim = simulateMatchupWinRate(state, currentParty, target, DEFAULT_SIM_RUNS);
+  const regionLockActive = Boolean(
+    state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')
+  );
   const daycareSet = new Set(state.daycare?.slotUids ?? []);
   const pinnedUids = (state.pinnedPartyUids ?? []).filter(
     (id) => state.partyUids.includes(id) && !daycareSet.has(id)
   );
   const pinnedSet = new Set(pinnedUids);
 
-  const eligibleCollection = state.collection.filter((p) => !daycareSet.has(p.uid));
+  const eligibleCollection = state.collection.filter(
+    (p) =>
+      !daycareSet.has(p.uid) &&
+      (!regionLockActive || pinnedSet.has(p.uid) || isSpeciesAllowedByRegionLock(state, p.speciesId))
+  );
   const byUid = new Map(eligibleCollection.map((p) => [p.uid, p]));
 
   const scored = eligibleCollection
@@ -1136,8 +1230,17 @@ export function buildTrainedTeamPlans(
     inCurrentParty: boolean;
   }
 
+  const regionLockActive = Boolean(
+    state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')
+  );
   const candidates: ProjectedCandidate[] = state.collection
-    .filter((mon) => !daycareSet.has(mon.uid))
+    .filter(
+      (mon) =>
+        !daycareSet.has(mon.uid) &&
+        (!regionLockActive ||
+          pinnedSet.has(mon.uid) ||
+          isSpeciesAllowedByRegionLock(state, mon.speciesId))
+    )
     .map((mon) => {
     const targetLevel = targetLevelFor(mon);
     const projectedSpeciesId = projectSpeciesAtLevel(mon.speciesId, targetLevel);
