@@ -1,10 +1,12 @@
 import { BALLS } from '../data/items';
 import { MEGA_FORMS, SPRITE_SHEETS } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import type { BallId } from '../types/game';
 
 interface PokemonSpriteProps {
   speciesId: number;
   megaId?: string | null;
+  formId?: string | null;
   shiny?: boolean;
   size?: number;
   flip?: boolean;
@@ -15,6 +17,7 @@ interface PokemonSpriteProps {
 export function PokemonSprite({
   speciesId,
   megaId,
+  formId,
   shiny = false,
   size = 64,
   flip = false,
@@ -78,15 +81,20 @@ export function PokemonSprite({
     row = Math.floor(offset / cols);
   }
 
+  const specialForm = !megaDef && formId ? SPECIAL_FORMS[formId] : undefined;
   const baseFilter = silhouette
     ? 'brightness(0) invert(0.18)'
     : isFallbackMega && fallbackGlow
       ? shiny
         ? `${fallbackGlow} drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
         : fallbackGlow
-      : shiny
-        ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
-        : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))';
+      : specialForm
+        ? shiny
+          ? `drop-shadow(0 0 8px ${specialForm.glowColor}) drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
+          : `drop-shadow(0 0 8px ${specialForm.glowColor})`
+        : shiny
+          ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
+          : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))';
 
   return (
     <div
@@ -115,6 +123,19 @@ export function PokemonSprite({
           }}
         >
           {fallbackBadge.text}
+        </span>
+      )}
+      {!isFallbackMega && specialForm && !silhouette && (
+        <span
+          className={`pointer-events-none absolute -bottom-0.5 -left-0.5 inline-flex items-center justify-center rounded-full border font-black leading-none shadow-sm ${specialForm.badgeClass}`}
+          style={{
+            minWidth: Math.max(13, Math.round(size * 0.24)),
+            height: Math.max(13, Math.round(size * 0.24)),
+            fontSize: Math.max(8, Math.round(size * 0.16)),
+            padding: '0 2px',
+          }}
+        >
+          {specialForm.badgeText}
         </span>
       )}
       {shiny && !silhouette && (

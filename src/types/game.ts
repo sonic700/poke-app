@@ -84,6 +84,8 @@ export interface OwnedPokemon {
   stars: number;
   /** Equipped Mega Stone ID (only 1 Mega allowed in active party of 6!) */
   megaId: string | null;
+  /** Active special form ID (Arceus plates, Kyurem fusions, Rotom appliances, etc.; does NOT use Mega slot!) */
+  formId?: string | null;
   /** Supreme Gem enhancement rank for Legendary Megas (0..5) */
   supremeRank: number;
   caughtAt: number;

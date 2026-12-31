@@ -2,6 +2,7 @@ import type { AbilityId } from '../data/abilities';
 import { BALLS } from '../data/items';
 import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
 import { getEliteBonuses } from './eliteTiers';
@@ -131,10 +132,25 @@ export function validateBossParty(state: GameState): {
     .slice(0, 6);
   let legendaryCount = 0;
   let megaCount = 0;
+  const seenSpecies = new Set<number>();
+  let dupSpeciesName: string | null = null;
   for (const p of party) {
     const sp = POKEDEX[p.speciesId];
     if (sp?.isLegendary || sp?.isMythical) legendaryCount += 1;
     if (p.megaId) megaCount += 1;
+    if (seenSpecies.has(p.speciesId)) {
+      dupSpeciesName = sp?.name ?? `#${p.speciesId}`;
+    } else {
+      seenSpecies.add(p.speciesId);
+    }
+  }
+  if (dupSpeciesName) {
+    return {
+      ok: false,
+      legendaryCount,
+      megaCount,
+      reason: `同种宝可梦每队限带 1 只（检测到多只【${dupSpeciesName}】，不可同时带 Mega 与普通同种）！`,
+    };
   }
   if (legendaryCount > 1) {
     return {
@@ -180,7 +196,7 @@ export interface ComputedPokemonStats {
 }
 
 export function expForLevel(level: number): number {
-  return Math.max(20, Math.round(18 * Math.pow(level, 2.05)));
+  return Math.max(45, Math.round(12 * Math.pow(level, 2.2) + 50 * level));
 }
 
 export function computePokemonStats(
@@ -190,9 +206,10 @@ export function computePokemonStats(
 ): ComputedPokemonStats {
   const sp = POKEDEX[p.speciesId] ?? POKEDEX[25];
   const mega = p.megaId ? MEGA_FORMS[p.megaId] : null;
-  const base = mega ? mega.stats : sp.stats;
-  const types = mega ? mega.types : sp.types;
-  const name = mega ? mega.name : sp.name;
+  const specialForm = !mega && p.formId ? SPECIAL_FORMS[p.formId] : null;
+  const base = mega ? mega.stats : specialForm ? specialForm.stats : sp.stats;
+  const types = mega ? mega.types : specialForm ? specialForm.types : sp.types;
+  const name = mega ? mega.name : specialForm ? specialForm.name : sp.name;
 
   const lv = Math.max(1, p.level);
   const iv = p.ivs ?? DEFAULT_IVS;
@@ -573,6 +590,7 @@ export function buildCounterParty(
   // while always preserving valid pinned party members FIRST!
   const chosen: string[] = [];
   const chosenSet = new Set<string>();
+  const usedSpecies = new Set<number>();
   let hasMega = false;
   let legCount = 0;
 
@@ -581,16 +599,18 @@ export function buildCounterParty(
     if (chosenSet.has(uid) || excludedSet.has(uid)) continue;
     const mon = byUid.get(uid);
     if (!mon) continue;
+    if (usedSpecies.has(mon.speciesId)) continue;
     const sp = POKEDEX[mon.speciesId];
     if (mon.megaId) hasMega = true;
     if (sp?.isLegendary || sp?.isMythical) legCount += 1;
     chosen.push(uid);
     chosenSet.add(uid);
+    usedSpecies.add(mon.speciesId);
   }
 
   for (const item of scored) {
     if (chosen.length >= 6) break;
-    if (chosenSet.has(item.p.uid)) continue;
+    if (chosenSet.has(item.p.uid) || usedSpecies.has(item.p.speciesId)) continue;
     const sp = POKEDEX[item.p.speciesId];
     const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
     const isMega = Boolean(item.p.megaId);
@@ -600,18 +620,20 @@ export function buildCounterParty(
     if (isLeg) legCount += 1;
     chosen.push(item.p.uid);
     chosenSet.add(item.p.uid);
+    usedSpecies.add(item.p.speciesId);
   }
-  // If we still have <6 after skipping extras, fill remaining ONLY with non-legendary non-mega mons
+  // If we still have <6 after skipping extras, fill remaining ONLY with non-legendary non-mega unique-species mons
   if (chosen.length < 6) {
     for (const item of scored) {
       if (chosen.length >= 6) break;
-      if (chosenSet.has(item.p.uid)) continue;
+      if (chosenSet.has(item.p.uid) || usedSpecies.has(item.p.speciesId)) continue;
       const sp = POKEDEX[item.p.speciesId];
       const isLeg = Boolean(sp?.isLegendary || sp?.isMythical);
       const isMega = Boolean(item.p.megaId);
       if (isLeg || isMega) continue;
       chosen.push(item.p.uid);
       chosenSet.add(item.p.uid);
+      usedSpecies.add(item.p.speciesId);
     }
   }
   // If still empty (e.g. player only owns legends/megas), allow whatever is owned

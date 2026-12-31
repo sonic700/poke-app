@@ -1,3 +1,4 @@
+import { SPECIAL_FORMS } from './specialForms';
 import type { PokemonType, StatusCondition } from '../types/game';
 
 export type AbilityId =
@@ -131,10 +132,15 @@ const SPECIES_ABILITY_MAP: Record<number, AbilityId> = {
 export function getPokemonAbility(
   speciesId: number,
   types: PokemonType[],
-  megaId?: string | null
+  megaId?: string | null,
+  formId?: string | null
 ): AbilityDef {
   if (megaId && MEGA_ABILITY_MAP[megaId]) {
     return ABILITIES[MEGA_ABILITY_MAP[megaId]];
+  }
+  const formOverride = formId ? SPECIAL_FORMS[formId]?.abilityOverride : undefined;
+  if (formOverride) {
+    return ABILITIES[formOverride];
   }
   const sig = SPECIES_ABILITY_MAP[speciesId];
   if (sig) return ABILITIES[sig];

@@ -2,6 +2,7 @@ import { getPokemonAbility } from '../data/abilities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { HELD_ITEMS } from '../data/heldItems';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
@@ -161,6 +162,7 @@ function getActivePartyMons(state: GameState): OwnedPokemon[] {
 
 function getDisplayName(mon: OwnedPokemon): string {
   if (mon.megaId && MEGA_FORMS[mon.megaId]) return MEGA_FORMS[mon.megaId].name;
+  if (mon.formId && SPECIAL_FORMS[mon.formId]) return SPECIAL_FORMS[mon.formId].name;
   return POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
 }
 
@@ -678,7 +680,7 @@ export function simulateMatchupWinRate(
 
   const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
   const partyAbilities = party.map(
-    (p, idx) => getPokemonAbility(p.speciesId, partyStats[idx].types, p.megaId).id
+    (p, idx) => getPokemonAbility(p.speciesId, partyStats[idx].types, p.megaId, p.formId).id
   );
   const enemyAbilities = target.enemies.map(
     (e) => getPokemonAbility(e.speciesId, e.types, e.megaId).id
@@ -911,6 +913,7 @@ export function findOptimalPartyForTarget(
   const isBossTarget = target.isRaid || target.kind === 'elite';
   const optimalParty: OwnedPokemon[] = [];
   const chosenSet = new Set<string>();
+  const usedSpecies = new Set<number>();
   let hasMega = false;
   let legendaryCount = 0;
 
@@ -918,22 +921,25 @@ export function findOptimalPartyForTarget(
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
     if (chosenSet.has(uid)) continue;
     const pinnedMon = byUid.get(uid);
-    if (!pinnedMon) continue;
+    if (!pinnedMon || usedSpecies.has(pinnedMon.speciesId)) continue;
     if (pinnedMon.megaId) hasMega = true;
     if (isLegendaryOrMythical(pinnedMon)) legendaryCount += 1;
     optimalParty.push(pinnedMon);
     chosenSet.add(uid);
+    usedSpecies.add(pinnedMon.speciesId);
   }
 
   for (const item of scored) {
     if (optimalParty.length >= MAX_PARTY_SIZE) break;
     if (chosenSet.has(item.p.uid) || pinnedSet.has(item.p.uid)) continue;
+    if (usedSpecies.has(item.p.speciesId)) continue;
     if (item.p.megaId && hasMega) continue;
-    if (isBossTarget && isLegendaryOrMythical(item.p) && legendaryCount >= 1) continue;
+    if (isLegendaryOrMythical(item.p) && legendaryCount >= 1) continue;
     if (item.p.megaId) hasMega = true;
     if (isLegendaryOrMythical(item.p)) legendaryCount += 1;
     optimalParty.push(item.p);
     chosenSet.add(item.p.uid);
+    usedSpecies.add(item.p.speciesId);
   }
   const optimalPartyUids = optimalParty.map((p) => p.uid);
   const optimalSim = simulateMatchupWinRate(state, optimalParty, target, DEFAULT_SIM_RUNS);
@@ -1268,10 +1274,10 @@ export function buildTrainedTeamPlans(
   });
 
   const candidateByUid = new Map(candidates.map((c) => [c.mon.uid, c]));
-  const isBossTarget = target.isRaid || target.kind === 'elite';
   const pickTeam = (ranked: ProjectedCandidate[]): ProjectedCandidate[] => {
     const picked: ProjectedCandidate[] = [];
     const pickedSet = new Set<string>();
+    const usedSpecies = new Set<number>();
     let hasMega = false;
     let legendaryCount = 0;
 
@@ -1279,22 +1285,25 @@ export function buildTrainedTeamPlans(
       if (picked.length >= MAX_PARTY_SIZE) break;
       if (pickedSet.has(uid)) continue;
       const pinnedCand = candidateByUid.get(uid);
-      if (!pinnedCand) continue;
+      if (!pinnedCand || usedSpecies.has(pinnedCand.projectedSpeciesId)) continue;
       if (pinnedCand.mon.megaId) hasMega = true;
       if (isLegendaryOrMythical(pinnedCand.mon)) legendaryCount += 1;
       picked.push(pinnedCand);
       pickedSet.add(uid);
+      usedSpecies.add(pinnedCand.projectedSpeciesId);
     }
 
     for (const item of ranked) {
       if (picked.length >= MAX_PARTY_SIZE) break;
       if (pickedSet.has(item.mon.uid) || pinnedSet.has(item.mon.uid)) continue;
+      if (usedSpecies.has(item.projectedSpeciesId) || usedSpecies.has(item.mon.speciesId)) continue;
       if (item.mon.megaId && hasMega) continue;
-      if (isBossTarget && isLegendaryOrMythical(item.mon) && legendaryCount >= 1) continue;
+      if (isLegendaryOrMythical(item.mon) && legendaryCount >= 1) continue;
       if (item.mon.megaId) hasMega = true;
       if (isLegendaryOrMythical(item.mon)) legendaryCount += 1;
       picked.push(item);
       pickedSet.add(item.mon.uid);
+      usedSpecies.add(item.projectedSpeciesId);
     }
     return picked;
   };
@@ -1409,36 +1418,35 @@ export function applyOptimalParty(
   const valid: string[] = [];
   let hasMega = false;
   let legendaryCount = 0;
-  const maxLegendaries = options?.maxLegendaries;
+  const usedSpecies = new Set<number>();
+  const maxLegendaries = options?.maxLegendaries ?? 1;
 
   for (const uid of pinnedUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
     if (seen.has(uid) || daycareSet.has(uid)) continue;
     const mon = byUid.get(uid);
-    if (!mon) continue;
+    if (!mon || usedSpecies.has(mon.speciesId)) continue;
     if (mon.megaId) hasMega = true;
     if (isLegendaryOrMythical(mon)) legendaryCount += 1;
     seen.add(uid);
     valid.push(uid);
+    usedSpecies.add(mon.speciesId);
   }
 
   for (const uid of partyUids) {
     if (valid.length >= MAX_PARTY_SIZE) break;
     if (seen.has(uid) || daycareSet.has(uid)) continue;
     const mon = byUid.get(uid);
-    if (!mon) continue;
+    if (!mon || usedSpecies.has(mon.speciesId)) continue;
     if (mon.megaId && hasMega) continue;
-    if (
-      typeof maxLegendaries === 'number' &&
-      isLegendaryOrMythical(mon) &&
-      legendaryCount >= maxLegendaries
-    ) {
+    if (isLegendaryOrMythical(mon) && legendaryCount >= maxLegendaries) {
       continue;
     }
     if (mon.megaId) hasMega = true;
     if (isLegendaryOrMythical(mon)) legendaryCount += 1;
     seen.add(uid);
     valid.push(uid);
+    usedSpecies.add(mon.speciesId);
   }
 
   if (valid.length === 0) return state;

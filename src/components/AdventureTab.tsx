@@ -2,6 +2,7 @@ import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Sw
 import { useState } from 'react';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
+import { POKEDEX } from '../data/pokedex';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
@@ -26,6 +27,8 @@ interface AdventureTabProps {
   onOpenMissions?: () => void;
   onOpenAdvisor?: () => void;
   onOpenWonderTrade?: () => void;
+  onOpenMegaStudio?: () => void;
+  onOpenTeamEvolve?: () => void;
   onToggleAutoBuyBalls?: () => void;
   onBuyBerry?: (berryId: BerryId, qty: number) => void;
   onBuyBall?: (ballId: BallId, qty: number) => void;
@@ -55,6 +58,8 @@ export function AdventureTab({
   onOpenMissions,
   onOpenAdvisor,
   onOpenWonderTrade,
+  onOpenMegaStudio,
+  onOpenTeamEvolve,
   onToggleAutoBuyBalls,
   onBuyBerry,
   onBuyBall,
@@ -87,10 +92,14 @@ export function AdventureTab({
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
   const farmRates = estimateFarmingRates(state);
   const shinyAura = getShinyDexBonus(state);
+  const readyEvoCount = state.collection.filter((p) => {
+    const evos = POKEDEX[p.speciesId]?.evolvesTo;
+    return Boolean(evos && evos.some((e) => p.level >= e.level));
+  }).length;
   const enemyAbility = enemy ? getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId) : null;
   const playerAbility =
     activeMon && activeStats
-      ? getPokemonAbility(activeMon.speciesId, activeStats.types, activeMon.megaId)
+      ? getPokemonAbility(activeMon.speciesId, activeStats.types, activeMon.megaId, activeMon.formId)
       : null;
   const enemyStatus = battle?.enemyStatus ?? null;
   const playerStatus = battle?.playerStatus ?? null;
@@ -198,23 +207,45 @@ export function AdventureTab({
         </div>
       </section>
 
-      {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Wonder Trade Shortcut */}
-      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
-        <span className="text-slate-300 font-bold truncate">
-          📊 <span className="text-amber-300">{farmRates.coinsPerHour.toLocaleString()}金/时</span> ·{' '}
-          <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span> ·{' '}
-          <span className="text-purple-200">✨+{shinyAura.bonusPct}%</span>
-        </span>
-        {onOpenWonderTrade && (
-          <button
-            type="button"
-            onClick={onOpenWonderTrade}
-            className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black flex items-center gap-1 shrink-0 active:scale-95"
-          >
-            <Globe className="w-2.5 h-2.5" />
-            奇迹交换({state.wonderTradeCharges ?? 5})
-          </button>
-        )}
+      {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Quick Shortcuts */}
+      <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/8 flex flex-col gap-1 text-[9.5px] tabular-nums">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-slate-300 font-bold truncate">
+            📊 <span className="text-amber-300">{farmRates.coinsPerHour.toLocaleString()}金/时</span> ·{' '}
+            <span className="text-sky-300">{farmRates.expPerHour.toLocaleString()}EXP/时</span> ·{' '}
+            <span className="text-purple-200">✨+{shinyAura.bonusPct}%</span>
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenTeamEvolve && readyEvoCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenTeamEvolve}
+                className="px-1.5 py-0.5 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 font-black active:scale-95 animate-pulse"
+              >
+                🌟进化({readyEvoCount})
+              </button>
+            )}
+            {onOpenMegaStudio && (
+              <button
+                type="button"
+                onClick={onOpenMegaStudio}
+                className="px-1.5 py-0.5 rounded-lg bg-purple-500/25 border border-purple-400/55 text-purple-200 font-black active:scale-95"
+              >
+                💎Mega({state.ownedMegaStones.length})
+              </button>
+            )}
+            {onOpenWonderTrade && (
+              <button
+                type="button"
+                onClick={onOpenWonderTrade}
+                className="px-1.5 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black flex items-center gap-0.5 active:scale-95"
+              >
+                <Globe className="w-2.5 h-2.5" />
+                交换({state.wonderTradeCharges ?? 5})
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
@@ -438,6 +469,7 @@ export function AdventureTab({
                 <PokemonSprite
                   speciesId={activeMon.speciesId}
                   megaId={activeMon.megaId}
+                  formId={activeMon.formId}
                   shiny={activeMon.shiny}
                   size={88}
                   flip
@@ -556,6 +588,7 @@ export function AdventureTab({
                 <PokemonSprite
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
+                  formId={mon.formId}
                   shiny={mon.shiny}
                   size={30}
                 />

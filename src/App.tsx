@@ -27,6 +27,7 @@ import {
   renameTrainer,
   setBuddyPokemon,
   summonRegionWeather,
+  switchPokemonForm,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -607,6 +608,14 @@ export default function App() {
                 setTeamSubTab('trade');
                 setActiveTab('team');
               }}
+              onOpenMegaStudio={() => {
+                setTeamSubTab('mega');
+                setActiveTab('team');
+              }}
+              onOpenTeamEvolve={() => {
+                setTeamSubTab('team');
+                setActiveTab('team');
+              }}
               onToggleAutoBuyBalls={() =>
                 setState((prev) =>
                   updateAutoCatch(prev, {
@@ -669,6 +678,7 @@ export default function App() {
               onToggleParty={(uid) => setState((prev) => togglePartyMember(prev, uid))}
               onSetBuddy={(uid) => setState((prev) => setBuddyPokemon(prev, uid))}
               onEquipMega={(uid, megaId) => setState((prev) => equipMegaStone(prev, uid, megaId))}
+              onSwitchForm={(uid, formId) => setState((prev) => switchPokemonForm(prev, uid, formId))}
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}

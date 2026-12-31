@@ -3,6 +3,7 @@ import { getPokemonAbility } from '../data/abilities';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
+import { SPECIAL_FORM_LIST, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
@@ -17,6 +18,7 @@ import {
   getMissionClaimKey,
   manualEvolvePokemon,
   setBuddyPokemon,
+  switchPokemonForm,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -63,6 +65,7 @@ import {
   computeCaptureChancePct,
   computePokemonStats,
   computeShinyChance,
+  expForLevel,
   getCurrentLevelCap,
   isRegionUnlocked,
   isSpeciesAllowedByRegionLock,
@@ -1210,5 +1213,101 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const brock = targets.find((t) => t.kind === 'gym')!;
     const optLocked = findOptimalPartyForTarget(lockedState, brock);
     expect(optLocked.optimalPartyUids).not.toContain('non_kanto');
+  });
+
+  it('enforces v3.1.1 slow-burn EXP curve and global 1-Legendary + 1-Mega + Species Clause party rules', () => {
+    // 1. Slower authentic EXP curve (~1.5-2x Poke'Catch Online pace)
+    expect(expForLevel(50)).toBeGreaterThan(60_000);
+    expect(expForLevel(100)).toBeGreaterThan(300_000);
+
+    // 2. Global 1-Legendary + Species Clause in togglePartyMember & validateBossParty
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'leg_1', speciesId: 144, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'leg_2', speciesId: 145, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'garde_mega', speciesId: 282, level: 60, exp: 0, shiny: false, stars: 1, megaId: 'mega_gardevoir', supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+        { uid: 'garde_norm', speciesId: 282, level: 55, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+    };
+
+    // Adding a 2nd Legendary automatically swaps out the 1st
+    s = togglePartyMember(s, 'leg_1');
+    expect(s.partyUids).toContain('leg_1');
+    s = togglePartyMember(s, 'leg_2');
+    expect(s.partyUids).toContain('leg_2');
+    expect(s.partyUids).not.toContain('leg_1');
+
+    // Adding Normal Gardevoir when Mega Gardevoir is on the team swaps out Mega Gardevoir (Species Clause!)
+    s = togglePartyMember(s, 'garde_mega');
+    expect(s.partyUids).toContain('garde_mega');
+    s = togglePartyMember(s, 'garde_norm');
+    expect(s.partyUids).toContain('garde_norm');
+    expect(s.partyUids).not.toContain('garde_mega');
+
+    // Direct duplicate species injection is rejected by validateBossParty
+    const dupState = { ...s, partyUids: ['garde_mega', 'garde_norm'] };
+    const dupCheck = validateBossParty(dupState);
+    expect(dupCheck.ok).toBe(false);
+    expect(dupCheck.reason).toContain('同种');
+  });
+
+  it('supports 35 authentic Gen 1-6 Special Forms (Arceus 17 plates, Kyurem, Origin Giratina, Deoxys, Hoopa, Shaymin, Keldeo, Meloetta, Therian Trio, Rotom 5) without occupying the Mega slot', () => {
+    expect(SPECIAL_FORM_LIST).toHaveLength(35);
+    expect(SPECIAL_FORMS_BY_SPECIES[493]).toHaveLength(17);
+    expect(SPECIAL_FORMS_BY_SPECIES[479]).toHaveLength(5);
+    expect(SPECIAL_FORMS_BY_SPECIES[386]).toHaveLength(3);
+    expect(SPECIAL_FORMS_BY_SPECIES[646]).toHaveLength(2);
+
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'arc_1', speciesId: 493, level: 80, exp: 0, shiny: false, stars: 1, megaId: null, formId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'sinnoh' as const, locked: false },
+        { uid: 'rotom_1', speciesId: 479, level: 70, exp: 0, shiny: false, stars: 1, megaId: null, formId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'sinnoh' as const, locked: false },
+        { uid: 'lando_1', speciesId: 645, level: 75, exp: 0, shiny: false, stars: 1, megaId: null, formId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'unova' as const, locked: false },
+        { uid: 'char_m', speciesId: 6, level: 75, exp: 0, shiny: false, stars: 1, megaId: 'mega_charizard_x', formId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+
+    // Switch Arceus to Fire Plate -> Fire type, normal stats retained
+    s = switchPokemonForm(s, 'arc_1', 'arceus_fire');
+    const arcMon = s.collection.find((p) => p.uid === 'arc_1')!;
+    const arcStats = computePokemonStats(arcMon);
+    expect(arcStats.types).toEqual(['fire']);
+    expect(arcStats.name).toBe('阿尔宙斯（火）');
+
+    // Switch Rotom to Wash Rotom -> Electric/Water + Levitate ability + boosted BST
+    const baseRotomPower = computePokemonStats(s.collection.find((p) => p.uid === 'rotom_1')!).power;
+    s = switchPokemonForm(s, 'rotom_1', 'rotom_wash');
+    const rotomMon = s.collection.find((p) => p.uid === 'rotom_1')!;
+    const rotomStats = computePokemonStats(rotomMon);
+    expect(rotomStats.types).toEqual(['electric', 'water']);
+    expect(rotomStats.power).toBeGreaterThan(baseRotomPower);
+    expect(getPokemonAbility(479, rotomStats.types, null, rotomMon.formId).id).toBe('levitate');
+
+    // Switch Landorus to Therian -> Intimidate ability override
+    s = switchPokemonForm(s, 'lando_1', 'landorus_therian');
+    const landoMon = s.collection.find((p) => p.uid === 'lando_1')!;
+    expect(getPokemonAbility(645, ['ground', 'flying'], null, landoMon.formId).id).toBe('intimidate');
+
+    // Special Form does NOT occupy the Mega slot!
+    s = togglePartyMember(s, 'char_m');
+    s = togglePartyMember(s, 'arc_1');
+    s = togglePartyMember(s, 'rotom_1');
+    const check = validateBossParty(s);
+    expect(check.ok).toBe(true);
+    expect(check.megaCount).toBe(1);
+
+    // Rejects mismatched species formId
+    const unchanged = switchPokemonForm(s, 'rotom_1', 'arceus_fire');
+    expect(unchanged.collection.find((p) => p.uid === 'rotom_1')?.formId).toBe('rotom_wash');
+
+    // Clearing formId restores base form
+    s = switchPokemonForm(s, 'arc_1', null);
+    expect(computePokemonStats(s.collection.find((p) => p.uid === 'arc_1')!).types).toEqual(['normal']);
   });
 });

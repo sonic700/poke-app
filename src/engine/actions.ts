@@ -1,6 +1,7 @@
 import { ALL_WEATHERS, BALLS, BERRIES, UPGRADES, upgradeCost, WEATHER_META } from '../data/items';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
 import type {
   AutoCatchSettings,
@@ -66,27 +67,95 @@ export function togglePartyMember(state: GameState, uid: string): GameState {
     };
   }
 
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const pinned = state.pinnedPartyUids ?? [];
+  const isLegMon = (m: { speciesId: number } | undefined) =>
+    Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));
+  const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+
   let nextParty = [...state.partyUids];
   let nextLogs = state.logs;
 
-  // Authentic Poke'Catch rule: Max 1 Mega Evolution in active team of 6!
+  // Global Species Clause: Max 1 Pokémon of the same speciesId per active team!
+  const existingSameSpecies = nextParty.find((pid) => byUid.get(pid)?.speciesId === mon.speciesId);
+  if (existingSameSpecies) {
+    if (pinned.includes(existingSameSpecies)) {
+      return {
+        ...state,
+        logs: pushLog(
+          state.logs,
+          'system',
+          `⚠️ 队伍中已锁定同种宝可梦【${monName}】（同种宝可梦每队限带 1 只，不可同时带 Mega 与普通同种）！`
+        ),
+      };
+    }
+    nextParty = nextParty.filter((id) => id !== existingSameSpecies);
+    nextLogs = pushLog(
+      nextLogs,
+      'system',
+      `🔄 同种宝可梦每队限带 1 只，已将原【${monName}】移回宝可梦箱。`
+    );
+  }
+
+  // Global Poke'Catch rule: Max 1 Mega Evolution in active team of 6!
   if (mon.megaId) {
-    const existingMega = nextParty.find((pid) => {
-      const m = state.collection.find((c) => c.uid === pid);
-      return Boolean(m?.megaId);
-    });
+    const existingMega = nextParty.find((pid) => Boolean(byUid.get(pid)?.megaId));
     if (existingMega) {
+      if (pinned.includes(existingMega)) {
+        return {
+          ...state,
+          logs: pushLog(
+            state.logs,
+            'system',
+            '⚠️ 队伍中已锁定 1 只 Mega 宝可梦，请先解锁再更换！'
+          ),
+        };
+      }
       nextParty = nextParty.filter((id) => id !== existingMega);
       nextLogs = pushLog(nextLogs, 'system', '💎 队伍最多携带 1 只 Mega 宝可梦，原 Mega 已自动移回宝可梦箱。');
     }
   }
 
+  // Global Poke'Catch rule: Max 1 Legendary/Mythical in active team of 6!
+  if (isLegMon(mon)) {
+    const existingLeg = nextParty.find((pid) => isLegMon(byUid.get(pid)));
+    if (existingLeg) {
+      if (pinned.includes(existingLeg)) {
+        return {
+          ...state,
+          logs: pushLog(
+            state.logs,
+            'system',
+            '⚠️ 队伍中已锁定 1 只传说/幻兽，请先解锁再更换！'
+          ),
+        };
+      }
+      nextParty = nextParty.filter((id) => id !== existingLeg);
+      nextLogs = pushLog(nextLogs, 'system', '👑 队伍最多携带 1 只传说/幻兽，原传说已自动移回宝可梦箱。');
+    }
+  }
+
   if (nextParty.length >= 6) {
-    nextParty = [...nextParty.slice(0, 5), uid];
+    let replaceIdx = -1;
+    for (let i = nextParty.length - 1; i >= 0; i -= 1) {
+      if (!pinned.includes(nextParty[i])) {
+        replaceIdx = i;
+        break;
+      }
+    }
+    if (replaceIdx < 0) {
+      return {
+        ...state,
+        logs: pushLog(state.logs, 'system', '⚠️ 出战队伍 6 个位置已全部锁定，请先解锁一个出战位！'),
+      };
+    }
+    nextParty[replaceIdx] = uid;
   } else {
     nextParty.push(uid);
   }
-  return { ...state, partyUids: nextParty, logs: nextLogs };
+  const nextBuddyUid =
+    state.buddyUid && nextParty.includes(state.buddyUid) ? state.buddyUid : nextParty[0] ?? null;
+  return { ...state, partyUids: nextParty, buddyUid: nextBuddyUid, logs: nextLogs };
 }
 
 export function togglePartyPin(state: GameState, uid: string): GameState {
@@ -110,24 +179,33 @@ export function togglePartyPin(state: GameState, uid: string): GameState {
     };
   }
 
-  const nextParty = [...state.partyUids];
+  let nextParty = [...state.partyUids];
   if (!nextParty.includes(uid)) {
-    if (nextParty.length >= 6) {
-      const unpinnedMegaIdx = mon.megaId
-        ? nextParty.findIndex((pid) => {
-            if (pinned.includes(pid)) return false;
-            const m = state.collection.find((c) => c.uid === pid);
-            return Boolean(m?.megaId);
-          })
-        : -1;
-      let replaceIdx = unpinnedMegaIdx;
-      if (replaceIdx < 0 && mon.megaId) {
-        const pinnedMega = nextParty.find((pid) => {
-          if (!pinned.includes(pid)) return false;
-          const m = state.collection.find((c) => c.uid === pid);
-          return Boolean(m?.megaId);
-        });
-        if (pinnedMega) {
+    const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+    const isLegMon = (m: { speciesId: number } | undefined) =>
+      Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));
+
+    // Species Clause check
+    const sameSpUid = nextParty.find((pid) => byUid.get(pid)?.speciesId === mon.speciesId);
+    if (sameSpUid) {
+      if (pinned.includes(sameSpUid)) {
+        return {
+          ...state,
+          logs: pushLog(
+            state.logs,
+            'system',
+            `⚠️ 队伍中已锁定同种宝可梦【${name}】（同种宝可梦每队限带 1 只）！`
+          ),
+        };
+      }
+      nextParty = nextParty.filter((id) => id !== sameSpUid);
+    }
+
+    // 1-Mega limit check
+    if (mon.megaId) {
+      const existingMegaUid = nextParty.find((pid) => Boolean(byUid.get(pid)?.megaId));
+      if (existingMegaUid) {
+        if (pinned.includes(existingMegaUid)) {
           return {
             ...state,
             logs: pushLog(
@@ -137,13 +215,34 @@ export function togglePartyPin(state: GameState, uid: string): GameState {
             ),
           };
         }
+        nextParty = nextParty.filter((id) => id !== existingMegaUid);
       }
-      if (replaceIdx < 0) {
-        for (let i = nextParty.length - 1; i >= 0; i -= 1) {
-          if (!pinned.includes(nextParty[i])) {
-            replaceIdx = i;
-            break;
-          }
+    }
+
+    // 1-Legendary limit check
+    if (isLegMon(mon)) {
+      const existingLegUid = nextParty.find((pid) => isLegMon(byUid.get(pid)));
+      if (existingLegUid) {
+        if (pinned.includes(existingLegUid)) {
+          return {
+            ...state,
+            logs: pushLog(
+              state.logs,
+              'system',
+              '⚠️ 出战队伍已锁定另一只传说/幻兽，请先解锁它再更换！'
+            ),
+          };
+        }
+        nextParty = nextParty.filter((id) => id !== existingLegUid);
+      }
+    }
+
+    if (nextParty.length >= 6) {
+      let replaceIdx = -1;
+      for (let i = nextParty.length - 1; i >= 0; i -= 1) {
+        if (!pinned.includes(nextParty[i])) {
+          replaceIdx = i;
+          break;
         }
       }
       if (replaceIdx < 0) {
@@ -154,30 +253,7 @@ export function togglePartyPin(state: GameState, uid: string): GameState {
       }
       nextParty[replaceIdx] = uid;
     } else {
-      if (mon.megaId) {
-        const existingMegaIdx = nextParty.findIndex((pid) => {
-          const m = state.collection.find((c) => c.uid === pid);
-          return Boolean(m?.megaId);
-        });
-        if (existingMegaIdx >= 0) {
-          const existingMegaUid = nextParty[existingMegaIdx];
-          if (pinned.includes(existingMegaUid)) {
-            return {
-              ...state,
-              logs: pushLog(
-                state.logs,
-                'system',
-                '⚠️ 出战队伍已锁定另一只 Mega 宝可梦，请先解锁它或卸下进化石！'
-              ),
-            };
-          }
-          nextParty[existingMegaIdx] = uid;
-        } else {
-          nextParty.push(uid);
-        }
-      } else {
-        nextParty.push(uid);
-      }
+      nextParty.push(uid);
     }
   }
 
@@ -227,6 +303,34 @@ export function equipMegaStone(state: GameState, uid: string, megaId: string | n
   });
 
   const label = megaId ? `💎 【${MEGA_FORMS[megaId].name}】超级进化形态已激活！` : `已卸下超级进化石。`;
+  return {
+    ...state,
+    collection: nextCollection,
+    logs: pushLog(state.logs, 'evolve', label),
+  };
+}
+
+export function switchPokemonForm(
+  state: GameState,
+  uid: string,
+  formId: string | null
+): GameState {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+  const sp = POKEDEX[mon.speciesId];
+  if (!sp) return state;
+
+  if (formId !== null) {
+    const form = SPECIAL_FORMS[formId];
+    if (!form || form.baseSpeciesId !== mon.speciesId) return state;
+  }
+
+  const nextCollection = state.collection.map((p) =>
+    p.uid === uid ? { ...p, formId } : p
+  );
+  const label = formId
+    ? `🌀 【${sp.name}】已切换为【${SPECIAL_FORMS[formId].name}】（不占 Mega 位）！`
+    : `🌀 【${sp.name}】已恢复至通常形态。`;
   return {
     ...state,
     collection: nextCollection,

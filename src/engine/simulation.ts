@@ -749,7 +749,12 @@ export function stepGameState(
       const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
       const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct : 1.0;
       const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
-      const playerAbility = getPokemonAbility(activeMon.speciesId, pStats.types, activeMon.megaId).id;
+      const playerAbility = getPokemonAbility(
+        activeMon.speciesId,
+        pStats.types,
+        activeMon.megaId,
+        activeMon.formId
+      ).id;
       const enemyAbility = getPokemonAbility(
         activeEnemy.speciesId,
         activeEnemy.types,
@@ -895,7 +900,12 @@ export function stepGameState(
         activeEnemy.types,
         activeEnemy.megaId
       ).id;
-      const playerAbility = getPokemonAbility(activeMon.speciesId, pStats.types, activeMon.megaId).id;
+      const playerAbility = getPokemonAbility(
+        activeMon.speciesId,
+        pStats.types,
+        activeMon.megaId,
+        activeMon.formId
+      ).id;
       const hit = calculateDamage(
         {
           speciesId: activeEnemy.speciesId,
@@ -1040,7 +1050,7 @@ export function stepGameState(
       const coinGain = Math.round(
         (14 + activeEnemy.level * 3.8) * getEliteBonuses(state).coinMult * amuletMult
       );
-      const expGain = Math.round(16 + activeEnemy.level * 7.2);
+      const expGain = Math.round(8 + activeEnemy.level * 2.4);
       state.coins += coinGain;
       state = awardPartyExp(state, expGain, now);
       state = consumeBerryCharge(state);
@@ -1153,7 +1163,7 @@ export function stepGameState(
           },
           logs: nextLogs,
         };
-        state = awardPartyExp(state, Math.round(gym.levelCapBefore * 18), now);
+        state = awardPartyExp(state, Math.round(gym.levelCapBefore * 6), now);
       }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
@@ -1189,7 +1199,7 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 15), now);
+        state = awardPartyExp(state, Math.round(raid.level * 6), now);
       }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
@@ -1212,7 +1222,7 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 18), now);
+        state = awardPartyExp(state, Math.round(raid.level * 6), now);
         state = consumeBerryCharge(state);
 
         state = autoRestockBalls(state, now);
@@ -1280,7 +1290,7 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 20), now);
+        state = awardPartyExp(state, Math.round(raid.level * 7), now);
         state = consumeBerryCharge(state);
 
         // Automatically restock & throw best ball for Legendary Capture!
@@ -1349,7 +1359,7 @@ export function computeOfflineProgress(
   );
   cur.coins += coinsGained;
 
-  const expPerParty = Math.round(battlesWon * (16 + avgLv * 7.2) * 0.85);
+  const expPerParty = Math.round(battlesWon * (8 + avgLv * 2.4) * 0.75);
   cur = awardPartyExp(cur, expPerParty, now);
   cur = advanceDaycareProgress(cur, battlesWon, rng, now);
   if (cur.underground) {

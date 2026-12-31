@@ -1,9 +1,9 @@
 {
-    "versionCode":  13,
-    "versionName":  "3.1.0",
-    "apkFile":  "app/PokeCatchIdle-v3.1.0.apk",
-    "sizeBytes":  2709366,
-    "sha256":  "b7825e0924aa94f5711431eefef5a6d4723b7b533291e14819bf099dd96773b4",
-    "updatedAt":  "2026-12-31T17:51:44+08:00",
-    "changelog":  "v3.1.0: 终极全量补齐！月相昼夜窗口、地下远征派遣、每日25%高闪主题团战、18大通用特性与5种异常状态、图鉴抓捕进化百科一键直达、训练家名片与48徽章墙、对战塔战术模拟与硬核地区锁宠开关。"
+    "versionCode":  14,
+    "versionName":  "3.2.0",
+    "apkFile":  "app/PokeCatchIdle-v3.2.0.apk",
+    "sizeBytes":  2713462,
+    "sha256":  "a04700fda53f0be009b7f1695d25c106fd665cf6bdff9dc12f295a716a87fb2c",
+    "updatedAt":  "2026-12-31T18:01:00+08:00",
+    "changelog":  "v3.2.0: 实装35种特殊形态切换(阿尔宙斯18属性石板/暗黑焰白酋雷姆/起源骑拉帝纳/代欧奇希斯4形态/解放胡帕/天空谢米/灵兽三云/洛托姆5电器)；校准升级节奏至原版慢挂约1.5-2倍；全局强制1传说+1Mega+同种限1；主界面新增💎Mega与🌟进化快捷入口。"
 }

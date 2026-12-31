@@ -112,7 +112,7 @@ export function estimateFarmingRates(state: GameState): {
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1;
   const expPerHour = Math.round(
-    battlesPerHour * (16 + avgLv * 7.2) * expShareMult * luckyEggMult
+    battlesPerHour * (8 + avgLv * 2.4) * expShareMult * luckyEggMult
   );
 
   return { coinsPerHour, expPerHour, battlesPerHour };

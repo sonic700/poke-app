@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
@@ -22,6 +23,7 @@ interface TeamTabProps {
   onToggleParty: (uid: string) => void;
   onSetBuddy: (uid: string) => void;
   onEquipMega: (uid: string, megaId: string | null) => void;
+  onSwitchForm?: (uid: string, formId: string | null) => void;
   onManualEvolve: (uid: string, targetId?: number) => void;
   onUpgradeSupreme: (uid: string) => void;
   onAutoCounterTeam: () => void;
@@ -51,6 +53,7 @@ export function TeamTab({
   onToggleParty,
   onSetBuddy,
   onEquipMega,
+  onSwitchForm,
   onManualEvolve,
   onUpgradeSupreme,
   onAutoCounterTeam,
@@ -91,6 +94,7 @@ export function TeamTab({
   const selectedStats = selectedMon ? computePokemonStats(selectedMon, eliteTier, shinyDexMult) : null;
   const selectedSp = selectedMon ? POKEDEX[selectedMon.speciesId] : null;
   const availableMegas = selectedMon ? MEGA_BY_SPECIES[selectedMon.speciesId] ?? [] : [];
+  const availableForms = selectedMon ? SPECIAL_FORMS_BY_SPECIES[selectedMon.speciesId] ?? [] : [];
   const descendantMegaHints = useMemo(() => {
     if (!selectedMon || availableMegas.length > 0) return [];
     const seen = new Set<number>();
@@ -214,9 +218,12 @@ export function TeamTab({
       <section className="poke-card-active rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div>
-            <div className="text-xs font-black text-amber-200 flex items-center gap-1">
+            <div className="text-xs font-black text-amber-200 flex items-center gap-1 flex-wrap">
               <Crown className="w-3.5 h-3.5" />
-              出战主力小队 ({party.length}/6)
+              <span>出战主力小队 ({party.length}/6)</span>
+              <span className="px-1.5 py-[0.5px] rounded-full bg-black/40 border border-white/15 text-[8.5px] font-bold text-slate-200 tabular-nums">
+                传说 {party.filter((m) => POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical).length}/1 · Mega {party.filter((m) => Boolean(m.megaId)).length}/1 · 同种限1
+              </span>
             </div>
             <div className="text-[9.5px] text-slate-400">
               等级上限 Lv.{levelCap} · 📌可锁定固定出战位（防自动配队替换）
@@ -288,14 +295,19 @@ export function TeamTab({
                     )}
                   </span>
                 )}
-                {mon.megaId && (
+                {mon.megaId ? (
                   <span className="absolute top-1 right-1 text-[9px] leading-none pointer-events-none" title="Mega 激活">
                     💎
                   </span>
-                )}
+                ) : mon.formId ? (
+                  <span className="absolute top-1 right-1 text-[9px] leading-none pointer-events-none" title="特殊形态激活">
+                    🌀
+                  </span>
+                ) : null}
                 <PokemonSprite
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
+                  formId={mon.formId}
                   shiny={mon.shiny}
                   size={44}
                 />
@@ -319,6 +331,7 @@ export function TeamTab({
               <PokemonSprite
                 speciesId={selectedMon.speciesId}
                 megaId={selectedMon.megaId}
+                formId={selectedMon.formId}
                 shiny={selectedMon.shiny}
                 size={68}
               />
@@ -610,6 +623,45 @@ export function TeamTab({
               ))}
             </div>
           ) : null}
+          {/* Special Form Switching Row (does NOT occupy Mega slot) */}
+          {availableForms.length > 0 && onSwitchForm && (
+            <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-1.5">
+              <div className="text-[10px] font-bold text-cyan-300 flex items-center gap-1">
+                <span>🌀 特殊形态切换（不占 Mega 位 · 共 {availableForms.length} 种形态）：</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => onSwitchForm(selectedMon.uid, null)}
+                  className={`px-2 py-1 rounded-lg border text-[9.5px] font-bold active:scale-95 ${
+                    !selectedMon.formId
+                      ? 'bg-cyan-500 text-slate-950 border-cyan-200'
+                      : 'bg-black/30 border-white/12 text-slate-300'
+                  }`}
+                >
+                  {!selectedMon.formId ? '✓ 通常形态' : '通常形态'}
+                </button>
+                {availableForms.map((f) => {
+                  const active = selectedMon.formId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      title={`${f.name}（${f.itemName}）：${f.desc}`}
+                      onClick={() => onSwitchForm(selectedMon.uid, active ? null : f.id)}
+                      className={`px-2 py-1 rounded-lg border text-[9.5px] font-bold active:scale-95 ${
+                        active
+                          ? 'bg-cyan-500 text-slate-950 border-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.35)]'
+                          : 'bg-cyan-500/14 border-cyan-400/40 text-cyan-100'
+                      }`}
+                    >
+                      {active ? `✓ ${f.shortLabel}` : `${f.shortLabel}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {/* Authentic Genetics (Nature / IV / EV) Panel */}
           <div className="mt-2 pt-2 border-t border-white/10">
             <PokemonGeneticsPanel
@@ -734,9 +786,11 @@ export function TeamTab({
                     )}
                   </span>
                 )}
-                {mon.megaId && (
+                {mon.megaId ? (
                   <span className="absolute top-0.5 right-1 text-[8px] leading-none pointer-events-none">💎</span>
-                )}
+                ) : mon.formId ? (
+                  <span className="absolute top-0.5 right-1 text-[8px] leading-none pointer-events-none">🌀</span>
+                ) : null}
                 {canEvolve && (
                   <span className="absolute bottom-0.5 left-0.5 text-[8.5px] font-black text-emerald-300 leading-none pointer-events-none" title="可进化">
                     ⬆
@@ -750,6 +804,7 @@ export function TeamTab({
                 <PokemonSprite
                   speciesId={mon.speciesId}
                   megaId={mon.megaId}
+                  formId={mon.formId}
                   shiny={mon.shiny}
                   size={40}
                 />
