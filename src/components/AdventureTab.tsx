@@ -76,6 +76,7 @@ export function AdventureTab({
   const region = REGION_MAP[state.activeRegionId];
   const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
   const weatherMeta = WEATHER_META[weather];
+  const weatherMinLeft = Math.max(1, Math.ceil((state.weatherTimerMs ?? 1_800_000) / 60_000));
   const levelCap = getCurrentLevelCap(state);
   const nextGym = getNextUndefeatedGym(state);
   const berryLabel = getActiveBerryLabel(state);
@@ -93,8 +94,12 @@ export function AdventureTab({
       : 100;
 
   const isEnemyUncaught = enemy ? !state.pokedex[enemy.speciesId]?.caught : false;
+  const estBallId: BallId =
+    state.autoCatch.preferredBall !== 'poke' && (state.balls[state.autoCatch.preferredBall] ?? 0) > 0
+      ? state.autoCatch.preferredBall
+      : 'poke';
   const estCatchPct = enemy
-    ? computeCaptureChancePct(state, enemy.speciesId, state.autoCatch.preferredBall, {
+    ? computeCaptureChancePct(state, enemy.speciesId, estBallId, {
         isRaid: battle?.kind === 'raid_legendary',
         weather,
         shiny: enemy.shiny,
@@ -118,7 +123,7 @@ export function AdventureTab({
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-400 tabular-nums">
             <span style={{ color: weatherMeta.color }} className="font-bold">
-              {weatherMeta.icon} {weatherMeta.name}
+              {weatherMeta.icon} {weatherMeta.name}·剩{weatherMinLeft}分
             </span>
             <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
             <span className="text-amber-300">✨{shinyPct}%</span>
@@ -571,7 +576,7 @@ export function AdventureTab({
         <div className="flex items-center justify-between gap-1 text-[10px]">
           <span className="font-bold text-slate-200 flex items-center gap-1">
             <Zap className="w-3 h-3 text-amber-300" />
-            常用精灵球（自动投球）
+            免费无限自动投球（可选进阶球）
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
             {onToggleAutoBuyBalls && (
@@ -579,12 +584,12 @@ export function AdventureTab({
                 type="button"
                 onClick={onToggleAutoBuyBalls}
                 className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
-                  state.autoCatch.autoBuyBalls !== false
+                  Boolean(state.autoCatch.autoBuyBalls)
                     ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
                     : 'bg-slate-800/80 border-white/15 text-slate-400'
                 }`}
               >
-                🤖自动补球:{state.autoCatch.autoBuyBalls !== false ? '开' : '关'}
+                进阶球补购:{state.autoCatch.autoBuyBalls ? '开' : '关'}
               </button>
             )}
             <span className="text-[9px] text-slate-400">
@@ -596,6 +601,7 @@ export function AdventureTab({
           {(['poke', 'great', 'ultra', 'dusk', 'timer'] as BallId[]).map((bid) => {
             const active = state.autoCatch.preferredBall === bid;
             const qty = state.balls[bid] ?? 0;
+            const isFreePoke = bid === 'poke';
             return (
               <button
                 key={bid}
@@ -609,7 +615,11 @@ export function AdventureTab({
               >
                 <PokeballIcon ballId={bid} size={18} />
                 <span className="text-[8.5px] font-bold leading-none">{BALLS[bid].name.replace('球', '')}</span>
-                <span className="text-[8.5px] tabular-nums text-slate-400 leading-none">{qty}</span>
+                {isFreePoke ? (
+                  <span className="text-[8.5px] tabular-nums text-emerald-300 font-black leading-none">∞免费</span>
+                ) : (
+                  <span className="text-[8.5px] tabular-nums text-slate-400 leading-none">{qty}</span>
+                )}
               </button>
             );
           })}

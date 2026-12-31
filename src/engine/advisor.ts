@@ -2,7 +2,7 @@ import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { HELD_ITEMS } from '../data/heldItems';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
-import { REGION_MAP, REGIONS } from '../data/regions';
+import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
 import type {
   EnemyUnit,
@@ -16,6 +16,7 @@ import type {
 import { getShinyDexBonus } from './candyFactory';
 import { getDailyFeaturedRaids } from './missions';
 import {
+  COMBAT_DIFFICULTY,
   calculateDamage,
   computePokemonStats,
   getCurrentLevelCap,
@@ -37,6 +38,8 @@ export interface AdvisorTarget {
   enemies: EnemyUnit[];
   timeLimitMs: number;
   isRaid: boolean;
+  unlocked: boolean;
+  bossLevel: number;
 }
 
 export interface SimulationResult {
@@ -75,6 +78,31 @@ export interface CatchRecommendation {
   regionName: string;
   bestEffMult: number;
   reason: string;
+}
+
+export interface TrainedTeamMemberPlan {
+  uid: string;
+  speciesId: number;
+  projectedSpeciesId: number;
+  currentLevel: number;
+  targetLevel: number;
+  levelsNeeded: number;
+  bestEffMult: number;
+  inCurrentParty: boolean;
+}
+
+export interface TrainedTeamPlan {
+  id: string;
+  title: string;
+  subtitle: string;
+  members: TrainedTeamMemberPlan[];
+  partyUids: string[];
+  currentWinRatePct: number;
+  trainedWinRatePct: number;
+  winRateGain: number;
+  totalLevelsToTrain: number;
+  avgSurvivingAfter: number;
+  avgDurationAfterSec: number;
 }
 
 let advisorLogSeq = 1;
@@ -148,6 +176,7 @@ function buildEnemyUnitLocal(
     caughtAt: 0,
     caughtRegion: 'kanto',
     locked: false,
+    ivs: [24, 24, 24, 24, 24, 24],
   };
   const st = computePokemonStats(fakeOwned);
   const maxHp = Math.max(20, Math.round(st.maxHp * (options.hpMult ?? 1)));
@@ -277,69 +306,91 @@ function formatEffTag(mult: number): string {
 
 export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
   const targets: AdvisorTarget[] = [];
+  const defeatedSet = new Set(state.defeatedGymIds ?? []);
 
-  // 1. Next undefeated Gym / League (first = default target)
+  // 1. ALL Gyms / Leagues (next undefeated Gym first so targets[0] stays the next Gym!)
   const nextGym = getNextUndefeatedGym(state);
-  if (nextGym) {
-    const region = REGION_MAP[nextGym.regionId];
-    const enemies = nextGym.team.map((m) =>
+  const remainingGyms = ALL_GYMS.filter((g) => !nextGym || g.id !== nextGym.id);
+  remainingGyms.sort((a, b) => {
+    const aDef = defeatedSet.has(a.id) ? 1 : 0;
+    const bDef = defeatedSet.has(b.id) ? 1 : 0;
+    if (aDef !== bDef) return aDef - bDef;
+    return 0;
+  });
+  const orderedGyms = nextGym ? [nextGym, ...remainingGyms] : remainingGyms;
+
+  for (const g of orderedGyms) {
+    const region = REGION_MAP[g.regionId];
+    const hpMult = g.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult;
+    const enemies = g.team.map((m) =>
       buildEnemyUnitLocal(
         m.speciesId,
         m.level,
-        nextGym.isLeague ? `冠军·${nextGym.leaderName}` : `馆主·${nextGym.leaderName}`,
-        { megaId: m.megaId ?? null, hpMult: nextGym.isLeague ? 1.45 : 1.25 }
+        g.isLeague ? `冠军·${g.leaderName}` : `馆主·${g.leaderName}`,
+        { megaId: m.megaId ?? null, hpMult }
       )
     );
+    const bossLevel = g.team.reduce((maxLv, m) => Math.max(maxLv, m.level), 1);
+    const regionUnlocked = isRegionUnlocked(state, g.regionId);
+    const prevGym = g.order === 1 ? null : region.gyms.find((pg) => pg.order === g.order - 1);
+    const unlocked = regionUnlocked && (g.order === 1 || (prevGym ? defeatedSet.has(prevGym.id) : false));
+    const defeated = defeatedSet.has(g.id);
+    const statusSuffix = defeated ? ' · ✓已击败' : !unlocked ? ' · 🔒未解锁' : '';
+
     targets.push({
-      id: `gym:${nextGym.id}`,
+      id: `gym:${g.id}`,
       kind: 'gym',
-      label: `${nextGym.isLeague ? '🏆 ' : '🏟️ '}${nextGym.leaderName} · ${nextGym.badgeName}`,
-      sublabel: `${region.name} · ${nextGym.team.length}只 · 上限Lv.${nextGym.levelCapBefore}`,
-      regionId: nextGym.regionId,
+      label: `${g.isLeague ? '🏆 ' : '🏟️ '}${g.leaderName} · ${g.badgeName}`,
+      sublabel: `${region.name} · ${g.team.length}只 · 上限Lv.${g.levelCapBefore}${statusSuffix}`,
+      regionId: g.regionId,
       enemies,
       timeLimitMs: 95_000,
       isRaid: false,
+      unlocked,
+      bossLevel,
     });
   }
 
-  // 2. Unlocked Legendary Raids (up to 6 most relevant: daily featured -> uncaught -> tier/level)
+  // 2. ALL 25 Legendary Raids (unlocked AND locked)
   const kalosCleared = state.clearedRegions.includes('kalos');
   const featured = getDailyFeaturedRaids();
   const featuredIds = new Set([featured.legendaryRaidId, featured.shinyBoostRaidId]);
 
-  const unlockedRaids = LEGENDARY_RAIDS.filter((r) =>
-    r.requiresKalosLeague
+  const legendaryWithMeta = LEGENDARY_RAIDS.map((r) => {
+    const unlocked = r.requiresKalosLeague
       ? kalosCleared
-      : isRegionUnlocked(state, r.regionId) && getRegionBadges(state, r.regionId) >= (r.requiredBadges ?? 0)
-  );
-
-  unlockedRaids.sort((a, b) => {
-    const aFeat = featuredIds.has(a.id) ? 1 : 0;
-    const bFeat = featuredIds.has(b.id) ? 1 : 0;
-    if (aFeat !== bFeat) return bFeat - aFeat;
-
-    const aUncaught = !state.pokedex[a.speciesId]?.caught ? 1 : 0;
-    const bUncaught = !state.pokedex[b.speciesId]?.caught ? 1 : 0;
-    if (aUncaught !== bUncaught) return bUncaught - aUncaught;
-
-    const tierRank = (t: string) => (t === 'legendary_mega' ? 3 : t === 'mythical' ? 2 : 1);
-    const tDiff = tierRank(b.tier) - tierRank(a.tier);
-    if (tDiff !== 0) return tDiff;
-    return b.level - a.level;
+      : isRegionUnlocked(state, r.regionId) && getRegionBadges(state, r.regionId) >= (r.requiredBadges ?? 0);
+    return { r, unlocked };
   });
 
-  for (const raid of unlockedRaids.slice(0, 6)) {
+  legendaryWithMeta.sort((a, b) => {
+    if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+
+    const aFeat = featuredIds.has(a.r.id) ? 1 : 0;
+    const bFeat = featuredIds.has(b.r.id) ? 1 : 0;
+    if (aFeat !== bFeat) return bFeat - aFeat;
+
+    const aUncaught = !state.pokedex[a.r.speciesId]?.caught ? 1 : 0;
+    const bUncaught = !state.pokedex[b.r.speciesId]?.caught ? 1 : 0;
+    if (aUncaught !== bUncaught) return bUncaught - aUncaught;
+
+    return a.r.level - b.r.level;
+  });
+
+  for (const { r: raid, unlocked } of legendaryWithMeta) {
+    const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10;
     const enemy = buildEnemyUnitLocal(
       raid.speciesId,
       raid.level,
       raid.tier === 'legendary_mega' ? '👑 传说Mega团体战' : '🔥 传说团体战',
-      { megaId: raid.megaId ?? null, hpMult: raid.hpMult }
+      { megaId: raid.megaId ?? null, hpMult }
     );
     const region = REGION_MAP[raid.regionId];
     const badges: string[] = [];
     if (raid.id === featured.legendaryRaidId) badges.push('今日双倍');
     else if (raid.id === featured.shinyBoostRaidId) badges.push('今日闪光×3');
     if (!state.pokedex[raid.speciesId]?.caught) badges.push('未捕获');
+    if (!unlocked) badges.push('🔒未解锁');
 
     targets.push({
       id: `raid:${raid.id}`,
@@ -350,70 +401,85 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
       enemies: [enemy],
       timeLimitMs: 75_000,
       isRaid: true,
+      unlocked,
+      bossLevel: raid.level,
     });
   }
 
-  // 3. Available Weather Mega Raids (region unlocked & current weather matches)
+  // 3. ALL 12 Weather Mega Raids (unlocked AND locked)
   const ownedStones = new Set(state.ownedMegaStones ?? []);
-  const weatherRaids = WEATHER_MEGA_RAIDS.filter(
-    (r) =>
-      isRegionUnlocked(state, r.regionId) &&
-      (state.weatherByRegion[r.regionId] ?? 'clear') === r.weather
-  );
-  weatherRaids.sort((a, b) => {
-    const aNeed = ownedStones.has(a.megaId) ? 0 : 1;
-    const bNeed = ownedStones.has(b.megaId) ? 0 : 1;
+  const weatherMegaWithMeta = WEATHER_MEGA_RAIDS.map((r) => {
+    const regionUnlocked = isRegionUnlocked(state, r.regionId);
+    const weatherMatches = (state.weatherByRegion[r.regionId] ?? 'clear') === r.weather;
+    return { r, regionUnlocked, unlocked: regionUnlocked && weatherMatches };
+  });
+  weatherMegaWithMeta.sort((a, b) => {
+    if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+    const aNeed = ownedStones.has(a.r.megaId) ? 0 : 1;
+    const bNeed = ownedStones.has(b.r.megaId) ? 0 : 1;
     if (aNeed !== bNeed) return bNeed - aNeed;
-    return b.level - a.level;
+    return a.r.level - b.r.level;
   });
 
-  for (const raid of weatherRaids) {
+  for (const { r: raid, regionUnlocked, unlocked } of weatherMegaWithMeta) {
+    const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10;
     const enemy = buildEnemyUnitLocal(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
       megaId: raid.megaId,
-      hpMult: raid.hpMult,
+      hpMult,
     });
     const region = REGION_MAP[raid.regionId];
     const ownedTag = ownedStones.has(raid.megaId) ? '已拥有' : '待解锁';
+    const lockTag = unlocked ? '' : regionUnlocked ? ' · 🔒需对应天气' : ' · 🔒未解锁';
     targets.push({
       id: `mega_raid:${raid.id}`,
       kind: 'raid_mega',
       label: `💎 ${enemy.name}`,
-      sublabel: `${region.name} · 天气石战 · Lv.${raid.level} · ${ownedTag}`,
+      sublabel: `${region.name} · 天气石战 · Lv.${raid.level} · ${ownedTag}${lockTag}`,
       regionId: raid.regionId,
       enemies: [enemy],
       timeLimitMs: 70_000,
       isRaid: true,
+      unlocked,
+      bossLevel: raid.level,
     });
   }
 
-  // 4. Next 3 undefeated Elite Tier challenges if Kalos League cleared
-  if (kalosCleared) {
-    const clearedSet = new Set(state.elite?.clearedChallengeIds ?? []);
-    const highestTier = state.elite?.highestTierCleared ?? 0;
-    const upcoming = ELITE_CHALLENGES.filter(
-      (c) => !clearedSet.has(c.id) && c.tier <= highestTier + 1
-    ).slice(0, 3);
+  // 4. ALL 15 Elite Challenges (unlocked AND locked)
+  const clearedSet = new Set(state.elite?.clearedChallengeIds ?? []);
+  const highestTier = state.elite?.highestTierCleared ?? 0;
+  const eliteWithMeta = ELITE_CHALLENGES.map((ch) => ({
+    ch,
+    cleared: clearedSet.has(ch.id),
+    unlocked: kalosCleared && ch.tier <= highestTier + 1,
+  }));
+  eliteWithMeta.sort((a, b) => {
+    if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+    if (a.cleared !== b.cleared) return a.cleared ? 1 : -1;
+    return a.ch.tier - b.ch.tier;
+  });
 
-    for (const ch of upcoming) {
-      const hpMult = 1.55 + ch.tier * 0.15;
-      const tag = `精英${ch.tier}阶·${ch.title}`;
-      const enemies = ch.team.map((member) =>
-        buildEliteEnemyUnitLocal(member.speciesId, member.level, tag, hpMult, {
-          megaId: member.megaId,
-          shiny: member.shiny,
-        })
-      );
-      targets.push({
-        id: `elite:${ch.id}`,
-        kind: 'elite',
-        label: `⚔️ 精英${ch.tier}阶 · ${ch.title}`,
-        sublabel: `${ch.team.length}只 · Lv.${ch.level} · ${ch.subtitle}`,
-        regionId: 'kalos',
-        enemies,
-        timeLimitMs: 120_000,
-        isRaid: false,
-      });
-    }
+  for (const { ch, cleared, unlocked } of eliteWithMeta) {
+    const hpMult = 1.55 + ch.tier * 0.15;
+    const tag = `精英${ch.tier}阶·${ch.title}`;
+    const enemies = ch.team.map((member) =>
+      buildEliteEnemyUnitLocal(member.speciesId, member.level, tag, hpMult, {
+        megaId: member.megaId,
+        shiny: member.shiny,
+      })
+    );
+    const statusSuffix = cleared ? ' · ✓已通关' : !unlocked ? ' · 🔒未解锁' : '';
+    targets.push({
+      id: `elite:${ch.id}`,
+      kind: 'elite',
+      label: `⚔️ 精英${ch.tier}阶 · ${ch.title}`,
+      sublabel: `${ch.team.length}只 · Lv.${ch.level} · ${ch.subtitle}${statusSuffix}`,
+      regionId: 'kalos',
+      enemies,
+      timeLimitMs: 120_000,
+      isRaid: false,
+      unlocked,
+      bossLevel: ch.level,
+    });
   }
 
   return targets;
@@ -438,7 +504,14 @@ export function simulateMatchupWinRate(
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const weather = state.weatherByRegion[target.regionId] ?? 'clear';
   const raidPowerMult = target.isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
-  const enemyDmgScale = target.kind === 'elite' ? 0.92 : target.isRaid ? 0.88 : 0.78;
+  const enemyDmgScale =
+    target.kind === 'elite'
+      ? COMBAT_DIFFICULTY.eliteEnemyDmg
+      : target.isRaid
+        ? COMBAT_DIFFICULTY.raidEnemyDmg
+        : target.id.includes('_league')
+          ? COMBAT_DIFFICULTY.leagueEnemyDmg
+          : COMBAT_DIFFICULTY.gymEnemyDmg;
 
   const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
   const partyMaxHp = partyStats.map((s) => s.maxHp);
@@ -499,7 +572,9 @@ export function simulateMatchupWinRate(
         const activeMon = party[activeSlot];
         const pStats = partyStats[activeSlot];
         const aliveAllies = partyHp.filter((hp) => hp > 0).length;
-        const teamAssistMult = target.isRaid ? 1 + Math.max(0, aliveAllies - 1) * 0.28 : 1.0;
+        const teamAssistMult = target.isRaid
+          ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct
+          : 1.0;
         const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
 
         const hit = calculateDamage(
@@ -579,7 +654,10 @@ export function simulateMatchupWinRate(
           nextHp = 1;
         }
         partyHp[activeSlot] = nextHp;
-        nextEnemyAttackMs = Math.max(520, 960 - Math.min(240, activeEnemy.speed * 0.6));
+        nextEnemyAttackMs = Math.max(
+          440,
+          COMBAT_DIFFICULTY.enemyBaseCdMs - Math.min(220, activeEnemy.speed * 0.6)
+        );
 
         if (partyHp[activeSlot] <= 0) {
           const nextAlive = partyHp.findIndex((hp) => hp > 0);
@@ -872,6 +950,172 @@ export function buildTrainingRecommendations(
     trainTop: trainScored.slice(0, 3),
     catchTop,
   };
+}
+
+export function buildTrainedTeamPlans(
+  state: GameState,
+  target: AdvisorTarget,
+  mode: 'cap' | 'boss' = 'cap'
+): TrainedTeamPlan[] {
+  if (state.collection.length === 0) return [];
+
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const levelCap = getCurrentLevelCap(state);
+  const currentPartyUidSet = new Set(state.partyUids);
+
+  const targetLevelFor = (mon: OwnedPokemon): number => {
+    if (mode === 'boss') {
+      return Math.max(mon.level, Math.min(250, target.bossLevel));
+    }
+    return Math.max(mon.level, levelCap);
+  };
+
+  interface ProjectedCandidate {
+    mon: OwnedPokemon;
+    projMon: OwnedPokemon;
+    projectedSpeciesId: number;
+    targetLevel: number;
+    levelsNeeded: number;
+    bestEffMult: number;
+    projScore: number;
+    inCurrentParty: boolean;
+  }
+
+  const candidates: ProjectedCandidate[] = state.collection.map((mon) => {
+    const targetLevel = targetLevelFor(mon);
+    const projectedSpeciesId = projectSpeciesAtLevel(mon.speciesId, targetLevel);
+    const projMon: OwnedPokemon = {
+      ...mon,
+      level: targetLevel,
+      speciesId: projectedSpeciesId,
+    };
+    const projTypes: PokemonType[] =
+      mon.megaId && MEGA_FORMS[mon.megaId]
+        ? MEGA_FORMS[mon.megaId].types
+        : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[mon.speciesId]?.types ?? ['normal']);
+    const bestEffMult = bestEffAgainstEnemies(projTypes, target.enemies);
+    const projScore = scorePokemonAgainstTarget(projMon, target.enemies, eliteTier, shinyDexMult);
+    return {
+      mon,
+      projMon,
+      projectedSpeciesId,
+      targetLevel,
+      levelsNeeded: Math.max(0, targetLevel - mon.level),
+      bestEffMult,
+      projScore,
+      inCurrentParty: currentPartyUidSet.has(mon.uid),
+    };
+  });
+
+  const pickTeam = (ranked: ProjectedCandidate[]): ProjectedCandidate[] => {
+    const picked: ProjectedCandidate[] = [];
+    let hasMega = false;
+    for (const item of ranked) {
+      if (picked.length >= MAX_PARTY_SIZE) break;
+      if (item.mon.megaId) {
+        if (hasMega) continue;
+        hasMega = true;
+      }
+      picked.push(item);
+    }
+    return picked;
+  };
+
+  const maxRanked = [...candidates].sort((a, b) => b.projScore - a.projScore);
+  const maxTeam = pickTeam(maxRanked);
+
+  const fastRanked = [...candidates].sort((a, b) => {
+    const scoreA =
+      (a.projScore / (1 + a.levelsNeeded * 0.035)) * (a.inCurrentParty ? 1.08 : 1.0);
+    const scoreB =
+      (b.projScore / (1 + b.levelsNeeded * 0.035)) * (b.inCurrentParty ? 1.08 : 1.0);
+    return scoreB - scoreA;
+  });
+  const fastTeam = pickTeam(fastRanked);
+
+  const anchorUids = new Set(maxTeam.slice(0, 2).map((c) => c.mon.uid));
+  const altRanked = [...candidates].sort((a, b) => {
+    const scoreA = anchorUids.has(a.mon.uid) ? a.projScore * 0.35 : a.projScore;
+    const scoreB = anchorUids.has(b.mon.uid) ? b.projScore * 0.35 : b.projScore;
+    return scoreB - scoreA;
+  });
+  const altTeam = pickTeam(altRanked);
+
+  const specs: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    team: ProjectedCandidate[];
+  }> = [
+    {
+      id: 'plan_max',
+      title: '🏆 极限克制主力队',
+      subtitle: '按目标等级下最高克制与战力选出',
+      team: maxTeam,
+    },
+    {
+      id: 'plan_fast',
+      title: '⚡ 速成低练度队',
+      subtitle: '优先复用当前在队/高等级宠，所需升级最少',
+      team: fastTeam,
+    },
+    {
+      id: 'plan_alt',
+      title: '🔄 备选克制体系队',
+      subtitle: '避开主力队前2核，提供另一套可练阵容',
+      team: altTeam,
+    },
+  ];
+
+  const seenTeamKeys = new Set<string>();
+  const plans: TrainedTeamPlan[] = [];
+
+  for (const spec of specs) {
+    if (spec.team.length === 0) continue;
+    const partyUids = spec.team.map((c) => c.mon.uid);
+    const dedupKey = [...partyUids].sort().join(',');
+    if (seenTeamKeys.has(dedupKey)) continue;
+    seenTeamKeys.add(dedupKey);
+
+    const rawMembers = spec.team.map((c) => c.mon);
+    const projectedMembers = spec.team.map((c) => c.projMon);
+    const beforeSim = simulateMatchupWinRate(state, rawMembers, target, 10);
+    const afterSim = simulateMatchupWinRate(state, projectedMembers, target, 10);
+    const totalLevelsToTrain = spec.team.reduce((sum, c) => sum + c.levelsNeeded, 0);
+
+    plans.push({
+      id: spec.id,
+      title: spec.title,
+      subtitle: spec.subtitle,
+      members: spec.team.map((c) => ({
+        uid: c.mon.uid,
+        speciesId: c.mon.speciesId,
+        projectedSpeciesId: c.projectedSpeciesId,
+        currentLevel: c.mon.level,
+        targetLevel: c.targetLevel,
+        levelsNeeded: c.levelsNeeded,
+        bestEffMult: c.bestEffMult,
+        inCurrentParty: c.inCurrentParty,
+      })),
+      partyUids,
+      currentWinRatePct: beforeSim.winRatePct,
+      trainedWinRatePct: afterSim.winRatePct,
+      winRateGain: afterSim.winRatePct - beforeSim.winRatePct,
+      totalLevelsToTrain,
+      avgSurvivingAfter: afterSim.avgSurviving,
+      avgDurationAfterSec: afterSim.avgDurationSec,
+    });
+  }
+
+  plans.sort((a, b) => {
+    if (a.trainedWinRatePct !== b.trainedWinRatePct) {
+      return b.trainedWinRatePct - a.trainedWinRatePct;
+    }
+    return a.totalLevelsToTrain - b.totalLevelsToTrain;
+  });
+
+  return plans;
 }
 
 export function applyOptimalParty(state: GameState, partyUids: string[]): GameState {

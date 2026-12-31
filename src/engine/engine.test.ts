@@ -32,6 +32,7 @@ import {
   startWeatherMegaRaid,
   stepGameState,
   buildEnemyUnit,
+  WEATHER_DURATION_MS,
 } from './simulation';
 import {
   awardBattleEvs,
@@ -45,8 +46,10 @@ import {
 } from './genetics';
 import {
   calculateDamage,
+  COMBAT_DIFFICULTY,
   computeCaptureChancePct,
   computePokemonStats,
+  computeShinyChance,
   getCurrentLevelCap,
   isRegionUnlocked,
 } from './stats';
@@ -54,6 +57,7 @@ import { createInitialGameState, exportSaveCode, importSaveCode } from './storag
 import {
   applyOptimalParty,
   autoEquipBestHeldItems,
+  buildTrainedTeamPlans,
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
   focusTrainPokemon,
@@ -210,7 +214,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // Overpowered squad clears Weather Mega Pidgeot Raid and receives Pidgeotite!
     s = {
       ...s,
-      collection: s.collection.map((m) => ({ ...m, level: 60, stars: 5 })),
+      collection: s.collection.map((m) => ({ ...m, level: 80, stars: 5 })),
     };
     s = startWeatherMegaRaid(s, 'mega_raid_pidgeot');
     for (let i = 0; i < 120 && s.battle?.kind === 'raid_mega'; i++) {
@@ -755,42 +759,53 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(Array.isArray(alerts)).toBe(true);
   });
 
-  it('supports auto-buying Pokéballs with coin reserve and toggle control', () => {
+  it('supports optional bonus-ball auto-restock and never charges for free Pokéballs', () => {
     let s = createInitialGameState(1000);
+    // Default autoBuyBalls is false (standard Pokéball is free unlimited!)
+    expect(s.autoCatch.autoBuyBalls).toBe(false);
+    expect(s.weatherTimerMs).toBe(1_800_000);
+    expect(WEATHER_DURATION_MS).toBe(1_800_000);
+
+    // buyBall('poke') is a no-op (never charges coins)
+    const afterPokeBuy = buyBall(s, 'poke', 10);
+    expect(afterPokeBuy.coins).toBe(s.coins);
+
     s = {
       ...s,
       coins: 3000,
-      balls: { ...s.balls, poke: 2, ultra: 1 },
+      balls: { ...s.balls, poke: 0, ultra: 1 },
       autoCatch: { ...s.autoCatch, autoBuyBalls: true, autoBuyReserveCoins: 0 },
     };
     const restocked = autoRestockBalls(s, 2000);
-    expect(restocked.balls.poke).toBe(12); // +10 * 50 = 500
-    expect(restocked.balls.ultra).toBe(6); // +5 * 420 = 2100
-    expect(restocked.coins).toBe(400);
+    // Never buys standard poke ball; buys 5 ultra balls (5 * 420 = 2100)
+    expect(restocked.balls.poke).toBe(0);
+    expect(restocked.balls.ultra).toBe(6);
+    expect(restocked.coins).toBe(900);
 
     // Reserve blocks spending below floor
     const reserved = autoRestockBalls(
-      { ...s, coins: 800, autoCatch: { ...s.autoCatch, autoBuyReserveCoins: 700 } },
+      { ...s, coins: 1200, autoCatch: { ...s.autoCatch, autoBuyReserveCoins: 700 } },
       2100
     );
-    expect(reserved.balls.poke).toBe(4); // only 100 spendable -> +2 poke balls
-    expect(reserved.coins).toBe(700);
+    expect(reserved.balls.ultra).toBe(2); // only 500 spendable -> +1 ultra ball (420)
+    expect(reserved.coins).toBe(780);
 
-    // Toggle off prevents buying
+    // Toggle off prevents buying bonus balls
     const off = autoRestockBalls(
       { ...s, autoCatch: { ...s.autoCatch, autoBuyBalls: false } },
       2200
     );
-    expect(off.balls.poke).toBe(2);
+    expect(off.balls.ultra).toBe(1);
     expect(off.coins).toBe(3000);
   });
 
-  it('pauses and protects wild Shiny encounters when out of Pokéballs and auto-resumes when restocked', () => {
+  it('automatically throws unlimited FREE Pokéballs for wild and Shiny encounters even at 0 balls', () => {
     let s = createInitialGameState(1000);
     const shinyEnemy = buildEnemyUnit(25, 3, '✨ 野生闪光', { shiny: true, hpMult: 0.2 });
     shinyEnemy.hp = 1;
     s = {
       ...s,
+      coins: 500,
       balls: { poke: 0, great: 0, ultra: 0, dusk: 0, timer: 0, master: 0 },
       autoCatch: { ...s.autoCatch, autoBuyBalls: false },
       collection: s.collection.map((m) => ({ ...m, level: 20 })),
@@ -806,25 +821,79 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       },
     };
 
-    // Defeating shiny with 0 balls pauses instead of despawning!
+    // Defeating a Shiny with 0 balls throws a FREE Pokéball immediately (no pause, no coin spend!)
     s = stepGameState(s, 100, () => 0.5, 2000);
-    expect(s.battle?.pausedForShiny).toBe(true);
-    expect(s.battle?.enemyQueue[0].speciesId).toBe(25);
-    expect(s.battle?.enemyQueue[0].shiny).toBe(true);
-
-    // Subsequent ticks keep the Shiny safely frozen
-    s = stepGameState(s, 500, () => 0.5, 2500);
-    expect(s.battle?.pausedForShiny).toBe(true);
-
-    // Adding a ball automatically resumes into 3-shake capture phase!
-    s = { ...s, balls: { ...s.balls, poke: 1 } };
-    s = stepGameState(s, 100, () => 0.5, 2600);
-    expect(s.battle?.pausedForShiny).toBe(false);
+    expect(s.battle?.pausedForShiny).toBeFalsy();
     expect(s.battle?.capturePhase?.ballId).toBe('poke');
     expect(s.balls.poke).toBe(0);
+    expect(s.coins).toBeGreaterThanOrEqual(500);
 
-    // Abandon helper clears paused shiny and resumes wild spawns
-    s = abandonPausedShiny({ ...s, battle: { ...s.battle!, pausedForShiny: true, capturePhase: null } }, () => 0.5, 2700);
-    expect(s.battle?.pausedForShiny).toBeFalsy();
+    // Legacy pausedForShiny saves automatically resume with a free Pokéball throw
+    const legacy = {
+      ...s,
+      battle: { ...s.battle!, pausedForShiny: true, capturePhase: null },
+    };
+    const resumed = stepGameState(legacy, 100, () => 0.5, 2500);
+    expect(resumed.battle?.pausedForShiny).toBe(false);
+    expect(resumed.battle?.capturePhase?.ballId).toBe('poke');
+
+    // Abandon helper still cleanly exits paused shiny state
+    const abandoned = abandonPausedShiny(legacy, () => 0.5, 2700);
+    expect(abandoned.battle?.pausedForShiny).toBeFalsy();
+  });
+
+  it('uses authentic PokéCatch difficulty, 1/2048 base shiny rate, and full-boss Tactical Advisor plans incl. Suicune', () => {
+    const fresh = createInitialGameState(1000);
+    expect(computeShinyChance(fresh, 'kanto')).toBeCloseTo(1 / 2048, 8);
+    expect(COMBAT_DIFFICULTY.wildHpMult).toBe(0.95);
+    expect(COMBAT_DIFFICULTY.gymHpMult).toBe(1.75);
+    expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(2.15);
+    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.25);
+    expect(COMBAT_DIFFICULTY.raidAllyAssistPct).toBe(0.12);
+
+    // Fusion star bonus calibrated to +3%/star
+    const s1 = computePokemonStats({ ...fresh.collection[0], stars: 1, level: 50 });
+    const s5 = computePokemonStats({ ...fresh.collection[0], stars: 5, level: 50 });
+    expect(s5.maxHp / s1.maxHp).toBeCloseTo(1.12, 1);
+
+    // Full-boss target list includes all 25 legendaries (incl. Suicune even when locked), 12 megas, 15 elites
+    const allTargets = listAdvisorTargets(fresh);
+    const legendaries = allTargets.filter((t) => t.kind === 'raid_legendary');
+    const megas = allTargets.filter((t) => t.kind === 'raid_mega');
+    const elites = allTargets.filter((t) => t.kind === 'elite');
+    expect(legendaries.length).toBe(25);
+    expect(megas.length).toBe(12);
+    expect(elites.length).toBe(15);
+
+    const suicune = legendaries.find((t) => t.id === 'raid:raid_suicune');
+    expect(suicune).toBeDefined();
+    expect(suicune!.unlocked).toBe(false);
+    expect(suicune!.bossLevel).toBeGreaterThan(0);
+
+    // Build owned-box trained team plans against Suicune
+    const rich: typeof fresh = {
+      ...fresh,
+      collection: [
+        ...fresh.collection,
+        { uid: 't_bulba', speciesId: 1, level: 12, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_jolteon', speciesId: 135, level: 18, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_magne', speciesId: 82, level: 16, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_raichu', speciesId: 26, level: 15, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_exeg', speciesId: 103, level: 20, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_gyara', speciesId: 130, level: 22, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 't_zap', speciesId: 145, level: 30, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+    const plans = buildTrainedTeamPlans(rich, suicune!, 'boss');
+    expect(plans.length).toBeGreaterThanOrEqual(1);
+    expect(plans.length).toBeLessThanOrEqual(3);
+    for (const plan of plans) {
+      expect(plan.partyUids.length).toBeGreaterThan(0);
+      expect(plan.partyUids.length).toBeLessThanOrEqual(6);
+      expect(plan.trainedWinRatePct).toBeGreaterThanOrEqual(plan.currentWinRatePct);
+      for (const m of plan.members) {
+        expect(m.targetLevel).toBeGreaterThanOrEqual(m.currentLevel);
+      }
+    }
   });
 });

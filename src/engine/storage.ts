@@ -61,7 +61,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       unova: 'thunderstorm',
       kalos: 'clear',
     },
-    weatherTimerMs: 180_000,
+    weatherTimerMs: 1_800_000,
 
     collection: [starter1, starter2],
     partyUids: [starter1.uid, starter2.uid],
@@ -112,7 +112,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       autoEvolve: true,
       preferredBall: 'poke',
       rareBall: 'ultra',
-      autoBuyBalls: true,
+      autoBuyBalls: false,
       autoBuyReserveCoins: 0,
     },
 
@@ -228,6 +228,12 @@ export function loadGameState(): GameState {
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
+      weatherTimerMs:
+        typeof parsed.weatherTimerMs === 'number' &&
+        Number.isFinite(parsed.weatherTimerMs) &&
+        parsed.weatherTimerMs > 0
+          ? parsed.weatherTimerMs
+          : 1_800_000,
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
       wonderTradeCharges:
         typeof parsed.wonderTradeCharges === 'number'
@@ -328,6 +334,12 @@ export function importSaveCode(code: string): GameState | null {
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
       weatherByRegion: { ...fresh.weatherByRegion, ...(parsed.weatherByRegion ?? {}) },
+      weatherTimerMs:
+        typeof parsed.weatherTimerMs === 'number' &&
+        Number.isFinite(parsed.weatherTimerMs) &&
+        parsed.weatherTimerMs > 0
+          ? parsed.weatherTimerMs
+          : 1_800_000,
       autoCatch: { ...fresh.autoCatch, ...(parsed.autoCatch ?? {}) },
       wonderTradeCharges:
         typeof parsed.wonderTradeCharges === 'number'

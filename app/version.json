@@ -1,9 +1,9 @@
 {
-    "versionCode":  9,
-    "versionName":  "2.3.1",
-    "apkFile":  "app/PokeCatchIdle-v2.3.1.apk",
-    "sizeBytes":  2672502,
-    "sha256":  "e265346c39edf14e2ba08a37d16b6cae4c72ddedd4fb50f1d9d7d8fd42245347",
-    "updatedAt":  "2026-12-31T16:56:34+08:00",
-    "changelog":  "v2.3.1: 新增自动补购精灵球与金币底线、遇闪光没球自动暂停留存保护、冒险页全部树果作用速查与快捷购买、冒险页直达奇迹交换，以及OTA秒检更新镜像修复。"
+    "versionCode":  10,
+    "versionName":  "2.4.0",
+    "apkFile":  "app/PokeCatchIdle-v2.4.0.apk",
+    "sizeBytes":  2676598,
+    "sha256":  "6e9ade3c5a881a8b601d015e2e6db294b8d853db7bbfaf0de9ebbf0be0e0cbbe",
+    "updatedAt":  "2026-12-31T17:08:54+08:00",
+    "changelog":  "v1.1.0: 新增内置多源GitHub OTA在线自动更新与复古宝可梦Web Audio音效系统。"
 }

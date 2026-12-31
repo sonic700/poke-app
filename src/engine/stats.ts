@@ -64,6 +64,20 @@ const CALIBRATED_BALL_MULT: Partial<Record<BallId, number>> = {
   timer: 2.7,
 };
 
+export const COMBAT_DIFFICULTY = {
+  wildHpMult: 0.95,
+  gymHpMult: 1.75,
+  leagueHpMult: 2.15,
+  raidHpScale: 1.25,
+  wildEnemyDmg: 0.78,
+  gymEnemyDmg: 1.05,
+  leagueEnemyDmg: 1.15,
+  raidEnemyDmg: 1.12,
+  eliteEnemyDmg: 1.25,
+  raidAllyAssistPct: 0.12,
+  enemyBaseCdMs: 780,
+} as const;
+
 export interface ComputedPokemonStats {
   name: string;
   types: PokemonType[];
@@ -111,9 +125,9 @@ export function computePokemonStats(
   const speRaw = calcOther(5);
 
   // Authentic Poke'Catch Online multipliers:
-  // Shiny +10% (retained through Evolution & Mega), Fusion stars +5%/star, Supreme +8%/rank, Elite +8%/tier, Shiny Dex aura
+  // Shiny +10% (retained through Evolution & Mega), Fusion stars +3%/star, Supreme +8%/rank, Elite +8%/tier, Shiny Dex aura
   const shinyMult = p.shiny ? 1.1 : 1.0;
-  const starMult = 1 + Math.max(0, p.stars - 1) * 0.05;
+  const starMult = 1 + Math.max(0, p.stars - 1) * 0.03;
   const supremeMult = 1 + (p.supremeRank ?? 0) * 0.08;
   const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
   const globalMult = shinyMult * starMult * supremeMult * eliteMult * shinyDexMult;
@@ -208,8 +222,8 @@ export function countTotalDex(state: GameState): { caught: number; shiny: number
 }
 
 export function computeShinyChance(state: GameState, regionId: RegionId): number {
-  // Base 1/110 (~0.91%) so idle sessions give exciting shiny hits regularly!
-  let chance = 1 / 110;
+  // Authentic base 1/2048 shiny odds!
+  let chance = 1 / 2048;
   const charmLv = state.upgrades.shiny_charm ?? 0;
   chance *= 1 + charmLv * 0.45;
   if (state.activeBerry === 'starf' && state.activeBerryRemaining > 0) {

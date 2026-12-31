@@ -23,10 +23,13 @@ import {
   type OptimalPartyReport,
   type SimulationResult,
   type TrainRecommendation,
+  type TrainedTeamPlan,
+  buildTrainedTeamPlans,
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
   listAdvisorTargets,
 } from '../engine/advisor';
+import { getCurrentLevelCap } from '../engine/stats';
 import {
   findBestFarmingRoutes,
   findBestMissingDexRoutes,
@@ -176,12 +179,23 @@ export function TacticalAdvisorModal({
   const [activeTab, setActiveTab] = useState<AdvisorTab>('party');
 
   const targets = useMemo(() => listAdvisorTargets(state), [state]);
+  const [targetCategory, setTargetCategory] = useState<AdvisorTarget['kind']>(
+    () => targets[0]?.kind ?? 'gym'
+  );
+  const [trainMode, setTrainMode] = useState<'cap' | 'boss'>('cap');
   const [selectedTargetId, setSelectedTargetId] = useState<string>(() => targets[0]?.id ?? '');
 
+  const categoryTargets = useMemo(() => {
+    const filtered = targets.filter((t) => t.kind === targetCategory);
+    return filtered.length > 0 ? filtered : targets;
+  }, [targets, targetCategory]);
+
   const selectedTarget: AdvisorTarget | null = useMemo(() => {
-    if (targets.length === 0) return null;
-    return targets.find((t) => t.id === selectedTargetId) ?? targets[0];
-  }, [targets, selectedTargetId]);
+    if (categoryTargets.length === 0) return targets[0] ?? null;
+    return categoryTargets.find((t) => t.id === selectedTargetId) ?? categoryTargets[0];
+  }, [categoryTargets, targets, selectedTargetId]);
+
+  const levelCap = getCurrentLevelCap(state);
 
   const monByUid = useMemo(() => {
     const map = new Map<string, OwnedPokemon>();
@@ -206,6 +220,11 @@ export function TacticalAdvisorModal({
     return buildTrainingRecommendations(state, selectedTarget);
   }, [activeTab, state, selectedTarget]);
 
+  const trainedPlans: TrainedTeamPlan[] = useMemo(() => {
+    if (activeTab !== 'train' || !selectedTarget) return [];
+    return buildTrainedTeamPlans(state, selectedTarget, trainMode);
+  }, [activeTab, state, selectedTarget, trainMode]);
+
   const weatherAlerts = useMemo(() => findWeatherExclusiveAlerts(state), [state]);
 
   const farmingRadar = useMemo(() => {
@@ -225,6 +244,19 @@ export function TacticalAdvisorModal({
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
 
+  const categoryPills: Array<{ kind: AdvisorTarget['kind']; label: string }> = [
+    { kind: 'gym', label: '🏛 道馆' },
+    { kind: 'raid_legendary', label: '👑 传说(25)' },
+    { kind: 'raid_mega', label: '💎 Mega(12)' },
+    { kind: 'elite', label: '🏆 精英(15)' },
+  ];
+
+  const handleSelectCategory = (kind: AdvisorTarget['kind']) => {
+    setTargetCategory(kind);
+    const first = targets.find((t) => t.kind === kind);
+    if (first) setSelectedTargetId(first.id);
+  };
+
   const targetSelectorBlock =
     targets.length > 0 && selectedTarget ? (
       <div className="poke-card rounded-2xl p-2.5">
@@ -241,13 +273,33 @@ export function TacticalAdvisorModal({
           </span>
         </div>
 
+        <div className="grid grid-cols-4 gap-1 mb-1.5">
+          {categoryPills.map((pill) => {
+            const active = targetCategory === pill.kind;
+            return (
+              <button
+                key={pill.kind}
+                type="button"
+                onClick={() => handleSelectCategory(pill.kind)}
+                className={`py-1 px-1 rounded-lg text-[9.5px] font-black truncate transition active:scale-95 ${
+                  active
+                    ? 'bg-sky-500/28 border border-sky-400/60 text-sky-100'
+                    : 'bg-slate-950/70 border border-white/10 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
         <select
           id="advisor-target-select"
           value={selectedTarget.id}
           onChange={(e) => setSelectedTargetId(e.target.value)}
           className="w-full rounded-xl bg-slate-950/90 border border-sky-400/35 px-2.5 py-2 text-[11.5px] font-bold text-white outline-none focus:border-amber-400/70"
         >
-          {targets.map((t) => (
+          {categoryTargets.map((t) => (
             <option key={t.id} value={t.id} className="bg-[#11182b] text-white">
               {t.label} · {t.sublabel}
             </option>
@@ -487,13 +539,23 @@ export function TacticalAdvisorModal({
 
                     <button
                       type="button"
+                      disabled={!selectedTarget.unlocked}
                       onClick={() => {
+                        if (!selectedTarget.unlocked) return;
                         onChallengeTarget(selectedTarget);
                         onClose();
                       }}
-                      className="mt-1.5 w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 text-white text-xs font-black shadow-[0_6px_18px_rgba(244,63,94,0.3)] flex items-center justify-center gap-1.5 active:scale-[0.985] transition"
+                      className={`mt-1.5 w-full py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                        selectedTarget.unlocked
+                          ? 'bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 text-white shadow-[0_6px_18px_rgba(244,63,94,0.3)] active:scale-[0.985]'
+                          : 'bg-white/6 border border-white/12 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
-                      <span>⚔️ 立即挑战</span>
+                      <span>
+                        {selectedTarget.unlocked
+                          ? '⚔️ 立即挑战'
+                          : '🔒 尚未解锁（可提前规划队伍与练宠）'}
+                      </span>
                     </button>
                   </div>
 
@@ -533,6 +595,148 @@ export function TacticalAdvisorModal({
 
               {selectedTarget && (
                 <>
+                  {/* Trained Team Plans Section */}
+                  <div className="poke-card rounded-2xl p-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-black text-amber-200 flex items-center gap-1 min-w-0 truncate">
+                        <span>🏆 已有精灵养成队伍方案（含练完后胜率）</span>
+                      </span>
+                    </div>
+
+                    {/* Target Level Toggle Bar */}
+                    <div className="mb-2.5 flex items-center gap-1.5">
+                      <span className="text-[9.5px] font-bold text-slate-400 shrink-0">
+                        演练目标等级
+                      </span>
+                      <div className="flex-1 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-slate-950/80 border border-white/10">
+                        <button
+                          type="button"
+                          onClick={() => setTrainMode('cap')}
+                          className={`py-1 px-1.5 rounded-lg text-[10px] font-black transition active:scale-95 tabular-nums ${
+                            trainMode === 'cap'
+                              ? 'bg-emerald-500/25 border border-emerald-400/55 text-emerald-100'
+                              : 'text-slate-400 border border-transparent'
+                          }`}
+                        >
+                          当前上限 Lv.{levelCap}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTrainMode('boss')}
+                          className={`py-1 px-1.5 rounded-lg text-[10px] font-black transition active:scale-95 tabular-nums ${
+                            trainMode === 'boss'
+                              ? 'bg-amber-400/25 border border-amber-400/55 text-amber-100'
+                              : 'text-slate-400 border border-transparent'
+                          }`}
+                        >
+                          Boss同级 Lv.{selectedTarget.bossLevel}
+                        </button>
+                      </div>
+                    </div>
+
+                    {trainedPlans.length === 0 ? (
+                      <div className="py-4 text-center text-[10.5px] text-slate-400">
+                        暂无可用的养成队伍方案
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {trainedPlans.map((plan) => {
+                          const tone = getWinRateTone(plan.trainedWinRatePct);
+                          return (
+                            <div
+                              key={plan.id}
+                              className={`rounded-xl border p-2 bg-slate-950/65 ${tone.border}`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-black text-white truncate">
+                                  {plan.title}
+                                </div>
+                                <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
+                                  {plan.subtitle}
+                                </div>
+                              </div>
+
+                              <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap rounded-lg bg-slate-900/90 border border-white/10 px-2 py-1 tabular-nums">
+                                <span className="text-[10px] font-bold text-slate-300">
+                                  当前 {plan.currentWinRatePct}% → 练完后{' '}
+                                  <span className={`text-[11.5px] font-black ${tone.text}`}>
+                                    {plan.trainedWinRatePct}%
+                                  </span>
+                                </span>
+                                {plan.winRateGain > 0 && (
+                                  <span className="px-1.5 py-[0.5px] rounded bg-emerald-400/22 border border-emerald-400/45 text-emerald-200 text-[9px] font-black">
+                                    +{plan.winRateGain}%
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-1.5 text-[9.5px] font-bold text-slate-300 tabular-nums">
+                                需升 {plan.totalLevelsToTrain} 级 · 练后存活{' '}
+                                {plan.avgSurvivingAfter} 人 · 约 {plan.avgDurationAfterSec} 秒
+                              </div>
+
+                              <div className="mt-2 grid grid-cols-6 gap-1">
+                                {Array.from({ length: 6 }).map((_, idx) => {
+                                  const m = plan.members[idx];
+                                  if (!m) {
+                                    return (
+                                      <div
+                                        key={`${plan.id}-empty-${idx}`}
+                                        className="rounded-lg border border-dashed border-white/12 bg-slate-950/40 flex items-center justify-center py-2 text-[8.5px] text-slate-600"
+                                      >
+                                        空位
+                                      </div>
+                                    );
+                                  }
+                                  const mon = monByUid.get(m.uid);
+                                  const showEff = m.bestEffMult >= 1.9;
+                                  const effText = m.bestEffMult >= 3.9 ? '4×' : '2×';
+                                  return (
+                                    <div
+                                      key={`${plan.id}-${m.uid}`}
+                                      className="relative rounded-lg border border-white/12 bg-slate-900/75 p-0.5 flex flex-col items-center min-w-0"
+                                    >
+                                      {showEff && (
+                                        <span
+                                          className={`absolute -top-1 -right-1 px-1 rounded-full text-[7.5px] font-black border z-10 leading-tight ${
+                                            m.bestEffMult >= 3.9
+                                              ? 'bg-fuchsia-500/85 border-fuchsia-300/70 text-white'
+                                              : 'bg-emerald-500/85 border-emerald-300/70 text-slate-950'
+                                          }`}
+                                        >
+                                          {effText}
+                                        </span>
+                                      )}
+                                      <PokemonSprite
+                                        speciesId={m.projectedSpeciesId}
+                                        megaId={mon?.megaId}
+                                        shiny={mon?.shiny}
+                                        size={36}
+                                      />
+                                      <span className="text-[7.5px] font-black tabular-nums leading-tight text-center mt-0.5 text-amber-200 whitespace-nowrap">
+                                        {m.levelsNeeded === 0
+                                          ? '已满级'
+                                          : `Lv.${m.currentLevel}→${m.targetLevel}`}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => onApplyOptimalParty(plan.partyUids)}
+                                className="mt-2 w-full py-1.5 px-2 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-[10.5px] font-black flex items-center justify-center gap-1 active:scale-95 transition"
+                              >
+                                <span>⚡ 一键换上这套队开练</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Existing Box Potential Top 3 */}
                   <div className="poke-card rounded-2xl p-2.5">
                     <div className="flex items-center justify-between gap-2 mb-2">

@@ -166,10 +166,14 @@ export function ShopDexTab({
         <>
           {/* Pokéballs */}
           <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-amber-200 mb-2">🔴 精灵球补给</div>
+            <div className="text-xs font-black text-amber-200 mb-0.5">🔴 精灵球补给</div>
+            <div className="text-[10px] text-emerald-300/90 mb-2 leading-snug">
+              普通精灵球已免费无限自动投掷，无需购买；以下为可选进阶球（提升捕获率）
+            </div>
             <div className="flex flex-col gap-1.5">
               {BALL_ORDER.map((bid) => {
                 const b = BALLS[bid];
+                const isPoke = bid === 'poke';
                 const isMaster = bid === 'master';
                 const qty = state.balls[bid] ?? 0;
                 const price1 = isMaster ? 220 : b.price;
@@ -185,29 +189,39 @@ export function ShopDexTab({
                       <div className="min-w-0">
                         <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
                           <span>{b.name}</span>
-                          <span className="text-[10px] text-emerald-300 tabular-nums">持有 {qty}</span>
+                          {!isPoke && (
+                            <span className="text-[10px] text-emerald-300 tabular-nums">持有 {qty}</span>
+                          )}
                         </div>
                         <div className="text-[9.5px] text-slate-400 truncate">{b.desc}</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={!can1}
-                        onClick={() => onBuyBall(bid, 1)}
-                        className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
-                      >
-                        ×1 ({price1}{isMaster ? '星尘' : '金'})
-                      </button>
-                      {!isMaster && (
-                        <button
-                          type="button"
-                          disabled={!can10}
-                          onClick={() => onBuyBall(bid, 10)}
-                          className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 disabled:opacity-35 text-[9.5px] font-black tabular-nums active:scale-95"
-                        >
-                          ×10
-                        </button>
+                      {isPoke ? (
+                        <span className="px-2 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/55 text-[9.5px] font-black text-emerald-200 whitespace-nowrap">
+                          免费无限 ∞（默认自动投掷）
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!can1}
+                            onClick={() => onBuyBall(bid, 1)}
+                            className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                          >
+                            ×1 ({price1}{isMaster ? '星尘' : '金'})
+                          </button>
+                          {!isMaster && (
+                            <button
+                              type="button"
+                              disabled={!can10}
+                              onClick={() => onBuyBall(bid, 10)}
+                              className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 disabled:opacity-35 text-[9.5px] font-black tabular-nums active:scale-95"
+                            >
+                              ×10
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -568,7 +582,7 @@ export function ShopDexTab({
             {(
               [
                 ['enabled', '开启自动投球抓宠'],
-                ['autoBuyBalls', '精灵球不足时自动用金币补购'],
+                ['autoBuyBalls', '进阶球不足时自动用金币补购（默认关，标准精灵球免费无限）'],
                 ['catchUncaught', '自动抓未收录新图鉴'],
                 ['catchDuplicates', '自动抓重复宠（自动融合升 ★星 + 星尘）'],
                 ['alwaysCatchShiny', '遇到 ✨闪光必用稀有球抓捕'],
@@ -579,7 +593,7 @@ export function ShopDexTab({
                 <span>{label}</span>
                 <input
                   type="checkbox"
-                  checked={key === 'autoBuyBalls' ? state.autoCatch.autoBuyBalls !== false : Boolean(state.autoCatch[key])}
+                  checked={Boolean(state.autoCatch[key])}
                   onChange={(e) => onUpdateAutoCatch({ [key]: e.target.checked })}
                 />
               </label>

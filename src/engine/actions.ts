@@ -188,6 +188,7 @@ export function autoBuildPartyForNextGym(state: GameState, gymId?: string): Game
 }
 
 export function buyBall(state: GameState, ballId: BallId, qty: number): GameState {
+  if (ballId === 'poke') return state;
   const def = BALLS[ballId];
   if (!def || qty <= 0) return state;
   if (ballId === 'master') {
@@ -281,11 +282,11 @@ export function summonRegionWeather(state: GameState, regionId: RegionId, weathe
     ...state,
     stardust: state.stardust - cost,
     weatherByRegion: { ...state.weatherByRegion, [regionId]: nextW },
-    weatherTimerMs: 180_000,
+    weatherTimerMs: 1_800_000,
     logs: pushLog(
       state.logs,
       'system',
-      `${WEATHER_META[nextW].icon} 消耗 ${cost} 星尘召唤【${REGION_MAP[regionId].name} · ${WEATHER_META[nextW].name}】！`
+      `${WEATHER_META[nextW].icon} 消耗 ${cost} 星尘召唤【${REGION_MAP[regionId].name} · ${WEATHER_META[nextW].name}】(30分钟)！`
     ),
   };
 }

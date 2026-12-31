@@ -16,11 +16,11 @@ export const BALLS: Record<BallId, BallDef> = {
   poke: {
     id: 'poke',
     name: '精灵球',
-    price: 50,
+    price: 0,
     multiplier: 1.0,
     topColor: '#ef4444',
     accentColor: '#ffffff',
-    desc: '经典红白精灵球，日常挂机自动抓宠主力。',
+    desc: '无限免费自动投球！击败野生宝可梦后自动免费投掷 1 颗，永不断球。',
   },
   great: {
     id: 'great',
