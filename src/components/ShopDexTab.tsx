@@ -52,6 +52,7 @@ interface ShopDexTabProps {
   onBuyHeldItem: (itemId: HeldItemId) => void;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
+  onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
   onUpdateAutoCatch: (patch: Partial<AutoCatchSettings>) => void;
   onImportSave: (code: string) => boolean;
   onResetSave: () => void;
@@ -78,6 +79,7 @@ export function ShopDexTab({
   onBuyHeldItem,
   onUpgradeFactory,
   onFeedCandy,
+  onFeedCandyBulk,
   onUpdateAutoCatch,
   onImportSave,
   onResetSave,
@@ -166,6 +168,7 @@ export function ShopDexTab({
           state={state}
           onUpgradeFactory={onUpgradeFactory}
           onFeedCandy={onFeedCandy}
+          onFeedCandyBulk={onFeedCandyBulk}
         />
       )}
 

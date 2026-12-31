@@ -7,7 +7,12 @@ import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
 import { getMoonPhaseState } from '../engine/moonCycle';
-import { getActiveBerryLabel, getPartyPokemon } from '../engine/simulation';
+import {
+  getActiveBerryLabel,
+  getHuntingChainBonus,
+  getPartyPokemon,
+  RAID_MASTER_GAUGE_MAX,
+} from '../engine/simulation';
 import {
   computeCaptureChancePct,
   computePokemonStats,
@@ -40,6 +45,8 @@ interface AdventureTabProps {
   onToggleSpeed: () => void;
   onOpenMap: () => void;
   onOpenRaids: () => void;
+  onSetHuntingTarget?: (speciesId: number | null) => void;
+  onResetTelemetry?: () => void;
 }
 
 const LOG_COLOR: Record<string, string> = {
@@ -75,8 +82,12 @@ export function AdventureTab({
   onToggleSpeed,
   onOpenMap,
   onOpenRaids,
+  onSetHuntingTarget,
+  onResetTelemetry,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
+  const [huntPickerOpen, setHuntPickerOpen] = useState(false);
+  const [telemetryOpen, setTelemetryOpen] = useState(false);
   const battle = state.battle;
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
@@ -136,6 +147,39 @@ export function AdventureTab({
   const now = Date.now();
   const playerAttacking = Boolean(battle?.lastPlayerHitAt && now - battle.lastPlayerHitAt < 340);
   const enemyAttacking = Boolean(battle?.lastEnemyHitAt && now - battle.lastEnemyHitAt < 340);
+
+  const hunting = state.hunting;
+  const huntSpeciesId = hunting?.speciesId ?? null;
+  const huntChain = hunting?.chain ?? 0;
+  const huntBonus = getHuntingChainBonus(huntChain);
+  const huntName = huntSpeciesId !== null ? POKEDEX[huntSpeciesId]?.name ?? `#${huntSpeciesId}` : null;
+  const routeWeatherSpawns = route.weatherSpawns?.[weather] ?? [];
+  const huntCandidates = Array.from(
+    new Set([...route.spawns, ...route.rareSpawns, ...routeWeatherSpawns])
+  );
+
+  const telemetry = state.telemetry;
+  const tBattlesWon = telemetry?.battlesWon ?? 0;
+  const tCatches = telemetry?.catches ?? 0;
+  const tShinies = telemetry?.shinies ?? 0;
+  const tCoinsEarned = telemetry?.coinsEarned ?? 0;
+  const tExpEarned = telemetry?.expEarned ?? 0;
+  const tElapsedMin = telemetry
+    ? Math.max(0.1, (now - telemetry.startedAt) / 60_000)
+    : 0;
+  const tDamageMap = telemetry?.damageByUid ?? {};
+  const tTotalDamage = party.reduce((sum, m) => sum + (tDamageMap[m.uid] ?? 0), 0);
+  const tDpsRows = party
+    .map((m) => {
+      const dmg = tDamageMap[m.uid] ?? 0;
+      const pct = tTotalDamage > 0 ? Math.round((dmg / tTotalDamage) * 100) : 0;
+      const st = computePokemonStats(m, eliteTier, shinyAura.statMult);
+      return { mon: m, name: st.name, dmg, pct };
+    })
+    .sort((a, b) => b.dmg - a.dmg);
+  const recentCatches = (telemetry?.recentCatches ?? []).slice(0, 12);
+  const raidGauge = state.raidMasterGauge ?? 0;
+  const raidGaugeFull = raidGauge >= RAID_MASTER_GAUGE_MAX;
 
   return (
     <div className="flex flex-col gap-2.5 p-3 pb-4">
@@ -292,6 +336,18 @@ export function AdventureTab({
                 {RAID_TIER_CONFIG[battle.raidTier ?? 0]?.shortLabel}
               </span>
             )}
+            {(battle?.kind === 'raid_legendary' || battle?.kind === 'raid_shiny') && (
+              <span
+                title="团体战捕捉失败 +5，满 100 下次团体战必定 100% 捕获！"
+                className={`px-1.5 py-0.5 rounded-full border text-[9px] font-black shrink-0 tabular-nums ${
+                  raidGaugeFull
+                    ? 'bg-amber-400/30 border-amber-300 text-amber-100 animate-pulse'
+                    : 'bg-purple-500/20 border-purple-400/50 text-purple-200'
+                }`}
+              >
+                🟣 保底 {raidGauge}/{RAID_MASTER_GAUGE_MAX}
+              </span>
+            )}
           </div>
           {berryLabel && (
             <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold shrink-0">
@@ -445,6 +501,7 @@ export function AdventureTab({
                   <PokemonSprite
                     speciesId={enemy.speciesId}
                     megaId={enemy.megaId}
+                    formId={enemy.formId}
                     shiny={enemy.shiny}
                     size={88}
                   />
@@ -869,6 +926,227 @@ export function AdventureTab({
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* 4b. Targeted Wild Hunting & Shiny Chain Bar */}
+      <section className="poke-card rounded-2xl p-2">
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHuntPickerOpen((v) => !v)}
+            className="min-w-0 flex-1 text-left flex items-center gap-1.5 text-[10px] font-bold"
+          >
+            {huntSpeciesId !== null && huntName ? (
+              <>
+                <PokemonSprite speciesId={huntSpeciesId} size={22} />
+                <span className="text-amber-200 font-black truncate">
+                  {`🎯 狩猎【${huntName}】 · 连锁 ×${huntChain} · ${huntBonus.tierLabel}`}
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-200 truncate">
+                🎯 定向狩猎 · 闪光连锁（点击选择本路线目标）
+              </span>
+            )}
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {huntSpeciesId !== null && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setHuntPickerOpen((v) => !v)}
+                  className="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/45 text-[9px] font-black text-sky-200 active:scale-95"
+                >
+                  {huntPickerOpen ? '收起' : '换'}
+                </button>
+                {onSetHuntingTarget && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetHuntingTarget(null);
+                      setHuntPickerOpen(false);
+                    }}
+                    className="px-1.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/45 text-[9px] font-black text-rose-200 active:scale-95"
+                  >
+                    清除
+                  </button>
+                )}
+              </>
+            )}
+            {huntSpeciesId === null && (
+              <button
+                type="button"
+                onClick={() => setHuntPickerOpen((v) => !v)}
+                className="px-1.5 py-0.5 rounded-md bg-white/8 border border-white/12 text-[9px] font-black text-slate-200 active:scale-95"
+              >
+                {huntPickerOpen ? '收起' : '选目标'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {huntPickerOpen && (
+          <div className="mt-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between text-[9px] text-slate-400 mb-1.5">
+              <span>{`本路线可狩猎（${route.name} · 最高连锁 ×${hunting?.bestChain ?? 0}）`}</span>
+              {huntSpeciesId !== null && (
+                <span className="text-amber-300 font-bold tabular-nums">
+                  {`✨×${huntBonus.shinyMult}`}
+                  {huntBonus.minPerfectIvs > 0 ? ` · 保底${huntBonus.minPerfectIvs}V` : ''}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {huntCandidates.map((sid) => {
+                const isTarget = huntSpeciesId === sid;
+                const isWeather = routeWeatherSpawns.includes(sid);
+                const spName = POKEDEX[sid]?.name ?? `#${sid}`;
+                return (
+                  <button
+                    key={sid}
+                    type="button"
+                    disabled={!onSetHuntingTarget}
+                    onClick={() => {
+                      onSetHuntingTarget?.(isTarget ? null : sid);
+                      setHuntPickerOpen(false);
+                    }}
+                    className={`px-1.5 py-0.5 rounded-xl border flex items-center gap-1 text-[9.5px] font-bold transition active:scale-95 ${
+                      isTarget
+                        ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                        : isWeather
+                          ? 'bg-sky-500/15 border-sky-400/45 text-sky-100'
+                          : 'bg-black/35 border-white/10 text-slate-200'
+                    }`}
+                  >
+                    <PokemonSprite speciesId={sid} size={22} />
+                    <span>{spName}</span>
+                    {isWeather && !isTarget && (
+                      <span className="text-[8px] text-sky-300">{weatherMeta.icon}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4c. Collapsible Battle Telemetry & DPS Share Panel */}
+      <section className="poke-card rounded-2xl p-2">
+        <button
+          type="button"
+          onClick={() => setTelemetryOpen((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-[10px] font-bold text-slate-200"
+        >
+          <span className="tabular-nums truncate">
+            {`📊 实况 · ${tBattlesWon}胜 · ${tCatches}抓 · ✨${tShinies}`}
+          </span>
+          <span className="text-[9px] text-slate-400 shrink-0">
+            {telemetryOpen ? '收起 ▴' : '展开DPS ▾'}
+          </span>
+        </button>
+
+        {telemetryOpen && (
+          <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-2">
+            {/* Session Summary Strip */}
+            <div className="flex items-center justify-between gap-1.5 flex-wrap rounded-xl bg-black/35 border border-white/8 px-2 py-1.5 text-[9.5px] tabular-nums">
+              <div className="text-slate-300 flex items-center gap-1.5 flex-wrap">
+                <span>{`⏱ ${tElapsedMin.toFixed(1)}分`}</span>
+                <span className="text-emerald-300">{`${tBattlesWon}胜`}</span>
+                <span className="text-sky-300">{`${tCatches}抓`}</span>
+                <span className="text-amber-300">{`✨${tShinies}`}</span>
+                <span className="text-amber-200">{`+${formatCompactRate(tCoinsEarned)}金`}</span>
+                <span className="text-cyan-200">{`+${formatCompactRate(tExpEarned)}EXP`}</span>
+              </div>
+              {onResetTelemetry && (
+                <button
+                  type="button"
+                  onClick={onResetTelemetry}
+                  className="px-1.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/45 text-[8.5px] font-black text-rose-200 active:scale-95 shrink-0"
+                >
+                  重置
+                </button>
+              )}
+            </div>
+
+            {/* Per-Party-Mon DPS Share Bars */}
+            <div className="flex flex-col gap-1">
+              {tDpsRows.map((row) => (
+                <div
+                  key={row.mon.uid}
+                  className="flex items-center gap-1.5 rounded-lg bg-slate-900/70 border border-white/6 px-1.5 py-1 text-[9.5px] tabular-nums"
+                >
+                  <PokemonSprite
+                    speciesId={row.mon.speciesId}
+                    megaId={row.mon.megaId}
+                    formId={row.mon.formId}
+                    shiny={Boolean(row.mon.shiny && !row.mon.useNormalVisual)}
+                    size={22}
+                  />
+                  <span className="w-14 truncate font-bold text-slate-200 shrink-0">
+                    {row.name}
+                  </span>
+                  <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-300"
+                      style={{ width: `${row.pct}%` }}
+                    />
+                  </div>
+                  <span className="w-12 text-right font-bold text-amber-200 shrink-0">
+                    {formatCompactRate(row.dmg)}
+                  </span>
+                  <span className="w-8 text-right text-slate-400 shrink-0">{`${row.pct}%`}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Recent Catches Horizontal Strip */}
+            {recentCatches.length > 0 && (
+              <div>
+                <div className="text-[9px] font-bold text-slate-400 mb-1">
+                  {`最近捕获（${recentCatches.length}/12）`}
+                </div>
+                <div className="flex items-center gap-1 overflow-x-auto poke-scroll pb-0.5">
+                  {recentCatches.map((rec, i) => (
+                    <div
+                      key={`${rec.ts}_${rec.speciesId}_${i}`}
+                      title={`${POKEDEX[rec.speciesId]?.name ?? `#${rec.speciesId}`}${rec.shiny ? '（闪光）' : ''}${rec.wasNewDex ? ' · 新图鉴' : rec.wasFusion ? ' · 升星融合' : ''}`}
+                      className={`relative p-1 rounded-lg border shrink-0 flex flex-col items-center ${
+                        rec.shiny
+                          ? 'bg-amber-400/18 border-amber-400/65'
+                          : rec.wasNewDex
+                            ? 'bg-sky-500/15 border-sky-400/55'
+                            : 'bg-black/35 border-white/10'
+                      }`}
+                    >
+                      <PokemonSprite
+                        speciesId={rec.speciesId}
+                        megaId={rec.megaId}
+                        formId={rec.formId}
+                        shiny={rec.shiny}
+                        size={28}
+                      />
+                      {rec.shiny && (
+                        <span className="absolute -top-1 -left-1 text-[8px] leading-none">
+                          ✨
+                        </span>
+                      )}
+                      {rec.wasNewDex ? (
+                        <span className="absolute -bottom-0.5 -right-0.5 px-0.5 rounded bg-amber-400 text-[#1a1004] text-[6.5px] font-black leading-tight">
+                          NEW
+                        </span>
+                      ) : rec.wasFusion ? (
+                        <span className="absolute -bottom-0.5 -right-0.5 text-[8px] text-amber-300 leading-none font-black">
+                          ★
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

@@ -12,6 +12,7 @@ import { TrainerCardModal } from './components/TrainerCardModal';
 import { ALL_MISSIONS } from './data/missions';
 import {
   activateBerry,
+  applyTeamPreset,
   autoBuildPartyForNextGym,
   buyBall,
   buyBerry,
@@ -20,12 +21,15 @@ import {
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimMissionReward,
+  deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
   renameTrainer,
+  saveTeamPreset,
   setBuddyPokemon,
+  setHuntingTarget,
   summonRegionWeather,
   switchPokemonForm,
   togglePartyMember,
@@ -49,11 +53,18 @@ import {
   startBattleTowerRun,
   useTowerEmergencyHeal as applyTowerEmergencyHeal,
 } from './engine/battleTower';
-import { feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
+import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot } from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
-import { buyGameCornerTokens, redeemGameCornerPrize, spinGameCornerSlots } from './engine/gameCorner';
 import {
+  buyGameCornerTokens,
+  dropCoinPusher,
+  playPachinko,
+  redeemGameCornerPrize,
+  spinGameCornerSlots,
+} from './engine/gameCorner';
+import {
+  maxEvStatWithVitamins,
   resetPokemonEvs,
   useEvVitamin as applyEvVitamin,
   useGoldBottleCap as applyGoldBottleCap,
@@ -72,6 +83,7 @@ import {
 import {
   abandonPausedShiny,
   computeOfflineProgress,
+  resetBattleTelemetry,
   startGymBattle,
   startLegendaryRaid,
   startShinyRaid,
@@ -367,6 +379,36 @@ export default function App() {
     };
   };
 
+  const handlePlayPachinko = (
+    bet: 20 | 50 | 100
+  ): { pocketIdx: number; pocketLabel: string; rewardText: string; isJackpot: boolean } | null => {
+    const res = playPachinko(stateRef.current, bet);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return {
+      pocketIdx: res.pocketIdx,
+      pocketLabel: res.pocketLabel,
+      rewardText: res.rewardText,
+      isJackpot: res.isJackpot,
+    };
+  };
+
+  const handleDropCoinPusher = (
+    bet: 15 | 50
+  ): { coinsPushed: number; rewardText: string; jackpotTriggered: boolean; meterAfter: number } | null => {
+    const res = dropCoinPusher(stateRef.current, bet);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    return {
+      coinsPushed: res.coinsPushed,
+      rewardText: res.rewardText,
+      jackpotTriggered: res.jackpotTriggered,
+      meterAfter: res.meterAfter,
+    };
+  };
+
   const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
     if (target.kind === 'tower') {
       setState((prev) => startBattleTowerRun(prev));
@@ -642,6 +684,8 @@ export default function App() {
               }
               onOpenMap={() => setActiveTab('map')}
               onOpenRaids={() => setActiveTab('raids')}
+              onSetHuntingTarget={(speciesId) => setState((prev) => setHuntingTarget(prev, speciesId))}
+              onResetTelemetry={() => setState((prev) => resetBattleTelemetry(prev))}
             />
           )}
 
@@ -664,6 +708,8 @@ export default function App() {
               onReviveFossil={handleReviveFossil}
               onBuyTokens={(coins) => setState((prev) => buyGameCornerTokens(prev, coins))}
               onSpinSlots={handleSpinSlots}
+              onPlayPachinko={handlePlayPachinko}
+              onDropCoinPusher={handleDropCoinPusher}
               onRedeemPrize={(pid) => setState((prev) => redeemGameCornerPrize(prev, pid))}
               onStartExpedition={(routeId, partyUids) =>
                 setState((prev) => startUndergroundExpedition(prev, routeId, partyUids))
@@ -691,6 +737,10 @@ export default function App() {
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
+              onAutoEquipItems={() => setState((prev) => autoEquipBestHeldItems(prev))}
+              onSavePreset={(slotIndex) => setState((prev) => saveTeamPreset(prev, slotIndex))}
+              onApplyPreset={(slotIndex) => setState((prev) => applyTeamPreset(prev, slotIndex))}
+              onDeletePreset={(slotIndex) => setState((prev) => deleteTeamPreset(prev, slotIndex))}
               onOpenAdvisor={() => setAdvisorOpen(true)}
               onOpenRaids={() => setActiveTab('raids')}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
@@ -705,6 +755,9 @@ export default function App() {
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
               onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
+              onMaxEvStat={(uid, statIdx) =>
+                setState((prev) => maxEvStatWithVitamins(prev, uid, statIdx))
+              }
               onResetEvs={(uid) => setState((prev) => resetPokemonEvs(prev, uid))}
             />
           )}
@@ -759,6 +812,7 @@ export default function App() {
               onBuyHeldItem={(hid) => setState((prev) => buyHeldItem(prev, hid))}
               onUpgradeFactory={(kind) => setState((prev) => upgradeCandyFactory(prev, kind))}
               onFeedCandy={(uid, type) => setState((prev) => feedCandyToPokemon(prev, uid, type))}
+              onFeedCandyBulk={(uid, type) => setState((prev) => feedCandyBulk(prev, uid, type))}
               onUpdateAutoCatch={(patch) => setState((prev) => updateAutoCatch(prev, patch))}
               onImportSave={(code) => {
                 const loaded = importSaveCode(code);

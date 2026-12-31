@@ -1,9 +1,11 @@
 import { Check, Gem, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { getPokemonAbility } from '../data/abilities';
 import { WEATHER_META } from '../data/items';
 import { MEGA_LIST, POKEDEX, type MegaFormDef } from '../data/pokedex';
 import { WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
+import { SPECIAL_FORM_LIST, SPECIAL_FORMS, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import type { GameState, OwnedPokemon } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
@@ -11,10 +13,12 @@ import { PokemonSprite } from './PokemonSprite';
 interface MegaStudioPanelProps {
   state: GameState;
   onEquipMega: (uid: string, megaId: string | null) => void;
+  onSwitchForm?: (uid: string, formId: string | null) => void;
   onToggleShinyVisual?: (uid: string) => void;
   onOpenRaids?: () => void;
 }
 
+type StudioMode = 'mega' | 'forms';
 type MegaFilter = 'all' | 'legendary' | 'owned' | 'missing';
 
 const MILESTONE_NOTE_BY_SPECIES: Record<number, string> = {
@@ -86,12 +90,26 @@ function findOwnedPreEvo(
 export function MegaStudioPanel({
   state,
   onEquipMega,
+  onSwitchForm,
   onToggleShinyVisual,
   onOpenRaids,
 }: MegaStudioPanelProps) {
+  const [studioMode, setStudioMode] = useState<StudioMode>('mega');
   const [filter, setFilter] = useState<MegaFilter>('all');
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
+
+  const specialFormSpeciesEntries = useMemo(() => {
+    return Object.entries(SPECIAL_FORMS_BY_SPECIES)
+      .map(([sidStr, forms]) => ({ speciesId: Number(sidStr), forms }))
+      .sort((a, b) => a.speciesId - b.speciesId);
+  }, []);
+
+  const ownedSpecialSpeciesCount = useMemo(() => {
+    return specialFormSpeciesEntries.filter((entry) =>
+      state.collection.some((p) => p.speciesId === entry.speciesId)
+    ).length;
+  }, [specialFormSpeciesEntries, state.collection]);
   const ownedStoneSet = useMemo(() => new Set(state.ownedMegaStones), [state.ownedMegaStones]);
   const weatherRaidByMegaId = useMemo(() => {
     const map = new Map<string, (typeof WEATHER_MEGA_RAIDS)[number]>();
@@ -130,6 +148,215 @@ export function MegaStudioPanel({
 
   return (
     <div className="flex flex-col gap-2.5">
+      {/* Top 2-Mode Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setStudioMode('mega')}
+          className={`py-2 px-2 rounded-xl text-[11px] font-black transition active:scale-95 ${
+            studioMode === 'mega'
+              ? 'bg-gradient-to-r from-purple-500/40 to-amber-500/30 border border-amber-400/55 text-amber-100 shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          💎 Mega / 原始 ({MEGA_LIST.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setStudioMode('forms')}
+          className={`py-2 px-2 rounded-xl text-[11px] font-black transition active:scale-95 ${
+            studioMode === 'forms'
+              ? 'bg-gradient-to-r from-cyan-500/35 to-fuchsia-500/35 border border-cyan-300/60 text-cyan-100 shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          🌀 形态殿堂 ({SPECIAL_FORM_LIST.length})
+        </button>
+      </div>
+
+      {studioMode === 'forms' ? (
+        <>
+          {/* Special Forms Summary Card */}
+          <section className="poke-card-active rounded-2xl p-3">
+            <div className="text-sm font-black text-cyan-200 flex items-center gap-1.5">
+              <span>🌀 特殊形态殿堂</span>
+            </div>
+            <div className="mt-1 text-[10px] text-slate-200 tabular-nums">
+              已收服特殊形态物种{' '}
+              <span className="text-amber-300 font-black">
+                {ownedSpecialSpeciesCount}/{specialFormSpeciesEntries.length}
+              </span>
+              {' · '}共涵盖{' '}
+              <span className="text-cyan-300 font-black">{SPECIAL_FORM_LIST.length}</span> 种特殊形态
+            </div>
+            <div className="mt-0.5 text-[9.5px] text-slate-400">
+              特殊形态随时一键自由切换，不占用全队唯一的 Mega / 原始核心位
+            </div>
+          </section>
+
+          {/* 12 Special Form Species Cards */}
+          <div className="flex flex-col gap-2">
+            {specialFormSpeciesEntries.map(({ speciesId, forms }) => {
+              const sp = POKEDEX[speciesId];
+              const candidates = state.collection.filter((p) => p.speciesId === speciesId);
+              const owned =
+                candidates.length > 0
+                  ? [...candidates].sort((a, b) => {
+                      const aParty = partySet.has(a.uid) ? 1 : 0;
+                      const bParty = partySet.has(b.uid) ? 1 : 0;
+                      if (aParty !== bParty) return bParty - aParty;
+                      const aShiny = a.shiny ? 1 : 0;
+                      const bShiny = b.shiny ? 1 : 0;
+                      if (aShiny !== bShiny) return bShiny - aShiny;
+                      return b.level - a.level || b.stars - a.stars;
+                    })[0]
+                  : null;
+              const activeFormId = owned?.formId ?? null;
+              const activeForm = activeFormId ? SPECIAL_FORMS[activeFormId] : null;
+              const activeTypes = activeForm ? activeForm.types : (sp?.types ?? ['normal']);
+              const activeStats = activeForm ? activeForm.stats : (sp?.stats ?? [0, 0, 0, 0, 0, 0]);
+              const activeBst = activeStats.reduce((sum, v) => sum + v, 0);
+              const ability = getPokemonAbility(speciesId, activeTypes, null, activeFormId);
+              const isLegOrMyth = Boolean(sp?.isLegendary || sp?.isMythical);
+
+              return (
+                <div
+                  key={speciesId}
+                  className={`rounded-2xl p-2.5 border transition ${
+                    activeForm
+                      ? 'bg-gradient-to-r from-cyan-950/55 via-slate-900 to-fuchsia-950/40 border-cyan-400/55'
+                      : owned
+                        ? 'poke-card'
+                        : 'poke-card opacity-80'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-1 rounded-xl bg-black/45 border border-white/10 shrink-0">
+                      <PokemonSprite
+                        speciesId={speciesId}
+                        formId={owned?.formId}
+                        shiny={Boolean(owned?.shiny && !owned?.useNormalVisual)}
+                        size={52}
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                          <span className="text-xs font-black text-white truncate">
+                            {activeForm ? activeForm.name : (sp?.name ?? `#${speciesId}`)}
+                          </span>
+                          <span className="text-[9px] text-slate-400 tabular-nums shrink-0">
+                            #{speciesId}
+                          </span>
+                          {!owned && (
+                            <span className="px-1 py-[0.5px] rounded bg-white/10 border border-white/15 text-[8px] font-bold text-slate-300 shrink-0">
+                              待收服
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[9.5px] font-black text-sky-300 tabular-nums shrink-0">
+                          BST {activeBst}
+                        </span>
+                      </div>
+
+                      <div className="mt-1 flex items-center gap-1 flex-wrap">
+                        {activeTypes.map((t) => (
+                          <span
+                            key={t}
+                            className="px-1.5 py-[0.5px] rounded text-[8.5px] font-bold"
+                            style={{ color: TYPE_META[t].color, backgroundColor: TYPE_META[t].bg }}
+                          >
+                            {TYPE_META[t].name}
+                          </span>
+                        ))}
+                        <span className="px-1.5 py-[0.5px] rounded border border-cyan-400/40 bg-cyan-500/15 text-[8.5px] font-bold text-cyan-200">
+                          {ability.name}（{ability.desc}）
+                        </span>
+                      </div>
+
+                      {activeForm && (
+                        <div className="mt-1 text-[9px] text-amber-200/90 leading-snug">
+                          {activeForm.itemName} · {activeForm.desc}
+                        </div>
+                      )}
+
+                      {owned ? (
+                        <>
+                          <div className="mt-1.5 flex items-center gap-1 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={!onSwitchForm}
+                              onClick={() => onSwitchForm?.(owned.uid, null)}
+                              className={`px-2 py-0.5 rounded-lg border text-[9px] font-black transition active:scale-95 ${
+                                !activeFormId
+                                  ? 'bg-emerald-500/28 border-emerald-400/70 text-emerald-100'
+                                  : 'bg-black/35 border-white/12 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              通常
+                            </button>
+                            {forms.map((form) => {
+                              const isActive = activeFormId === form.id;
+                              return (
+                                <button
+                                  key={form.id}
+                                  type="button"
+                                  disabled={!onSwitchForm}
+                                  onClick={() => onSwitchForm?.(owned.uid, form.id)}
+                                  className={`px-2 py-0.5 rounded-lg border text-[9px] font-black transition active:scale-95 ${
+                                    isActive
+                                      ? 'bg-gradient-to-r from-cyan-400 to-fuchsia-400 border-cyan-200 text-slate-950 shadow'
+                                      : 'bg-black/35 border-white/12 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {form.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {owned.shiny && onToggleShinyVisual && (
+                            <div className="mt-1.5 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => onToggleShinyVisual(owned.uid)}
+                                className={`px-2 py-0.5 rounded-xl border text-[9px] font-black active:scale-95 ${
+                                  owned.useNormalVisual
+                                    ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
+                                    : 'bg-amber-400/20 border-amber-400/55 text-amber-200'
+                                }`}
+                              >
+                                {owned.useNormalVisual ? '🎨 通常外观(✨+10%)' : '✨ 闪光外观'}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[9px] text-slate-400">
+                            涵盖 {forms.length} 种形态：{forms.slice(0, 4).map((f) => f.shortLabel).join(' / ')}
+                            {forms.length > 4 ? ' …' : ''}
+                          </span>
+                          {isLegOrMyth && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRaids?.()}
+                              className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[9.5px] font-black text-amber-200 shrink-0 active:scale-95"
+                            >
+                              去传说战
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+      <>
       {/* Top Summary Card */}
       <section className="poke-card-active rounded-2xl p-3">
         <div className="flex items-start justify-between gap-2">
@@ -337,6 +564,8 @@ export function MegaStudioPanel({
           })
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

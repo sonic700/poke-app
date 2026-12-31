@@ -257,6 +257,58 @@ export function useEvVitamin(
   };
 }
 
+export function maxEvStatWithVitamins(
+  state: GameState,
+  uid: string,
+  statIdx: 0 | 1 | 2 | 3 | 4 | 5,
+  now = Date.now()
+): GameState {
+  if (statIdx < 0 || statIdx > 5 || !Number.isInteger(statIdx)) return state;
+
+  const mon = state.collection.find((m) => m.uid === uid);
+  if (!mon) return state;
+
+  const evs = cloneEvs(mon.evs);
+  const roomSingle = Math.max(0, EV_SINGLE_CAP - evs[statIdx]);
+  const roomTotal = Math.max(0, EV_TOTAL_CAP - sumTuple(evs));
+  const maxByRoom = Math.ceil(Math.min(roomSingle, roomTotal) / 10);
+  const maxByCoins = Math.floor(state.coins / VITAMIN_COIN_COST);
+  const count = Math.min(maxByRoom, maxByCoins);
+  if (count <= 0) return state;
+
+  let used = 0;
+  let evGain = 0;
+  let total = sumTuple(evs);
+  for (let i = 0; i < count; i += 1) {
+    const singleRoom = Math.max(0, EV_SINGLE_CAP - evs[statIdx]);
+    const totalRoom = Math.max(0, EV_TOTAL_CAP - total);
+    const delta = Math.min(10, singleRoom, totalRoom);
+    if (delta <= 0) break;
+    evs[statIdx] += delta;
+    total += delta;
+    evGain += delta;
+    used += 1;
+  }
+
+  if (used <= 0 || evGain <= 0) return state;
+
+  const nextCollection = state.collection.map((m) =>
+    m.uid === uid ? { ...m, evs } : m
+  );
+
+  return {
+    ...state,
+    coins: state.coins - used * VITAMIN_COIN_COST,
+    collection: nextCollection,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `💪 批量使用 ${used} 份营养剂，【${getSpeciesName(mon)}】${STAT_LABELS[statIdx]} EV +${evGain}（当前 ${evs[statIdx]}/${EV_SINGLE_CAP}）！`,
+      now
+    ),
+  };
+}
+
 export function resetPokemonEvs(state: GameState, uid: string): GameState {
   if (state.coins < EV_RESET_COIN_COST) return state;
 

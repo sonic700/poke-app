@@ -10,6 +10,7 @@ import {
   getCandyProductionIntervalMs,
   getCandyStorageCap,
   getCandyUpgradeCost,
+  getExpCandyGain,
   getShinyDexBonus,
 } from '../engine/candyFactory';
 import { expForLevel, getCurrentLevelCap } from '../engine/stats';
@@ -20,6 +21,7 @@ interface CandyFactoryPanelProps {
   state: GameState;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
+  onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
 }
 
 function formatRate(value: number): string {
@@ -43,12 +45,15 @@ export function CandyFactoryPanel({
   state,
   onUpgradeFactory,
   onFeedCandy,
+  onFeedCandyBulk,
 }: CandyFactoryPanelProps) {
   const [feedScope, setFeedScope] = useState<'party' | 'all'>('party');
 
   const shinyBonus = useMemo(() => getShinyDexBonus(state), [state]);
   const rates = useMemo(() => estimateFarmingRates(state), [state]);
   const levelCap = getCurrentLevelCap(state);
+  const expGain = getExpCandyGain(levelCap);
+  const expGainLabel = expGain >= 10000 ? `${(expGain / 10000).toFixed(1)}万` : String(expGain);
 
   const cf = state.candyFactory ?? {
     speedLevel: 0,
@@ -435,30 +440,64 @@ export function CandyFactoryPanel({
                     </div>
                   </div>
                   <div className="flex flex-col gap-1 shrink-0">
-                    <button
-                      type="button"
-                      disabled={!canRare}
-                      onClick={() => onFeedCandy(mon.uid, 'rare')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all ${
-                        canRare
-                          ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-100'
-                          : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
-                      }`}
-                    >
-                      🍬 +1级
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canExp}
-                      onClick={() => onFeedCandy(mon.uid, 'exp')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all ${
-                        canExp
-                          ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
-                          : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
-                      }`}
-                    >
-                      🍭 +500EXP
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!canRare}
+                        onClick={() => onFeedCandy(mon.uid, 'rare')}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all flex-1 ${
+                          canRare
+                            ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-100'
+                            : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        🍬 +1级
+                      </button>
+                      {onFeedCandyBulk && (
+                        <button
+                          type="button"
+                          disabled={!canRare}
+                          onClick={() => onFeedCandyBulk(mon.uid, 'rare')}
+                          title="连续投喂神奇糖果直至达到等级上限或糖果耗尽"
+                          className={`px-1.5 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all ${
+                            canRare
+                              ? 'bg-fuchsia-500/35 border-fuchsia-300/70 text-fuchsia-50'
+                              : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          满
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!canExp}
+                        onClick={() => onFeedCandy(mon.uid, 'exp')}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all flex-1 ${
+                          canExp
+                            ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
+                            : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {`🍭 +${expGainLabel}`}
+                      </button>
+                      {onFeedCandyBulk && (
+                        <button
+                          type="button"
+                          disabled={!canExp}
+                          onClick={() => onFeedCandyBulk(mon.uid, 'exp')}
+                          title="连续投喂经验糖果直至达到等级上限或糖果耗尽"
+                          className={`px-1.5 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap active:scale-95 transition-all ${
+                            canExp
+                              ? 'bg-cyan-500/35 border-cyan-300/70 text-cyan-50'
+                              : 'bg-slate-800/70 border-slate-700/50 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          满
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

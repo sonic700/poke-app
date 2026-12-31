@@ -1,5 +1,7 @@
+import { BERRIES } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import type {
+  BerryId,
   EggItem,
   GameCornerState,
   GameState,
@@ -14,6 +16,24 @@ import { getCurrentLevelCap } from './stats';
 export const SLOT_SYMBOLS = ['⚡', '🔥', '👻', '🐉', '🔴', '✨', '7️⃣'] as const;
 export type SlotSymbol = (typeof SLOT_SYMBOLS)[number];
 export type SlotBet = 10 | 50 | 100;
+export type PachinkoBet = 20 | 50 | 100;
+export type PusherBet = 15 | 50;
+
+const PACHINKO_POCKET_WEIGHTS: readonly number[] = [28, 28, 22, 16, 6];
+const PACHINKO_POCKET_LABELS: readonly string[] = [
+  '再接再厉',
+  '双倍连击',
+  '树果盲盒',
+  '糖果锦囊',
+  '头奖大奖',
+];
+const PACHINKO_BERRY_POOL: readonly BerryId[] = [
+  'razz',
+  'golden_razz',
+  'nanab',
+  'starf',
+  'lucky_egg',
+];
 
 export const TOKEN_EXCHANGE_RATE = 5;
 
@@ -190,7 +210,47 @@ function ensureGameCorner(gc?: GameCornerState): GameCornerState {
       typeof gc?.lastMessage === 'string' && gc.lastMessage.length > 0
         ? gc.lastMessage
         : '欢迎来到玉虹游戏城！每 500 金币可兑换 100 代币，拉杆赢取闪光多边兽与珍稀道具！',
+    pusherCoins:
+      typeof gc?.pusherCoins === 'number' && Number.isFinite(gc.pusherCoins)
+        ? Math.max(0, Math.floor(gc.pusherCoins))
+        : 0,
+    pusherMeter:
+      typeof gc?.pusherMeter === 'number' && Number.isFinite(gc.pusherMeter)
+        ? Math.max(0, Math.floor(gc.pusherMeter))
+        : 0,
+    totalPachinkoDrops:
+      typeof gc?.totalPachinkoDrops === 'number' && Number.isFinite(gc.totalPachinkoDrops)
+        ? Math.max(0, Math.floor(gc.totalPachinkoDrops))
+        : 0,
+    totalPusherDrops:
+      typeof gc?.totalPusherDrops === 'number' && Number.isFinite(gc.totalPusherDrops)
+        ? Math.max(0, Math.floor(gc.totalPusherDrops))
+        : 0,
   };
+}
+
+function ensureCandyFactory(cf?: GameState['candyFactory']): GameState['candyFactory'] {
+  return (
+    cf ?? {
+      speedLevel: 0,
+      storageLevel: 0,
+      rareCandies: 0,
+      expCandies: 0,
+      progressMs: 0,
+      totalProduced: 0,
+    }
+  );
+}
+
+function pickWeightedIndex(weights: readonly number[], rng: () => number): number {
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const sample = Math.max(0, Math.min(0.999999999, rng()));
+  let roll = sample * total;
+  for (let i = 0; i < weights.length; i += 1) {
+    roll -= weights[i];
+    if (roll < 0) return i;
+  }
+  return weights.length - 1;
 }
 
 function genToRegion(gen: number): RegionId {
@@ -414,14 +474,7 @@ export function redeemGameCornerPrize(
 
   if (prize.kind === 'candy') {
     const qty = Math.max(1, prize.qty ?? 3);
-    const cf = state.candyFactory ?? {
-      speedLevel: 0,
-      storageLevel: 0,
-      rareCandies: 0,
-      expCandies: 0,
-      progressMs: 0,
-      totalProduced: 0,
-    };
+    const cf = ensureCandyFactory(state.candyFactory);
     const nextRareCandies = (cf.rareCandies ?? 0) + qty;
     const message = `🍬 花费 ${prize.cost} 代币兑换了【${prize.name}】（当前拥有 ${nextRareCandies} 颗）！`;
     return {
@@ -531,4 +584,227 @@ export function redeemGameCornerPrize(
   }
 
   return state;
+}
+
+export function playPachinko(
+  state: GameState,
+  bet: PachinkoBet,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): {
+  state: GameState;
+  pocketIdx: number;
+  pocketLabel: string;
+  rewardText: string;
+  isJackpot: boolean;
+} | null {
+  const gc = ensureGameCorner(state.gameCorner);
+  if (gc.tokens < bet) {
+    return null;
+  }
+
+  const pocketIdx = pickWeightedIndex(PACHINKO_POCKET_WEIGHTS, rng);
+  const pocketLabel = PACHINKO_POCKET_LABELS[pocketIdx] ?? '再接再厉';
+
+  let nextTokens = gc.tokens - bet;
+  let nextStardust = state.stardust;
+  let nextBerries = state.berries;
+  let nextCandyFactory = state.candyFactory;
+  let isJackpot = false;
+  let tokenPayout = 0;
+  let shouldLog = false;
+  let rewardText = '';
+
+  if (pocketIdx === 0) {
+    const refund = Math.round(bet * 0.2);
+    nextTokens += refund;
+    tokenPayout = refund;
+    rewardText = `返还 ${refund} 代币`;
+  } else if (pocketIdx === 1) {
+    const win = bet * 2;
+    nextTokens += win;
+    tokenPayout = win;
+    rewardText = `赢得 ${win} 代币（2×）`;
+  } else if (pocketIdx === 2) {
+    const picked: BerryId[] = [];
+    nextBerries = { ...state.berries };
+    for (let i = 0; i < 2; i += 1) {
+      const idx = Math.min(
+        PACHINKO_BERRY_POOL.length - 1,
+        Math.floor(Math.max(0, Math.min(0.999999999, rng())) * PACHINKO_BERRY_POOL.length)
+      );
+      const bId = PACHINKO_BERRY_POOL[idx];
+      picked.push(bId);
+      nextBerries[bId] = (nextBerries[bId] ?? 0) + 1;
+    }
+    const counts = new Map<BerryId, number>();
+    for (const id of picked) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const parts = Array.from(counts.entries()).map(
+      ([id, cnt]) => `${BERRIES[id].icon}${BERRIES[id].name}×${cnt}`
+    );
+    rewardText = `获得 ${parts.join('、')}`;
+    if (picked.includes('golden_razz') || picked.includes('starf')) {
+      shouldLog = true;
+    }
+  } else if (pocketIdx === 3) {
+    const cf = ensureCandyFactory(state.candyFactory);
+    const gotRareCandy = rng() < 0.3;
+    nextCandyFactory = {
+      ...cf,
+      expCandies: (cf.expCandies ?? 0) + 2,
+      rareCandies: (cf.rareCandies ?? 0) + (gotRareCandy ? 1 : 0),
+    };
+    rewardText = gotRareCandy
+      ? '获得 经验糖果×2 + 神奇糖果×1！'
+      : '获得 经验糖果×2';
+    shouldLog = true;
+  } else {
+    isJackpot = true;
+    const win = bet * 10;
+    const dust = Math.round(bet * 0.8);
+    nextTokens += win;
+    nextStardust += dust;
+    tokenPayout = win;
+    rewardText = `超级头奖！+${win} 代币 +${dust} 星尘！`;
+    shouldLog = true;
+  }
+
+  const lastMessage = `🟣 柏青哥【${pocketLabel}】：${rewardText}`;
+  const nextLogs = shouldLog
+    ? appendLog(
+        state.logs,
+        isJackpot ? 'shiny' : 'system',
+        `🟣 玉虹柏青哥（投 ${bet} 币）· ${pocketLabel}：${rewardText}`,
+        now
+      )
+    : state.logs;
+
+  const nextState: GameState = {
+    ...state,
+    stardust: nextStardust,
+    berries: nextBerries,
+    candyFactory: nextCandyFactory,
+    gameCorner: {
+      ...gc,
+      tokens: nextTokens,
+      jackpotsWon: gc.jackpotsWon + (isJackpot ? 1 : 0),
+      totalPachinkoDrops: (gc.totalPachinkoDrops ?? 0) + 1,
+      lastPayout: tokenPayout,
+      lastMessage,
+    },
+    logs: nextLogs,
+  };
+
+  return {
+    state: nextState,
+    pocketIdx,
+    pocketLabel,
+    rewardText,
+    isJackpot,
+  };
+}
+
+export function dropCoinPusher(
+  state: GameState,
+  bet: PusherBet,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): {
+  state: GameState;
+  coinsPushed: number;
+  rewardText: string;
+  jackpotTriggered: boolean;
+  meterAfter: number;
+} | null {
+  const gc = ensureGameCorner(state.gameCorner);
+  if (gc.tokens < bet) {
+    return null;
+  }
+
+  const meterGain =
+    bet === 50 ? 45 + Math.floor(rng() * 20) : 18 + Math.floor(rng() * 12);
+  const rawMeter = (gc.pusherMeter ?? 0) + meterGain;
+  let coinsPushed = Math.round(bet * (0.4 + rng() * 0.9));
+
+  let nextStardust = state.stardust;
+  let nextBerries = state.berries;
+  let nextCandyFactory = state.candyFactory;
+  const bonusParts: string[] = [];
+
+  if (rng() < 0.25) {
+    if (rng() < 0.5) {
+      nextBerries = {
+        ...nextBerries,
+        golden_razz: (nextBerries.golden_razz ?? 0) + 1,
+      };
+      bonusParts.push(`${BERRIES.golden_razz.icon}${BERRIES.golden_razz.name}×1`);
+    } else {
+      const bonusDust = Math.max(10, Math.round(bet * 0.6));
+      nextStardust += bonusDust;
+      bonusParts.push(`+${bonusDust} 星尘`);
+    }
+  }
+
+  let jackpotTriggered = false;
+  let meterAfter = rawMeter;
+  if (rawMeter >= 100) {
+    jackpotTriggered = true;
+    meterAfter = rawMeter - 100;
+    coinsPushed += bet * 5;
+    nextStardust += 40;
+    const cf = ensureCandyFactory(nextCandyFactory);
+    nextCandyFactory = {
+      ...cf,
+      rareCandies: (cf.rareCandies ?? 0) + 1,
+    };
+    nextBerries = {
+      ...nextBerries,
+      golden_razz: (nextBerries.golden_razz ?? 0) + 1,
+    };
+    bonusParts.push('神奇糖果×1', '+40 星尘', `${BERRIES.golden_razz.icon}${BERRIES.golden_razz.name}×1`);
+  }
+
+  const rewardText = jackpotTriggered
+    ? `💥 推落狂潮爆发！共推落 ${coinsPushed} 代币 · ${bonusParts.join(' · ')}！`
+    : bonusParts.length > 0
+      ? `推落 ${coinsPushed} 代币 · 惊喜加成：${bonusParts.join('、')}`
+      : `推落 ${coinsPushed} 代币（狂潮进度 ${meterAfter}%）`;
+
+  const lastMessage = `🪙 推币机：${rewardText}`;
+  const nextLogs = jackpotTriggered
+    ? appendLog(
+        state.logs,
+        'shiny',
+        `🪙 玉虹推币机狂潮大奖（投 ${bet} 币）：${rewardText}`,
+        now
+      )
+    : state.logs;
+
+  const nextState: GameState = {
+    ...state,
+    stardust: nextStardust,
+    berries: nextBerries,
+    candyFactory: nextCandyFactory,
+    gameCorner: {
+      ...gc,
+      tokens: gc.tokens - bet + coinsPushed,
+      jackpotsWon: gc.jackpotsWon + (jackpotTriggered ? 1 : 0),
+      pusherCoins: (gc.pusherCoins ?? 0) + coinsPushed,
+      pusherMeter: meterAfter,
+      totalPusherDrops: (gc.totalPusherDrops ?? 0) + 1,
+      lastPayout: coinsPushed,
+      lastMessage,
+    },
+    logs: nextLogs,
+  };
+
+  return {
+    state: nextState,
+    coinsPushed,
+    rewardText,
+    jackpotTriggered,
+    meterAfter,
+  };
 }

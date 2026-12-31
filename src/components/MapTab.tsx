@@ -27,6 +27,12 @@ interface MapTabProps {
   onReviveFossil: (fossilId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onBuyTokens: (coins: number) => void;
   onSpinSlots: (bet: 10 | 50 | 100) => { reels: string[]; payout: number; isJackpot: boolean; message: string } | null;
+  onPlayPachinko?: (
+    bet: 20 | 50 | 100
+  ) => { pocketIdx: number; pocketLabel: string; rewardText: string; isJackpot: boolean } | null;
+  onDropCoinPusher?: (
+    bet: 15 | 50
+  ) => { coinsPushed: number; rewardText: string; jackpotTriggered: boolean; meterAfter: number } | null;
   onRedeemPrize: (prizeId: string) => void;
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onClaimExpedition?: (runId: string) => void;
@@ -44,6 +50,8 @@ export function MapTab({
   onReviveFossil,
   onBuyTokens,
   onSpinSlots,
+  onPlayPachinko,
+  onDropCoinPusher,
   onRedeemPrize,
   onStartExpedition,
   onClaimExpedition,
@@ -127,6 +135,8 @@ export function MapTab({
           state={state}
           onBuyTokens={onBuyTokens}
           onSpinSlots={onSpinSlots}
+          onPlayPachinko={onPlayPachinko}
+          onDropCoinPusher={onDropCoinPusher}
           onRedeemPrize={onRedeemPrize}
         />
       ) : (

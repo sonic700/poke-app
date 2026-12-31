@@ -4,6 +4,7 @@ import { WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import { getDailyFeaturedRaids } from '../engine/missions';
 import { getDailyShinyRaids } from '../engine/shinyRaids';
@@ -73,7 +74,7 @@ export function RaidsTab({
   onStartEliteChallenge,
 }: RaidsTabProps) {
   const [tab, setTab] = useState<'legendary' | 'mega' | 'tower' | 'elite'>('legendary');
-  const [legFilter, setLegFilter] = useState<'leg_mega' | 'all' | RegionId>('all');
+  const [legFilter, setLegFilter] = useState<'leg_mega' | 'special_form' | 'all' | RegionId>('all');
   const [megaFilter, setMegaFilter] = useState<'all' | 'ready' | 'missing'>('all');
   const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
   const kalosCleared = state.clearedRegions.includes('kalos');
@@ -82,10 +83,13 @@ export function RaidsTab({
   const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
   const shinyBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.shinyBoostRaidId);
   const partyRule = validateBossParty(state);
+  const masterGauge = Math.max(0, Math.min(100, Math.round(state.raidMasterGauge ?? 0)));
 
   const legMegaCount = LEGENDARY_RAIDS.filter((r) => r.tier === 'legendary_mega').length;
+  const specialFormRaidCount = LEGENDARY_RAIDS.filter((r) => Boolean(r.formId)).length;
   const filteredLegendaryRaids = LEGENDARY_RAIDS.filter((raid) => {
     if (legFilter === 'leg_mega') return raid.tier === 'legendary_mega';
+    if (legFilter === 'special_form') return Boolean(raid.formId);
     if (legFilter === 'all') return true;
     return raid.regionId === legFilter;
   });
@@ -103,27 +107,64 @@ export function RaidsTab({
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
       {/* Header: Raid Tickets & Supreme Gems */}
-      <section className="poke-card-active rounded-2xl p-3 flex items-center justify-between gap-2">
-        <div>
-          <div className="text-sm font-black text-amber-200 flex items-center gap-1.5">
-            <Flame className="w-4 h-4 text-orange-400" />
-            传说神兽 & 天气 Mega 团体战
+      <section className="poke-card-active rounded-2xl p-3 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-black text-amber-200 flex items-center gap-1.5">
+              <Flame className="w-4 h-4 text-orange-400" />
+              传说神兽 & 天气 Mega 团体战
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums flex items-center gap-2">
+              <span className="text-amber-300 font-bold">🎫 入场券 {state.raidTickets}/5</span>
+              <span className="text-purple-300 font-bold">💠 至尊宝石 {state.supremeGems}</span>
+              <span>胜场 {state.stats.totalRaidsWon}</span>
+            </div>
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums flex items-center gap-2">
-            <span className="text-amber-300 font-bold">🎫 入场券 {state.raidTickets}/5</span>
-            <span className="text-purple-300 font-bold">💠 至尊宝石 {state.supremeGems}</span>
-            <span>胜场 {state.stats.totalRaidsWon}</span>
-          </div>
+          <button
+            type="button"
+            disabled={state.coins < 450 || state.raidTickets >= 10}
+            onClick={onBuyRaidTicket}
+            className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 disabled:opacity-40 text-[10px] font-black text-amber-200 flex items-center gap-1 shrink-0 active:scale-95"
+          >
+            <Ticket className="w-3 h-3" />
+            买券(450金)
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={state.coins < 450 || state.raidTickets >= 10}
-          onClick={onBuyRaidTicket}
-          className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 disabled:opacity-40 text-[10px] font-black text-amber-200 flex items-center gap-1 shrink-0 active:scale-95"
-        >
-          <Ticket className="w-3 h-3" />
-          买券(450金)
-        </button>
+
+        {/* Master Ball Pity Gauge */}
+        <div className="rounded-xl bg-black/35 border border-purple-400/35 px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[9.5px] font-black mb-1">
+            <span className="text-purple-200">🟣 大师球保底槽</span>
+            <span
+              className={
+                masterGauge >= 100
+                  ? 'text-amber-300 animate-pulse tabular-nums'
+                  : 'text-slate-300 tabular-nums'
+              }
+            >
+              {masterGauge}/100
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-slate-900 border border-purple-400/30 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                masterGauge >= 100
+                  ? 'bg-gradient-to-r from-purple-400 via-fuchsia-400 to-amber-300 animate-pulse shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                  : 'bg-gradient-to-r from-purple-600 to-fuchsia-400'
+              }`}
+              style={{ width: `${masterGauge}%` }}
+            />
+          </div>
+          {masterGauge >= 100 ? (
+            <div className="mt-1 text-[9.5px] font-black text-amber-300 animate-pulse">
+              已满格！下次传说/闪光团战 100% 必中捕获！
+            </div>
+          ) : (
+            <div className="mt-0.5 text-[8.5px] text-slate-400">
+              团战捕获失败每次 +5，满 100 必中捕获
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Daily Featured Legendary Raid Rotation */}
@@ -134,22 +175,30 @@ export function RaidsTab({
         <div className="grid grid-cols-2 gap-1.5 text-[9.5px]">
           {rewardBoostRaid && (
             <div className="p-1.5 rounded-xl bg-black/40 border border-amber-400/35 flex items-center gap-1.5 min-w-0">
-              <PokemonSprite speciesId={rewardBoostRaid.speciesId} megaId={rewardBoostRaid.megaId} size={32} />
+              <PokemonSprite speciesId={rewardBoostRaid.speciesId} megaId={rewardBoostRaid.megaId} formId={rewardBoostRaid.formId} size={32} />
               <div className="min-w-0">
                 <div className="text-amber-300 font-black">🔥 今日 2× 奖励</div>
                 <div className="text-white font-bold truncate">
-                  {rewardBoostRaid.megaId ? MEGA_FORMS[rewardBoostRaid.megaId].name : POKEDEX[rewardBoostRaid.speciesId]?.name}
+                  {rewardBoostRaid.megaId
+                    ? MEGA_FORMS[rewardBoostRaid.megaId].name
+                    : rewardBoostRaid.formId
+                      ? (SPECIAL_FORMS[rewardBoostRaid.formId]?.name ?? POKEDEX[rewardBoostRaid.speciesId]?.name)
+                      : POKEDEX[rewardBoostRaid.speciesId]?.name}
                 </div>
               </div>
             </div>
           )}
           {shinyBoostRaid && (
             <div className="p-1.5 rounded-xl bg-black/40 border border-fuchsia-400/35 flex items-center gap-1.5 min-w-0">
-              <PokemonSprite speciesId={shinyBoostRaid.speciesId} megaId={shinyBoostRaid.megaId} size={32} shiny />
+              <PokemonSprite speciesId={shinyBoostRaid.speciesId} megaId={shinyBoostRaid.megaId} formId={shinyBoostRaid.formId} size={32} shiny />
               <div className="min-w-0">
                 <div className="text-fuchsia-300 font-black">✨ 今日 3× 闪光</div>
                 <div className="text-white font-bold truncate">
-                  {shinyBoostRaid.megaId ? MEGA_FORMS[shinyBoostRaid.megaId].name : POKEDEX[shinyBoostRaid.speciesId]?.name}
+                  {shinyBoostRaid.megaId
+                    ? MEGA_FORMS[shinyBoostRaid.megaId].name
+                    : shinyBoostRaid.formId
+                      ? (SPECIAL_FORMS[shinyBoostRaid.formId]?.name ?? POKEDEX[shinyBoostRaid.speciesId]?.name)
+                      : POKEDEX[shinyBoostRaid.speciesId]?.name}
                 </div>
               </div>
             </div>
@@ -278,6 +327,17 @@ export function RaidsTab({
             </button>
             <button
               type="button"
+              onClick={() => setLegFilter('special_form')}
+              className={`px-2 py-1 rounded-xl border text-[9.5px] font-black shrink-0 transition active:scale-95 ${
+                legFilter === 'special_form'
+                  ? 'bg-gradient-to-r from-cyan-500/35 to-fuchsia-500/35 border-cyan-300/65 text-cyan-100'
+                  : 'bg-black/35 border-white/10 text-slate-300'
+              }`}
+            >
+              🌀特殊形态({specialFormRaidCount})
+            </button>
+            <button
+              type="button"
               onClick={() => setLegFilter('all')}
               className={`px-2 py-1 rounded-xl border text-[9.5px] font-black shrink-0 transition active:scale-95 ${
                 legFilter === 'all'
@@ -306,6 +366,7 @@ export function RaidsTab({
           {filteredLegendaryRaids.map((raid) => {
             const sp = POKEDEX[raid.speciesId];
             const mega = raid.megaId ? MEGA_FORMS[raid.megaId] : null;
+            const specialForm = raid.formId ? SPECIAL_FORMS[raid.formId] : null;
             const reg = REGION_MAP[raid.regionId];
             const unlocked = raid.requiresKalosLeague
               ? kalosCleared
@@ -321,11 +382,15 @@ export function RaidsTab({
             const cleared = state.raidTierCleared?.[raid.id] ?? -1;
             const selectedTier = selectedTierByRaid[raid.id] ?? 0;
             const canFight = unlocked && partyRule.ok && state.raidTickets >= raid.ticketCost;
-            const types = mega ? mega.types : sp.types;
+            const types = mega ? mega.types : specialForm ? specialForm.types : sp.types;
             const isDailyReward = raid.id === dailyFeatured.legendaryRaidId;
             const isDailyShiny = raid.id === dailyFeatured.shinyBoostRaidId;
             const primalBadge = raid.primalAbility ? PRIMAL_BADGE_MAP[raid.primalAbility] : null;
-            const displayName = mega ? mega.name : sp.name;
+            const displayName = mega
+              ? mega.name
+              : raid.formId
+                ? (SPECIAL_FORMS[raid.formId]?.name ?? sp.name)
+                : sp.name;
 
             return (
               <div
@@ -333,9 +398,11 @@ export function RaidsTab({
                 className={`rounded-2xl p-2.5 border transition ${
                   raid.tier === 'legendary_mega'
                     ? 'bg-gradient-to-r from-purple-950/60 via-slate-900 to-amber-950/45 border-amber-400/55'
-                    : isDailyReward || isDailyShiny
-                      ? 'bg-gradient-to-r from-amber-950/45 via-slate-900 to-fuchsia-950/35 border-amber-400/50'
-                      : 'poke-card'
+                    : raid.formId
+                      ? 'bg-gradient-to-r from-cyan-950/55 via-slate-900 to-fuchsia-950/40 border-cyan-400/50'
+                      : isDailyReward || isDailyShiny
+                        ? 'bg-gradient-to-r from-amber-950/45 via-slate-900 to-fuchsia-950/35 border-amber-400/50'
+                        : 'poke-card'
                 } ${!unlocked ? 'opacity-55' : ''}`}
               >
                 <div className="flex items-start gap-2.5">
@@ -343,6 +410,7 @@ export function RaidsTab({
                     <PokemonSprite
                       speciesId={raid.speciesId}
                       megaId={raid.megaId}
+                      formId={raid.formId}
                       shiny={isDailyShiny || selectedTier === 5}
                       size={56}
                     />
@@ -356,6 +424,11 @@ export function RaidsTab({
                         <span className="text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
                           Lv.{raid.level}
                         </span>
+                        {raid.formId && (
+                          <span className="px-1 py-[0.5px] rounded bg-cyan-500/25 border border-cyan-300/60 text-cyan-100 text-[8px] font-black shrink-0">
+                            🌀 特殊形态
+                          </span>
+                        )}
                         {isDailyReward && (
                           <span className="px-1 py-[0.5px] rounded bg-amber-400 text-slate-950 text-[8px] font-black shrink-0">
                             今日2×奖

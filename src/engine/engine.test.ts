@@ -8,16 +8,20 @@ import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
 import {
+  applyTeamPreset,
   autoBuildPartyForNextGym,
   buyBall,
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimMissionReward,
+  deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
   getMissionClaimKey,
   manualEvolvePokemon,
+  saveTeamPreset,
   setBuddyPokemon,
+  setHuntingTarget,
   switchPokemonForm,
   togglePartyMember,
   togglePartyPin,
@@ -33,7 +37,11 @@ import {
   abandonPausedShiny,
   autoRestockBalls,
   computeOfflineProgress,
+  getHuntingChainBonus,
+  RAID_MASTER_GAUGE_MAX,
+  RAID_MASTER_GAUGE_PER_MISS,
   registerCapture,
+  resetBattleTelemetry,
   startGymBattle,
   startLegendaryRaid,
   startShinyRaid,
@@ -52,6 +60,7 @@ import {
 import {
   awardBattleEvs,
   getIvSummary,
+  maxEvStatWithVitamins,
   mergeIvs,
   resetPokemonEvs,
   rollIvs,
@@ -96,6 +105,7 @@ import {
 } from './battleTower';
 import {
   estimateFarmingRates,
+  feedCandyBulk,
   feedCandyToPokemon,
   getShinyDexBonus,
   tickCandyFactory,
@@ -116,6 +126,8 @@ import {
 } from './eliteTiers';
 import {
   buyGameCornerTokens,
+  dropCoinPusher,
+  playPachinko,
   redeemGameCornerPrize,
   spinGameCornerSlots,
 } from './gameCorner';
@@ -152,7 +164,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(POKEDEX[384].name).toBe('烈空坐');
     expect(POKEDEX[721].gen).toBe(6);
     expect(MEGA_LIST).toHaveLength(50);
-    expect(LEGENDARY_RAIDS).toHaveLength(62);
+    expect(LEGENDARY_RAIDS).toHaveLength(68);
     expect(WEATHER_MEGA_RAIDS).toHaveLength(42);
     expect(REGIONS).toHaveLength(6);
     expect(ALL_GYMS).toHaveLength(54); // 6 regions x (8 gyms + 1 League)
@@ -897,7 +909,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const legendaries = allTargets.filter((t) => t.kind === 'raid_legendary');
     const megas = allTargets.filter((t) => t.kind === 'raid_mega');
     const elites = allTargets.filter((t) => t.kind === 'elite');
-    expect(legendaries.length).toBe(62);
+    expect(legendaries.length).toBe(68);
     expect(megas.length).toBe(42);
     expect(elites.length).toBe(15);
 
@@ -1387,5 +1399,116 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // Non-shiny mon is ignored
     const nonShinyUid = s.partyUids[0];
     expect(toggleShinyVisual(s, nonShinyUid).collection.find((p) => p.uid === nonShinyUid)?.useNormalVisual).toBeUndefined();
+  });
+
+  it('supports v3.4.0 Master Ball Pity Gauge, Team Presets, Pachinko & Coin Pusher, Shiny Chain, Special Form Raid Bosses, Bulk Training & Live Telemetry', () => {
+    // 1. Raid Master Ball Pity Gauge: +5 on miss, guaranteed 100% catch & reset at 100 without consuming inventory Master Ball
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      clearedRegions: ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos'],
+      defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3', 'kanto_g4', 'kanto_g5', 'kanto_g6', 'kanto_g7', 'kanto_g8'],
+      raidTickets: 10,
+      raidMasterGauge: RAID_MASTER_GAUGE_MAX - RAID_MASTER_GAUGE_PER_MISS,
+      balls: { ...s.balls, master: 2 },
+      collection: s.collection.map((m) => ({ ...m, level: 95, stars: 6 })),
+    };
+    s = startLegendaryRaid(s, 'raid_articuno', () => 0.5, 2000);
+    for (let i = 0; i < 150 && s.battle?.kind === 'raid_legendary'; i++) {
+      s = stepGameState(s, 250, () => 0.99, 2100 + i * 250);
+    }
+    expect(s.raidMasterGauge).toBe(RAID_MASTER_GAUGE_MAX);
+
+    // Next raid triggers guaranteed free Master Ball capture and resets gauge to 0
+    s = startLegendaryRaid(s, 'raid_articuno', () => 0.5, 50000);
+    for (let i = 0; i < 150 && s.battle?.kind === 'raid_legendary'; i++) {
+      s = stepGameState(s, 250, () => 0.99, 50100 + i * 250);
+    }
+    expect(s.raidMasterGauge).toBe(0);
+    expect(s.balls.master).toBe(2);
+    expect(s.pokedex[144]?.caught).toBe(true);
+
+    // 2. Team Presets: save/apply/delete restoring party, Mega, Form, Held Item & Buddy with item conservation
+    s = {
+      ...s,
+      ownedMegaStones: ['mega_charizard_x'],
+      heldItems: { choice_band: 1, life_orb: 1 },
+      collection: [
+        ...s.collection,
+        { uid: 'pre_char', speciesId: 6, level: 80, exp: 0, shiny: false, stars: 1, megaId: 'mega_charizard_x', formId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false, heldItem: null },
+        { uid: 'pre_rotom', speciesId: 479, level: 80, exp: 0, shiny: false, stars: 1, megaId: null, formId: 'rotom_wash', supremeRank: 0, caughtAt: 1000, caughtRegion: 'sinnoh' as const, locked: false, heldItem: null },
+      ],
+    };
+    s = togglePartyMember(s, 'pre_char');
+    s = togglePartyMember(s, 'pre_rotom');
+    s = equipHeldItem(s, 'pre_char', 'choice_band');
+    s = setBuddyPokemon(s, 'pre_rotom');
+    s = saveTeamPreset(s, 0, '火洗预设', 60000);
+    // Mutate party, Mega, Form & Held Item
+    s = equipMegaStone(s, 'pre_char', null);
+    s = switchPokemonForm(s, 'pre_rotom', 'rotom_heat');
+    s = equipHeldItem(s, 'pre_char', null);
+    s = togglePartyMember(s, 'pre_rotom');
+    // Apply preset -> restores everything cleanly!
+    s = applyTeamPreset(s, 0);
+    expect(s.partyUids).toContain('pre_char');
+    expect(s.partyUids).toContain('pre_rotom');
+    expect(s.collection.find((p) => p.uid === 'pre_char')?.megaId).toBe('mega_charizard_x');
+    expect(s.collection.find((p) => p.uid === 'pre_char')?.heldItem).toBe('choice_band');
+    expect(s.collection.find((p) => p.uid === 'pre_rotom')?.formId).toBe('rotom_wash');
+    expect(s.buddyUid).toBe('pre_rotom');
+    s = deleteTeamPreset(s, 0);
+    expect(s.teamPresets?.some((p) => p.id === 'preset_0')).toBe(false);
+
+    // 3. Game Corner Pachinko & Coin Pusher (including Fever Drop at >=100)
+    s = { ...s, gameCorner: { ...s.gameCorner, tokens: 500, pusherMeter: 90, pusherCoins: 0, totalPachinkoDrops: 0, totalPusherDrops: 0 } };
+    const pach = playPachinko(s, 20, () => 0.99, 61000)!;
+    expect(pach).not.toBeNull();
+    expect(pach.isJackpot).toBe(true);
+    expect(pach.state.gameCorner.totalPachinkoDrops).toBe(1);
+    const push = dropCoinPusher(pach.state, 50, () => 0.5, 62000)!;
+    expect(push).not.toBeNull();
+    expect(push.jackpotTriggered).toBe(true);
+    expect(push.meterAfter).toBeLessThan(100);
+    expect(push.state.gameCorner.totalPusherDrops).toBe(1);
+
+    // 4. Shiny Chain & Hunting Target
+    expect(getHuntingChainBonus(0).shinyMult).toBe(1);
+    expect(getHuntingChainBonus(10).minPerfectIvs).toBe(2);
+    expect(getHuntingChainBonus(25).shinyMult).toBe(2.5);
+    expect(getHuntingChainBonus(50).minPerfectIvs).toBe(4);
+    expect(getHuntingChainBonus(100).shinyMult).toBe(6);
+    s = setHuntingTarget(push.state, 16);
+    expect(s.hunting?.speciesId).toBe(16);
+    expect(s.hunting?.chain).toBe(0);
+
+    // 5. Special Form Legendary Raid Bosses
+    const kbRaid = startLegendaryRaid(s, 'raid_kyurem_black', () => 0.5, 63000);
+    expect(kbRaid.battle?.enemyQueue[0].formId).toBe('kyurem_black');
+    expect(kbRaid.battle?.enemyQueue[0].name).toBe('暗黑酋雷姆');
+
+    // 6. Bulk Training (feedCandyBulk & maxEvStatWithVitamins)
+    let bt = {
+      ...s,
+      coins: 50_000,
+      candyFactory: { speedLevel: 0, storageLevel: 0, rareCandies: 3, expCandies: 0, progressMs: 0, totalProduced: 3 },
+      collection: [
+        ...s.collection,
+        { uid: 'bulk_mon', speciesId: 133, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false, evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number] },
+      ],
+    };
+    bt = feedCandyBulk(bt, 'bulk_mon', 'rare', 64000);
+    expect(bt.collection.find((p) => p.uid === 'bulk_mon')?.level).toBe(13);
+    expect(bt.candyFactory.rareCandies).toBe(0);
+    bt = maxEvStatWithVitamins(bt, 'bulk_mon', 1, 65000);
+    expect(bt.collection.find((p) => p.uid === 'bulk_mon')?.evs?.[1]).toBe(252);
+
+    // 7. Live Telemetry tracking & reset
+    expect(s.telemetry?.battlesWon ?? 0).toBeGreaterThanOrEqual(1);
+    expect(Object.values(s.telemetry?.damageByUid ?? {}).some((v) => v > 0)).toBe(true);
+    const reset = resetBattleTelemetry(s, 70000);
+    expect(reset.telemetry?.battlesWon).toBe(0);
+    expect(reset.telemetry?.recentCatches).toHaveLength(0);
+    expect(Object.keys(reset.telemetry?.damageByUid ?? {})).toHaveLength(0);
   });
 });

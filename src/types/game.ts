@@ -114,6 +114,7 @@ export interface EnemyUnit {
   speed: number;
   shiny: boolean;
   megaId?: string | null;
+  formId?: string | null;
   isLegendary: boolean;
   isMythical: boolean;
   catchRate: number;
@@ -345,6 +346,49 @@ export interface GameCornerState {
   lastReels: string[];
   lastPayout: number;
   lastMessage: string;
+  pusherCoins?: number;
+  pusherMeter?: number;
+  totalPachinkoDrops?: number;
+  totalPusherDrops?: number;
+}
+
+export interface TeamPreset {
+  id: string;
+  name: string;
+  partyUids: string[];
+  pinnedPartyUids: string[];
+  buddyUid: string | null;
+  megaByUid: Record<string, string | null>;
+  formByUid: Record<string, string | null>;
+  heldItemByUid: Record<string, HeldItemId | null>;
+  savedAt: number;
+}
+
+export interface HuntingState {
+  speciesId: number | null;
+  chain: number;
+  bestChain: number;
+}
+
+export interface RecentCatchRecord {
+  speciesId: number;
+  shiny: boolean;
+  formId?: string | null;
+  megaId?: string | null;
+  wasNewDex: boolean;
+  wasFusion: boolean;
+  ts: number;
+}
+
+export interface BattleTelemetryState {
+  startedAt: number;
+  battlesWon: number;
+  catches: number;
+  shinies: number;
+  coinsEarned: number;
+  expEarned: number;
+  damageByUid: Record<string, number>;
+  recentCatches: RecentCatchRecord[];
 }
 
 export interface GameState {
@@ -386,6 +430,14 @@ export interface GameState {
   ownedMegaStones: string[];
   /** Highest cleared raid tier per raidId (-1/absent=uncleared, 0=Normal, 1..5=Elite I..V) */
   raidTierCleared?: Record<string, number>;
+  /** Raid Master Ball pity gauge (0..100; +5 per failed raid catch, 100 = next raid catch guaranteed 100%!) */
+  raidMasterGauge?: number;
+  /** Up to 5 saved team presets (party + Mega + Special Form + Held Items + Pins + Buddy) */
+  teamPresets?: TeamPreset[];
+  /** Active wild Shiny Chain hunting target */
+  hunting?: HuntingState;
+  /** Live session battle telemetry & DPS tracker */
+  telemetry?: BattleTelemetryState;
 
   /** Inventory */
   balls: Record<BallId, number>;

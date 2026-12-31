@@ -170,10 +170,11 @@ function buildEnemyUnitLocal(
   speciesId: number,
   level: number,
   tag: string,
-  options: { shiny?: boolean; megaId?: string | null; hpMult?: number } = {}
+  options: { shiny?: boolean; megaId?: string | null; formId?: string | null; hpMult?: number } = {}
 ): EnemyUnit {
   const sp = POKEDEX[speciesId] ?? POKEDEX[25];
   const mega = options.megaId ? MEGA_FORMS[options.megaId] : null;
+  const specialForm = !mega && options.formId ? SPECIAL_FORMS[options.formId] : null;
   const fakeOwned: OwnedPokemon = {
     uid: 'advisor_enemy',
     speciesId,
@@ -182,6 +183,7 @@ function buildEnemyUnitLocal(
     shiny: Boolean(options.shiny),
     stars: 1,
     megaId: options.megaId ?? null,
+    formId: options.formId ?? null,
     supremeRank: 0,
     caughtAt: 0,
     caughtRegion: 'kanto',
@@ -192,8 +194,8 @@ function buildEnemyUnitLocal(
   const maxHp = Math.max(20, Math.round(st.maxHp * (options.hpMult ?? 1)));
   return {
     speciesId,
-    name: mega ? mega.name : sp.name,
-    types: mega ? mega.types : sp.types,
+    name: mega ? mega.name : specialForm ? specialForm.name : sp.name,
+    types: mega ? mega.types : specialForm ? specialForm.types : sp.types,
     level,
     hp: maxHp,
     maxHp,
@@ -204,6 +206,7 @@ function buildEnemyUnitLocal(
     speed: st.speed,
     shiny: Boolean(options.shiny),
     megaId: options.megaId ?? null,
+    formId: options.formId ?? null,
     isLegendary: sp.isLegendary,
     isMythical: sp.isMythical,
     catchRate: sp.catchRate,
@@ -326,6 +329,7 @@ export function scaleAdvisorTargetForTier(target: AdvisorTarget, tier: number): 
   const scaledEnemies: EnemyUnit[] = target.enemies.map((e) => {
     const fresh = buildEnemyUnitLocal(e.speciesId, newLevel, e.tag, {
       megaId: e.megaId ?? null,
+      formId: e.formId ?? null,
       shiny: cfg.unlocksShiny,
     });
     const scaledMaxHp = Math.max(20, Math.round(e.maxHp * hpRatio));
@@ -429,7 +433,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
     });
   }
 
-  // 2. ALL 62 Legendary Raids (unlocked AND locked)
+  // 2. ALL 68 Legendary Raids (unlocked AND locked)
   const kalosCleared = state.clearedRegions.includes('kalos');
   const featured = getDailyFeaturedRaids();
   const featuredIds = new Set([featured.legendaryRaidId, featured.shinyBoostRaidId]);
@@ -463,8 +467,9 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
       raid.speciesId,
       raid.level,
       raid.tier === 'legendary_mega' ? '👑 传说Mega团体战' : '🔥 传说团体战',
-      { megaId: raid.megaId ?? null, hpMult }
+      { megaId: raid.megaId ?? null, formId: raid.formId ?? null, hpMult }
     );
+    const displayName = (raid.formId && SPECIAL_FORMS[raid.formId]?.name) || enemy.name;
     const region = REGION_MAP[raid.regionId];
     const badges: string[] = [];
     if (raid.id === featured.legendaryRaidId) badges.push('今日双倍');
@@ -475,7 +480,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
     targets.push({
       id: `raid:${raid.id}`,
       kind: 'raid_legendary',
-      label: `${raid.tier === 'legendary_mega' ? '👑 ' : '🔥 '}${enemy.name}`,
+      label: `${raid.tier === 'legendary_mega' ? '👑 ' : '🔥 '}${displayName}`,
       sublabel: `${region.name} · Lv.${raid.level}${badges.length > 0 ? ` · ${badges.join('/')}` : ''}`,
       regionId: raid.regionId,
       enemies: [enemy],
@@ -683,7 +688,7 @@ export function simulateMatchupWinRate(
     (p, idx) => getPokemonAbility(p.speciesId, partyStats[idx].types, p.megaId, p.formId).id
   );
   const enemyAbilities = target.enemies.map(
-    (e) => getPokemonAbility(e.speciesId, e.types, e.megaId).id
+    (e) => getPokemonAbility(e.speciesId, e.types, e.megaId, e.formId).id
   );
   const partyMaxHp = partyStats.map((s) => s.maxHp);
   const totalPartyMaxHp = partyMaxHp.reduce((s, v) => s + v, 0);

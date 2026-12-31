@@ -8,7 +8,9 @@ import type {
   BallId,
   BerryId,
   GameState,
+  HeldItemId,
   RegionId,
+  TeamPreset,
   UpgradeId,
 } from '../types/game';
 import {
@@ -692,6 +694,232 @@ export function toggleShinyVisual(state: GameState, uid: string): GameState {
       nextUseNormal
         ? `🎨 【${name}】外观切换为通常配色（保留 ✨ 闪光全属性 +10%）！`
         : `✨ 【${name}】外观已切回闪光配色！`
+    ),
+  };
+}
+
+export const MAX_TEAM_PRESETS = 5;
+
+function parsePresetSlotIndex(id: string): number {
+  const m = /^preset_(\d+)$/.exec(id);
+  return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+export function saveTeamPreset(
+  state: GameState,
+  slotIndex: number,
+  customName?: string,
+  now = Date.now()
+): GameState {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_TEAM_PRESETS) {
+    return state;
+  }
+
+  const presetId = `preset_${slotIndex}`;
+  const existingList = state.teamPresets ?? [];
+  const existing = existingList.find((p) => p.id === presetId);
+  const trimmedName = customName !== undefined ? customName.trim().slice(0, 16) : '';
+  const name = trimmedName || existing?.name || `自定义队伍 ${slotIndex + 1}`;
+
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const megaByUid: Record<string, string | null> = {};
+  const formByUid: Record<string, string | null> = {};
+  const heldItemByUid: Record<string, HeldItemId | null> = {};
+
+  for (const uid of state.partyUids) {
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    megaByUid[uid] = mon.megaId ?? null;
+    formByUid[uid] = mon.formId ?? null;
+    heldItemByUid[uid] = mon.heldItem ?? null;
+  }
+
+  const nextPreset: TeamPreset = {
+    id: presetId,
+    name,
+    partyUids: [...state.partyUids],
+    pinnedPartyUids: (state.pinnedPartyUids ?? []).filter((id) => state.partyUids.includes(id)),
+    buddyUid: state.buddyUid,
+    megaByUid,
+    formByUid,
+    heldItemByUid,
+    savedAt: now,
+  };
+
+  const nextPresets = existingList
+    .filter((p) => p.id !== presetId)
+    .concat(nextPreset)
+    .sort((a, b) => parsePresetSlotIndex(a.id) - parsePresetSlotIndex(b.id));
+
+  return {
+    ...state,
+    teamPresets: nextPresets,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `📋 已将当前队伍保存至预设槽位 ${slotIndex + 1}【${name}】！`,
+      now
+    ),
+  };
+}
+
+export function applyTeamPreset(state: GameState, slotIndex: number): GameState {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_TEAM_PRESETS) {
+    return state;
+  }
+
+  const presetId = `preset_${slotIndex}`;
+  const preset = (state.teamPresets ?? []).find((p) => p.id === presetId);
+  if (!preset) return state;
+
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const isLegMon = (m: { speciesId: number } | undefined) =>
+    Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));
+
+  const seenUids = new Set<string>();
+  const restoredPartyUids: string[] = [];
+  let hasLegendary = false;
+
+  for (const uid of preset.partyUids) {
+    if (restoredPartyUids.length >= 6) break;
+    if (seenUids.has(uid) || daycareSet.has(uid)) continue;
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    if (isLegMon(mon)) {
+      if (hasLegendary) continue;
+      hasLegendary = true;
+    }
+    seenUids.add(uid);
+    restoredPartyUids.push(uid);
+  }
+
+  if (restoredPartyUids.length === 0) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ 预设【${preset.name}】中的宝可梦已不在箱中或正在培育屋寄养，无法切换！`),
+    };
+  }
+
+  const restoredSet = new Set(restoredPartyUids);
+
+  // Compute target megaId per restored party member (valid for species, unlocked, max 1 Mega across party)
+  const targetMegaByUid = new Map<string, string | null>();
+  let usedMega = false;
+  for (const uid of restoredPartyUids) {
+    const mon = byUid.get(uid)!;
+    const rawMegaId = preset.megaByUid?.[uid] ?? null;
+    const mega = rawMegaId ? MEGA_FORMS[rawMegaId] : undefined;
+    const validMega =
+      Boolean(mega) &&
+      mega!.baseSpeciesId === mon.speciesId &&
+      (mega!.isLegendaryMega || state.ownedMegaStones.includes(rawMegaId!));
+    if (validMega && !usedMega) {
+      targetMegaByUid.set(uid, rawMegaId);
+      usedMega = true;
+    } else {
+      targetMegaByUid.set(uid, null);
+    }
+  }
+
+  // Exact held item conservation across restored party and PC/bag
+  const nextHeldItems: Partial<Record<HeldItemId, number>> = { ...(state.heldItems ?? {}) };
+  const nextCollection = state.collection.map((p) => ({ ...p }));
+  const idxByUid = new Map<string, number>();
+  for (let i = 0; i < nextCollection.length; i += 1) {
+    idxByUid.set(nextCollection[i].uid, i);
+  }
+
+  // 1. Return currently equipped held items from all restored party mons to inventory and apply mega/form
+  for (const uid of restoredPartyUids) {
+    const idx = idxByUid.get(uid)!;
+    const mon = nextCollection[idx];
+    if (mon.heldItem) {
+      nextHeldItems[mon.heldItem] = (nextHeldItems[mon.heldItem] ?? 0) + 1;
+      mon.heldItem = null;
+    }
+    mon.megaId = targetMegaByUid.get(uid) ?? null;
+    const rawFormId = preset.formByUid?.[uid] ?? null;
+    mon.formId =
+      rawFormId && SPECIAL_FORMS[rawFormId]?.baseSpeciesId === mon.speciesId ? rawFormId : null;
+  }
+
+  // 2. Assign desired held items from inventory first, otherwise transfer from a mon outside restoredPartyUids
+  for (const uid of restoredPartyUids) {
+    const itemId = preset.heldItemByUid?.[uid] ?? null;
+    if (!itemId) continue;
+    const targetIdx = idxByUid.get(uid)!;
+    if ((nextHeldItems[itemId] ?? 0) > 0) {
+      nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) - 1;
+      nextCollection[targetIdx].heldItem = itemId;
+    } else {
+      const donor = nextCollection.find((p) => !restoredSet.has(p.uid) && p.heldItem === itemId);
+      if (donor) {
+        donor.heldItem = null;
+        nextCollection[targetIdx].heldItem = itemId;
+      }
+    }
+  }
+
+  const nextPinned = (preset.pinnedPartyUids ?? []).filter((id) => restoredSet.has(id));
+  const nextBuddyUid =
+    preset.buddyUid && restoredSet.has(preset.buddyUid)
+      ? preset.buddyUid
+      : restoredPartyUids[0] ?? null;
+
+  return {
+    ...state,
+    collection: nextCollection,
+    heldItems: nextHeldItems,
+    partyUids: restoredPartyUids,
+    pinnedPartyUids: nextPinned,
+    buddyUid: nextBuddyUid,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `⚡ 已切换至队伍预设【${preset.name}】（${restoredPartyUids.length}只出战）！`
+    ),
+  };
+}
+
+export function deleteTeamPreset(state: GameState, slotIndex: number): GameState {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_TEAM_PRESETS) {
+    return state;
+  }
+
+  const presetId = `preset_${slotIndex}`;
+  const existingList = state.teamPresets ?? [];
+  const existing = existingList.find((p) => p.id === presetId);
+  if (!existing) return state;
+
+  return {
+    ...state,
+    teamPresets: existingList.filter((p) => p.id !== presetId),
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🗑 已删除队伍预设槽位 ${slotIndex + 1}【${existing.name}】。`
+    ),
+  };
+}
+
+export function setHuntingTarget(state: GameState, speciesId: number | null): GameState {
+  const bestChain = state.hunting?.bestChain ?? 0;
+  if (speciesId === null) {
+    return {
+      ...state,
+      hunting: { speciesId: null, chain: 0, bestChain },
+      logs: pushLog(state.logs, 'system', '🎯 已清除定向狩猎目标。'),
+    };
+  }
+  if (state.hunting?.speciesId === speciesId) return state;
+  return {
+    ...state,
+    hunting: { speciesId, chain: 0, bestChain },
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🎯 已设定定向狩猎目标【${POKEDEX[speciesId]?.name ?? `#${speciesId}`}】（连锁越高闪光率与保底 V 数越高）！`
     ),
   };
 }

@@ -4,6 +4,7 @@ export interface LegendaryRaidDef {
   id: string;
   speciesId: number;
   megaId?: string;
+  formId?: string;
   regionId: RegionId;
   tier: 'legendary' | 'mythical' | 'legendary_mega';
   level: number;
@@ -36,7 +37,7 @@ export interface WeatherMegaRaidDef {
   rewardStardust: number;
 }
 
-/** All 54 Gen 1-6 Legendary & Mythical species + 8 Legendary Mega/Primal Raids = 62 total */
+/** All 54 Gen 1-6 Legendary & Mythical species + 8 Legendary Mega/Primal Raids + 6 Special Form Raids = 68 total */
 export const LEGENDARY_RAIDS: LegendaryRaidDef[] = [
   // Kanto (5)
   { id: 'raid_articuno', speciesId: 144, regionId: 'kanto', tier: 'legendary', level: 48, hpMult: 5.5, requiredBadges: 5, ticketCost: 1, rewardCoins: 4500, rewardStardust: 70, rewardSupremeGems: 0, baseCatchPct: 16, flavor: '关都三圣鸟·冰之神，暴雪中降临双子岛！', rageMoveName: '暴风雪', rageMoveType: 'ice' },
@@ -113,6 +114,14 @@ export const LEGENDARY_RAIDS: LegendaryRaidDef[] = [
   { id: 'raid_primal_kyogre', speciesId: 382, megaId: 'primal_kyogre', regionId: 'kalos', tier: 'legendary_mega', level: 220, hpMult: 14.5, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 560000, rewardStardust: 2400, rewardSupremeGems: 5, baseCatchPct: 10, flavor: '【终局原始回归】原始盖欧卡，始源之海熄灭一切火系攻击！', rageMoveName: '根源波动', rageMoveType: 'water', primalAbility: 'primordial_sea' },
   { id: 'raid_mega_rayquaza', speciesId: 384, megaId: 'mega_rayquaza', regionId: 'kalos', tier: 'legendary_mega', level: 215, hpMult: 14.0, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 500000, rewardStardust: 2200, rewardSupremeGems: 5, baseCatchPct: 11, flavor: '【终局传说Mega】超级烈空坐，画龙点睛横扫六大地区！', rageMoveName: '画龙点睛', rageMoveType: 'flying', primalAbility: 'delta_stream' },
   { id: 'raid_mega_diancie', speciesId: 719, megaId: 'mega_diancie', regionId: 'kalos', tier: 'legendary_mega', level: 210, hpMult: 13.2, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 460000, rewardStardust: 2000, rewardSupremeGems: 4, baseCatchPct: 12, flavor: '【终局传说Mega】超级蒂安希，钻石风暴闪耀全场！', rageMoveName: '钻石风暴', rageMoveType: 'rock' },
+
+  // Special Form Legendary & Mythical Raids (6 — unlocked after clearing Kalos League!)
+  { id: 'raid_kyurem_black', speciesId: 646, formId: 'kyurem_black', regionId: 'unova', tier: 'legendary', level: 186, hpMult: 12.2, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 240000, rewardStardust: 1100, rewardSupremeGems: 2, baseCatchPct: 8, rageMoveName: '冰冻伏特', rageMoveType: 'electric', flavor: '合体暗黑酋雷姆，雷电冰龙降临！' },
+  { id: 'raid_kyurem_white', speciesId: 646, formId: 'kyurem_white', regionId: 'unova', tier: 'legendary', level: 186, hpMult: 12.2, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 240000, rewardStardust: 1100, rewardSupremeGems: 2, baseCatchPct: 8, rageMoveName: '极寒冷焰', rageMoveType: 'fire', flavor: '合体焰白酋雷姆，烈焰冰龙降临！' },
+  { id: 'raid_giratina_origin', speciesId: 487, formId: 'giratina_origin', regionId: 'sinnoh', tier: 'legendary', level: 182, hpMult: 12.0, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 225000, rewardStardust: 1050, rewardSupremeGems: 2, baseCatchPct: 8, rageMoveName: '暗影潜袭', rageMoveType: 'ghost', flavor: '反转世界真姿·起源骑拉帝纳！' },
+  { id: 'raid_deoxys_attack', speciesId: 386, formId: 'deoxys_attack', regionId: 'hoenn', tier: 'mythical', level: 180, hpMult: 11.5, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 215000, rewardStardust: 1000, rewardSupremeGems: 2, baseCatchPct: 8, rageMoveName: '精神突进', rageMoveType: 'psychic', flavor: '双攻180极限爆发·代欧奇希斯攻击形态！' },
+  { id: 'raid_hoopa_unbound', speciesId: 720, formId: 'hoopa_unbound', regionId: 'kalos', tier: 'mythical', level: 190, hpMult: 12.8, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 265000, rewardStardust: 1250, rewardSupremeGems: 3, baseCatchPct: 7, rageMoveName: '异次元猛攻', rageMoveType: 'dark', flavor: '惩戒之壶解放·魔神胡帕！' },
+  { id: 'raid_landorus_therian', speciesId: 645, formId: 'landorus_therian', regionId: 'unova', tier: 'legendary', level: 176, hpMult: 11.6, requiresKalosLeague: true, ticketCost: 3, rewardCoins: 205000, rewardStardust: 960, rewardSupremeGems: 2, baseCatchPct: 9, rageMoveName: '地震', rageMoveType: 'ground', flavor: '灵兽威吓之姿·土地云灵兽形态！' },
 ];
 
 /**

@@ -8,6 +8,7 @@ export interface PokemonGeneticsPanelProps {
   onUseMint: (uid: string, nature: NatureId) => void;
   onUseBottleCap: (uid: string) => void;
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
+  onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onResetEvs: (uid: string) => void;
 }
 
@@ -75,6 +76,7 @@ export function PokemonGeneticsPanel({
   onUseMint,
   onUseBottleCap,
   onUseVitamin,
+  onMaxEvStat,
   onResetEvs,
 }: PokemonGeneticsPanelProps) {
   const [expanded, setExpanded] = useState(false);
@@ -137,9 +139,9 @@ export function PokemonGeneticsPanel({
         <div className="border-t border-white/10 px-2 py-2 flex flex-col gap-2">
           {/* 6-row compact IV / EV table */}
           <div className="flex flex-col gap-1">
-            <div className="grid grid-cols-[44px_32px_1fr_auto] items-center gap-1.5 px-1 text-[8.5px] font-bold text-slate-400">
+            <div className="grid grid-cols-[40px_24px_1fr_auto] items-center gap-1 px-1 text-[8.5px] font-bold text-slate-400">
               <span>能力</span>
-              <span className="text-center">个体IV</span>
+              <span className="text-center">IV</span>
               <span>努力EV</span>
               <span className="text-right">强化</span>
             </div>
@@ -157,7 +159,7 @@ export function PokemonGeneticsPanel({
               return (
                 <div
                   key={statIdx}
-                  className="grid grid-cols-[44px_32px_1fr_auto] items-center gap-1.5 px-1 py-1 rounded-lg bg-slate-900/75 border border-white/6"
+                  className="grid grid-cols-[40px_24px_1fr_auto] items-center gap-1 px-1 py-1 rounded-lg bg-slate-900/75 border border-white/6"
                 >
                   {/* Stat name + nature arrow */}
                   <div className="flex items-center gap-0.5 text-[9.5px] font-bold text-slate-100 leading-none">
@@ -183,7 +185,7 @@ export function PokemonGeneticsPanel({
                   </div>
 
                   {/* EV value + tiny progress bar */}
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
                     <span className="w-6 text-right text-[9px] font-bold text-emerald-200 tabular-nums leading-none shrink-0">
                       {ev}
                     </span>
@@ -197,28 +199,49 @@ export function PokemonGeneticsPanel({
                     </div>
                   </div>
 
-                  {/* +10EV vitamin button */}
-                  <button
-                    type="button"
-                    disabled={vitaminDisabled}
-                    onClick={() => onUseVitamin(mon.uid, statIdx)}
-                    className={`px-1.5 py-1 rounded-md text-[8px] font-black leading-none tabular-nums border transition whitespace-nowrap ${
-                      vitaminDisabled
-                        ? 'bg-slate-800/60 border-white/6 text-slate-500 cursor-not-allowed'
-                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-100'
-                    }`}
-                    title={
-                      ev >= MAX_EV_PER_STAT
-                        ? '该项努力值已满'
-                        : totalEv >= MAX_TOTAL_EV
-                          ? '总努力值已达 510 上限'
-                          : coins < VITAMIN_COST
-                            ? '金币不足'
-                            : `增加 ${VITAMIN_EV_GAIN} 点${STAT_LABELS[statIdx]}努力值`
-                    }
-                  >
-                    +10EV (400金)
-                  </button>
+                  {/* +10EV vitamin & max-out buttons */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={vitaminDisabled}
+                      onClick={() => onUseVitamin(mon.uid, statIdx)}
+                      className={`px-1.5 py-1 rounded-md text-[8px] font-black leading-none tabular-nums border transition whitespace-nowrap ${
+                        vitaminDisabled
+                          ? 'bg-slate-800/60 border-white/6 text-slate-500 cursor-not-allowed'
+                          : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-100'
+                      }`}
+                      title={
+                        ev >= MAX_EV_PER_STAT
+                          ? '该项努力值已满'
+                          : totalEv >= MAX_TOTAL_EV
+                            ? '总努力值已达 510 上限'
+                            : coins < VITAMIN_COST
+                              ? '金币不足'
+                              : `增加 ${VITAMIN_EV_GAIN} 点${STAT_LABELS[statIdx]}努力值`
+                      }
+                    >
+                      +10EV (400金)
+                    </button>
+                    {onMaxEvStat && (
+                      <button
+                        type="button"
+                        disabled={vitaminDisabled}
+                        onClick={() => onMaxEvStat(mon.uid, statIdx)}
+                        className={`px-1.5 py-1 rounded-md text-[8px] font-black leading-none border transition whitespace-nowrap ${
+                          vitaminDisabled
+                            ? 'bg-slate-800/60 border-white/6 text-slate-500 cursor-not-allowed'
+                            : 'bg-amber-400/22 hover:bg-amber-400/32 border-amber-400/55 text-amber-100'
+                        }`}
+                        title={
+                          vitaminDisabled
+                            ? '无法继续拉满该项努力值'
+                            : `消耗金币一键拉满${STAT_LABELS[statIdx]}努力值（受限于252/总510与当前金币）`
+                        }
+                      >
+                        拉满
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

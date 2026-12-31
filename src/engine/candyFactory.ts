@@ -350,3 +350,58 @@ export function feedCandyToPokemon(
     logs: nextLogs,
   };
 }
+
+export function feedCandyBulk(
+  state: GameState,
+  uid: string,
+  candyType: 'rare' | 'exp',
+  now: number = Date.now()
+): GameState {
+  const initMon = state.collection.find((p) => p.uid === uid);
+  if (!initMon) return state;
+
+  const startLv = initMon.level;
+  const initName = POKEDEX[initMon.speciesId]?.name ?? `#${initMon.speciesId}`;
+  const shinyMark = initMon.shiny ? '✨' : '';
+
+  let cur: GameState = state;
+  let used = 0;
+  const evolveLogs: LogEntry[] = [];
+  const MAX_STEPS = 250;
+
+  for (let i = 0; i < MAX_STEPS; i += 1) {
+    const stepInput: GameState = { ...cur, logs: [] };
+    const stepNext = feedCandyToPokemon(stepInput, uid, candyType, now);
+    if (stepNext === stepInput) break;
+
+    for (let j = stepNext.logs.length - 1; j >= 0; j -= 1) {
+      const entry = stepNext.logs[j];
+      if (entry.kind === 'evolve') {
+        evolveLogs.push(entry);
+      }
+    }
+
+    cur = stepNext;
+    used += 1;
+  }
+
+  if (used === 0) return state;
+
+  const endMon = cur.collection.find((p) => p.uid === uid);
+  const endLv = endMon?.level ?? startLv;
+  const summary =
+    candyType === 'rare'
+      ? `🍬 批量投喂 ${used} 颗神奇糖果，【${shinyMark}${initName}】Lv.${startLv} → Lv.${endLv}！`
+      : `🍭 批量投喂 ${used} 颗经验糖果，【${shinyMark}${initName}】Lv.${startLv} → Lv.${endLv}！`;
+
+  let finalLogs = state.logs;
+  for (const evo of evolveLogs) {
+    finalLogs = [evo, ...finalLogs];
+  }
+  finalLogs = appendLog(finalLogs, 'system', summary, now);
+
+  return {
+    ...cur,
+    logs: finalLogs,
+  };
+}

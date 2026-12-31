@@ -3,6 +3,7 @@ import { ALL_WEATHERS, BALLS, BERRIES, WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, ROUTE_MAP } from '../data/regions';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import { getShinyDexBonus, tickCandyFactory } from './candyFactory';
 import { advanceDaycareProgress } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
@@ -20,6 +21,7 @@ import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
 import type {
   ActiveBattle,
   BallId,
+  BattleTelemetryState,
   EnemyUnit,
   GameState,
   LogEntry,
@@ -44,6 +46,50 @@ import {
 const MAX_LOGS = 60;
 export const WEATHER_DURATION_MS = 30 * 60 * 1000; // 30 min dynamic region weather cycle
 const RAID_TICKET_REGEN_MS = 90_000; // 1 ticket every 90s up to 5 max
+
+export const RAID_MASTER_GAUGE_MAX = 100;
+export const RAID_MASTER_GAUGE_PER_MISS = 5;
+
+export function getHuntingChainBonus(chain: number): {
+  shinyMult: number;
+  minPerfectIvs: number;
+  tierLabel: string;
+} {
+  if (chain >= 100) return { shinyMult: 6, minPerfectIvs: 5, tierLabel: '✨×6 · 保底5V' };
+  if (chain >= 50) return { shinyMult: 4, minPerfectIvs: 4, tierLabel: '✨×4 · 保底4V' };
+  if (chain >= 25) return { shinyMult: 2.5, minPerfectIvs: 3, tierLabel: '✨×2.5 · 保底3V' };
+  if (chain >= 10) return { shinyMult: 1.5, minPerfectIvs: 2, tierLabel: '✨×1.5 · 保底2V' };
+  return { shinyMult: 1, minPerfectIvs: 0, tierLabel: '连锁预热中' };
+}
+
+export function createEmptyTelemetry(now = Date.now()): BattleTelemetryState {
+  return {
+    startedAt: now,
+    battlesWon: 0,
+    catches: 0,
+    shinies: 0,
+    coinsEarned: 0,
+    expEarned: 0,
+    damageByUid: {},
+    recentCatches: [],
+  };
+}
+
+export function resetBattleTelemetry(state: GameState, now = Date.now()): GameState {
+  return {
+    ...state,
+    telemetry: createEmptyTelemetry(now),
+  };
+}
+
+function ensureTelemetry(t: BattleTelemetryState | undefined, now: number): BattleTelemetryState {
+  if (!t) return createEmptyTelemetry(now);
+  return {
+    ...t,
+    damageByUid: { ...t.damageByUid },
+    recentCatches: [...t.recentCatches],
+  };
+}
 
 let uidSeq = 1;
 export function nextUid(prefix = 'pk'): string {
@@ -73,10 +119,17 @@ export function buildEnemyUnit(
   speciesId: number,
   level: number,
   tag: string,
-  options: { shiny?: boolean; megaId?: string | null; hpMult?: number; ivs?: StatTuple } = {}
+  options: {
+    shiny?: boolean;
+    megaId?: string | null;
+    formId?: string | null;
+    hpMult?: number;
+    ivs?: StatTuple;
+  } = {}
 ): EnemyUnit {
   const sp = POKEDEX[speciesId] ?? POKEDEX[25];
   const mega = options.megaId ? MEGA_FORMS[options.megaId] : null;
+  const specialForm = !mega && options.formId ? SPECIAL_FORMS[options.formId] : null;
   const fakeOwned: OwnedPokemon = {
     uid: 'enemy',
     speciesId,
@@ -85,6 +138,7 @@ export function buildEnemyUnit(
     shiny: Boolean(options.shiny),
     stars: 1,
     megaId: options.megaId ?? null,
+    formId: options.formId ?? null,
     supremeRank: 0,
     caughtAt: 0,
     caughtRegion: 'kanto',
@@ -95,8 +149,8 @@ export function buildEnemyUnit(
   const maxHp = Math.max(20, Math.round(st.maxHp * (options.hpMult ?? 1)));
   return {
     speciesId,
-    name: mega ? mega.name : sp.name,
-    types: mega ? mega.types : sp.types,
+    name: mega ? mega.name : specialForm ? specialForm.name : sp.name,
+    types: mega ? mega.types : specialForm ? specialForm.types : sp.types,
     level,
     hp: maxHp,
     maxHp,
@@ -107,6 +161,7 @@ export function buildEnemyUnit(
     speed: st.speed,
     shiny: Boolean(options.shiny),
     megaId: options.megaId ?? null,
+    formId: options.formId ?? null,
     isLegendary: sp.isLegendary,
     isMythical: sp.isMythical,
     catchRate: sp.catchRate,
@@ -192,20 +247,24 @@ export function spawnWildBattle(
   // Enigma Berry triples weights of UNCAUGHT Pokédex species! Nanab Berry doubles rare spawns!
   const enigmaActive = state.activeBerry === 'enigma' && state.activeBerryRemaining > 0;
   const nanabActive = state.activeBerry === 'nanab' && state.activeBerryRemaining > 0;
+  const huntSpeciesId = state.hunting?.speciesId ?? null;
   const pool: Array<{ id: number; weight: number }> = [];
 
   for (const id of route.spawns) {
     const uncaught = !state.pokedex[id]?.caught;
-    pool.push({ id, weight: 10 * (enigmaActive && uncaught ? 3 : 1) });
+    const huntMult = huntSpeciesId === id ? 2.4 : 1;
+    pool.push({ id, weight: 10 * (enigmaActive && uncaught ? 3 : 1) * huntMult });
   }
   for (const id of route.rareSpawns) {
     const uncaught = !state.pokedex[id]?.caught;
-    pool.push({ id, weight: 2.6 * (nanabActive ? 2 : 1) * (enigmaActive && uncaught ? 3 : 1) });
+    const huntMult = huntSpeciesId === id ? 2.4 : 1;
+    pool.push({ id, weight: 2.6 * (nanabActive ? 2 : 1) * (enigmaActive && uncaught ? 3 : 1) * huntMult });
   }
   const wSpawns = route.weatherSpawns?.[weather] ?? [];
   for (const id of wSpawns) {
     const uncaught = !state.pokedex[id]?.caught;
-    pool.push({ id, weight: 4.5 * (enigmaActive && uncaught ? 3 : 1) });
+    const huntMult = huntSpeciesId === id ? 2.4 : 1;
+    pool.push({ id, weight: 4.5 * (enigmaActive && uncaught ? 3 : 1) * huntMult });
   }
 
   const totalW = pool.reduce((s, x) => s + x.weight, 0);
@@ -221,7 +280,9 @@ export function spawnWildBattle(
 
   const level =
     route.minLevel + Math.floor(rng() * Math.max(1, route.maxLevel - route.minLevel + 1));
-  const shiny = rng() < computeShinyChance(state, route.regionId, { moonNow: now });
+  const chainBonus =
+    huntSpeciesId === pickedId ? getHuntingChainBonus(state.hunting?.chain ?? 0).shinyMult : 1;
+  const shiny = rng() < Math.min(1, computeShinyChance(state, route.regionId, { moonNow: now }) * chainBonus);
   const tag = shiny ? '✨ 野生闪光' : wSpawns.includes(pickedId) ? `${WEATHER_META[weather].icon} 天气限定` : '野生';
 
   const enemy = buildEnemyUnit(pickedId, level, tag, { shiny, hpMult: COMBAT_DIFFICULTY.wildHpMult });
@@ -323,7 +384,12 @@ export function registerCapture(
   let bonusStardust = enemy.shiny ? 25 : enemy.isLegendary ? 40 : 4;
   let nextLogs = state.logs;
 
-  const incomingIvs = rollIvs(enemy.shiny || enemy.isLegendary || enemy.isMythical ? 3 : 0);
+  const baseMinIvs = enemy.shiny || enemy.isLegendary || enemy.isMythical ? 3 : 0;
+  const huntMinIvs =
+    !enemy.isLegendary && !enemy.isMythical && state.hunting?.speciesId === enemy.speciesId
+      ? getHuntingChainBonus(state.hunting.chain).minPerfectIvs
+      : 0;
+  const incomingIvs = rollIvs(Math.max(baseMinIvs, huntMinIvs));
   const incomingNature = rollNature();
 
   if (existingIdx >= 0) {
@@ -414,6 +480,22 @@ export function registerCapture(
   }
 
   const nextDaily = ensureTodayDailyProgress(state.daily, now);
+  const nextTelemetry = ensureTelemetry(state.telemetry, now);
+  nextTelemetry.catches += 1;
+  if (enemy.shiny) nextTelemetry.shinies += 1;
+  nextTelemetry.recentCatches = [
+    {
+      speciesId: enemy.speciesId,
+      shiny: enemy.shiny,
+      formId: enemy.formId ?? null,
+      megaId: enemy.megaId ?? null,
+      wasNewDex,
+      wasFusion,
+      ts: now,
+    },
+    ...nextTelemetry.recentCatches,
+  ].slice(0, 12);
+
   return {
     wasNewDex,
     wasFusion,
@@ -424,6 +506,7 @@ export function registerCapture(
       pokedex: nextPokedex,
       stardust: state.stardust + bonusStardust,
       daily: { ...nextDaily, catches: nextDaily.catches + 1 },
+      telemetry: nextTelemetry,
       stats: {
         ...state.stats,
         totalCaught: state.stats.totalCaught + 1,
@@ -683,7 +766,21 @@ export function stepGameState(
           }
           cp.result = 'escaped';
           cp.timerMs = 450;
-          if (enemy.shiny || enemy.isLegendary) {
+          const isRaidCapture =
+            battle.kind === 'raid_legendary' || battle.kind === 'raid_shiny';
+          if (isRaidCapture) {
+            const nextGauge = Math.min(
+              RAID_MASTER_GAUGE_MAX,
+              (state.raidMasterGauge ?? 0) + RAID_MASTER_GAUGE_PER_MISS
+            );
+            state.raidMasterGauge = nextGauge;
+            state.logs = pushLog(
+              state.logs,
+              'battle',
+              `💨 【${enemy.shiny ? '✨闪光 ' : ''}${enemy.name}】挣脱了 ${BALLS[cp.ballId].name} 逃走了！（保底槽 ${nextGauge}/${RAID_MASTER_GAUGE_MAX}）`,
+              now
+            );
+          } else if (enemy.shiny || enemy.isLegendary) {
             state.logs = pushLog(
               state.logs,
               'battle',
@@ -772,7 +869,8 @@ export function stepGameState(
       const enemyAbility = getPokemonAbility(
         activeEnemy.speciesId,
         activeEnemy.types,
-        activeEnemy.megaId
+        activeEnemy.megaId,
+        activeEnemy.formId
       ).id;
 
       const hit = calculateDamage(
@@ -802,6 +900,12 @@ export function stepGameState(
           ? Math.round(hit.damage * 1.2)
           : hit.damage;
       activeEnemy.hp = Math.max(0, activeEnemy.hp - finalDmg);
+      if (finalDmg > 0) {
+        const nextTelemetry = ensureTelemetry(state.telemetry, now);
+        nextTelemetry.damageByUid[activeMon.uid] =
+          (nextTelemetry.damageByUid[activeMon.uid] ?? 0) + finalDmg;
+        state.telemetry = nextTelemetry;
+      }
       if (hit.drainPct > 0) {
         const heal = Math.max(2, Math.round(finalDmg * hit.drainPct));
         battle.partyHp[battle.activeSlot] = Math.min(
@@ -912,7 +1016,8 @@ export function stepGameState(
       const enemyAbility = getPokemonAbility(
         activeEnemy.speciesId,
         activeEnemy.types,
-        activeEnemy.megaId
+        activeEnemy.megaId,
+        activeEnemy.formId
       ).id;
       const playerAbility = getPokemonAbility(
         activeMon.speciesId,
@@ -1055,6 +1160,9 @@ export function stepGameState(
     const dailyCur = ensureTodayDailyProgress(state.daily, now);
     state.daily = { ...dailyCur, battlesWon: dailyCur.battlesWon + 1 };
     state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
+    const winTelemetry = ensureTelemetry(state.telemetry, now);
+    winTelemetry.battlesWon += 1;
+    state.telemetry = winTelemetry;
     state = advanceDaycareProgress(state, 1, rng, now);
     state = awardBattleEvs(state, activeEnemy.speciesId);
     state = rollAndSpreadPokerus(state, rng, now);
@@ -1066,6 +1174,18 @@ export function stepGameState(
       );
       const expGain = Math.round(8 + activeEnemy.level * 2.4);
       state.coins += coinGain;
+      const nextTelemetry = ensureTelemetry(state.telemetry, now);
+      nextTelemetry.coinsEarned += coinGain;
+      nextTelemetry.expEarned += expGain;
+      state.telemetry = nextTelemetry;
+      if (state.hunting?.speciesId === activeEnemy.speciesId) {
+        const nextChain = state.hunting.chain + 1;
+        state.hunting = {
+          speciesId: state.hunting.speciesId,
+          chain: nextChain,
+          bestChain: Math.max(state.hunting.bestChain, nextChain),
+        };
+      }
       state = awardPartyExp(state, expGain, now);
       state = consumeBerryCharge(state);
 
@@ -1177,7 +1297,12 @@ export function stepGameState(
           },
           logs: nextLogs,
         };
-        state = awardPartyExp(state, Math.round(gym.levelCapBefore * 6), now);
+        const gymExpGain = Math.round(gym.levelCapBefore * 6);
+        const nextTelemetry = ensureTelemetry(state.telemetry, now);
+        nextTelemetry.coinsEarned += gym.rewardCoins;
+        nextTelemetry.expEarned += gymExpGain;
+        state.telemetry = nextTelemetry;
+        state = awardPartyExp(state, gymExpGain, now);
       }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
@@ -1185,7 +1310,14 @@ export function stepGameState(
 
     if (battle.kind === 'elite') {
       if (battle.eliteChallengeId) {
+        const coinsBefore = state.coins;
         state = completeEliteChallenge(state, battle.eliteChallengeId, now);
+        const coinsEarned = Math.max(0, state.coins - coinsBefore);
+        if (coinsEarned > 0) {
+          const nextTelemetry = ensureTelemetry(state.telemetry, now);
+          nextTelemetry.coinsEarned += coinsEarned;
+          state.telemetry = nextTelemetry;
+        }
       }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
@@ -1197,12 +1329,17 @@ export function stepGameState(
         const megaDef = MEGA_FORMS[raid.megaId];
         const newStone = !state.ownedMegaStones.includes(raid.megaId);
         const dNow = ensureTodayDailyProgress(state.daily, now);
+        const raidExpGain = Math.round(raid.level * 6);
+        const nextTelemetry = ensureTelemetry(state.telemetry, now);
+        nextTelemetry.coinsEarned += raid.rewardCoins;
+        nextTelemetry.expEarned += raidExpGain;
         state = {
           ...state,
           ownedMegaStones: newStone ? [...state.ownedMegaStones, raid.megaId] : state.ownedMegaStones,
           coins: state.coins + raid.rewardCoins,
           stardust: state.stardust + raid.rewardStardust,
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
+          telemetry: nextTelemetry,
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
@@ -1213,7 +1350,7 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 6), now);
+        state = awardPartyExp(state, raidExpGain, now);
       }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
@@ -1223,11 +1360,16 @@ export function stepGameState(
       const raid = SHINY_RAID_POOL.find((r) => r.id === battle.shinyRaidId);
       if (raid) {
         const dNow = ensureTodayDailyProgress(state.daily, now);
+        const raidExpGain = Math.round(raid.level * 6);
+        const nextTelemetry = ensureTelemetry(state.telemetry, now);
+        nextTelemetry.coinsEarned += raid.rewardCoins;
+        nextTelemetry.expEarned += raidExpGain;
         state = {
           ...state,
           coins: state.coins + raid.rewardCoins,
           stardust: state.stardust + raid.rewardStardust,
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
+          telemetry: nextTelemetry,
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
@@ -1236,21 +1378,35 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 6), now);
+        state = awardPartyExp(state, raidExpGain, now);
         state = consumeBerryCharge(state);
 
-        state = autoRestockBalls(state, now);
-        const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
-        const chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
-        if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
-          state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
+        let chosenBall: BallId;
+        let chancePct: number;
+        if ((state.raidMasterGauge ?? 0) >= RAID_MASTER_GAUGE_MAX) {
+          chosenBall = 'master';
+          chancePct = 100;
+          state.raidMasterGauge = 0;
+          state.logs = pushLog(
+            state.logs,
+            'raid',
+            `🟣 大师球保底槽满格触发！100% 必中捕获【${activeEnemy.name}】！`,
+            now
+          );
+        } else {
+          state = autoRestockBalls(state, now);
+          const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
+          chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
+          if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
+            state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
+          }
+          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
+            isRaid: true,
+            weather,
+            isNight: getMoonPhaseState(now).isNight,
+            shiny: activeEnemy.shiny,
+          });
         }
-        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
-          isRaid: true,
-          weather,
-          isNight: getMoonPhaseState(now).isNight,
-          shiny: activeEnemy.shiny,
-        });
         battle.capturePhase = {
           ballId: chosenBall,
           chancePct,
@@ -1277,6 +1433,7 @@ export function stepGameState(
           raid.rewardStardust * dailyBonus.rewardMult * (1 + cfg.tier * 0.25)
         );
         const rGems = raid.rewardSupremeGems + cfg.gemBonus;
+        const raidExpGain = Math.round(raid.level * 7);
         const nextTierCleared = {
           ...(state.raidTierCleared ?? {}),
           [raid.id]: Math.max(state.raidTierCleared?.[raid.id] ?? -1, cfg.tier),
@@ -1286,6 +1443,9 @@ export function stepGameState(
             ? [...state.ownedMegaStones, raid.megaId]
             : state.ownedMegaStones;
         const dNow = ensureTodayDailyProgress(state.daily, now);
+        const nextTelemetry = ensureTelemetry(state.telemetry, now);
+        nextTelemetry.coinsEarned += rCoins;
+        nextTelemetry.expEarned += raidExpGain;
         state = {
           ...state,
           coins: state.coins + rCoins,
@@ -1294,6 +1454,7 @@ export function stepGameState(
           raidTierCleared: nextTierCleared,
           ownedMegaStones: nextMegaStones,
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
+          telemetry: nextTelemetry,
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
@@ -1304,22 +1465,36 @@ export function stepGameState(
             now
           ),
         };
-        state = awardPartyExp(state, Math.round(raid.level * 7), now);
+        state = awardPartyExp(state, raidExpGain, now);
         state = consumeBerryCharge(state);
 
-        // Automatically restock & throw best ball for Legendary Capture!
-        state = autoRestockBalls(state, now);
-        const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
-        const chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
-        if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
-          state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
+        let chosenBall: BallId;
+        let chancePct: number;
+        if ((state.raidMasterGauge ?? 0) >= RAID_MASTER_GAUGE_MAX) {
+          chosenBall = 'master';
+          chancePct = 100;
+          state.raidMasterGauge = 0;
+          state.logs = pushLog(
+            state.logs,
+            'raid',
+            `🟣 大师球保底槽满格触发！100% 必中捕获【${activeEnemy.name}】！`,
+            now
+          );
+        } else {
+          // Automatically restock & throw best ball for Legendary Capture!
+          state = autoRestockBalls(state, now);
+          const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
+          chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
+          if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
+            state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
+          }
+          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
+            isRaid: true,
+            weather,
+            isNight: getMoonPhaseState(now).isNight,
+            shiny: activeEnemy.shiny,
+          });
         }
-        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
-          isRaid: true,
-          weather,
-          isNight: getMoonPhaseState(now).isNight,
-          shiny: activeEnemy.shiny,
-        });
         battle.capturePhase = {
           ballId: chosenBall,
           chancePct,
@@ -1530,15 +1705,16 @@ export function startLegendaryRaid(
     raid.speciesId,
     level,
     raid.tier === 'legendary_mega' ? `👑 传说Mega团体战·${cfg.shortLabel}` : `🔥 传说团体战·${cfg.shortLabel}`,
-    { shiny, megaId: raid.megaId ?? null, hpMult }
+    { shiny, megaId: raid.megaId ?? null, formId: raid.formId ?? null, hpMult }
   );
+  const displayName = (raid.formId && SPECIAL_FORMS[raid.formId]?.name) || enemy.name;
   return {
     ...state,
     raidTickets: state.raidTickets - raid.ticketCost,
     battle: makeBattleShell(
       state,
       'raid_legendary',
-      `${enemy.name} 团体战 · ${cfg.label}`,
+      `${displayName} 团体战 · ${cfg.label}`,
       [enemy],
       {
         raidId: raid.id,
@@ -1551,7 +1727,7 @@ export function startLegendaryRaid(
     logs: pushLog(
       state.logs,
       'raid',
-      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${level}！`,
+      `🔥 消耗 ${raid.ticketCost} 张团体战券，全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
       now
     ),
   };

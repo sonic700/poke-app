@@ -4,6 +4,8 @@ import {
   GAME_CORNER_PRIZES,
   SLOT_SYMBOLS,
   type GameCornerPrizeDef,
+  type PachinkoBet,
+  type PusherBet,
   type SlotBet,
 } from '../engine/gameCorner';
 import {
@@ -20,13 +22,61 @@ interface GameCornerPanelProps {
   onSpinSlots: (
     bet: 10 | 50 | 100
   ) => { reels: string[]; payout: number; isJackpot: boolean; message: string } | null;
+  onPlayPachinko?: (
+    bet: 20 | 50 | 100
+  ) => { pocketIdx: number; pocketLabel: string; rewardText: string; isJackpot: boolean } | null;
+  onDropCoinPusher?: (
+    bet: 15 | 50
+  ) => { coinsPushed: number; rewardText: string; jackpotTriggered: boolean; meterAfter: number } | null;
   onRedeemPrize: (prizeId: string) => void;
 }
 
+type CornerMode = 'slots' | 'pachinko' | 'pusher';
+
 const BET_OPTIONS: readonly SlotBet[] = [10, 50, 100];
+const PACHINKO_BETS: readonly PachinkoBet[] = [20, 50, 100];
 const SPIN_DURATION_MS = 450;
 const SPIN_CYCLE_MS = 55;
+const PACHINKO_DROP_MS = 380;
 const HATCHERY_MAX_EGGS = 6;
+
+const PACHINKO_POCKETS: ReadonlyArray<{
+  label: string;
+  sub: string;
+  idleCls: string;
+  hitCls: string;
+}> = [
+  {
+    label: '再接再厉',
+    sub: '返20%币',
+    idleCls: 'border-slate-500/40 bg-slate-900/80 text-slate-300',
+    hitCls: 'border-slate-200 bg-slate-700/90 text-white shadow-[0_0_16px_rgba(226,232,240,0.55)] scale-105',
+  },
+  {
+    label: '双倍连击',
+    sub: '2×代币',
+    idleCls: 'border-cyan-400/40 bg-cyan-950/55 text-cyan-200',
+    hitCls: 'border-cyan-200 bg-cyan-500/45 text-white shadow-[0_0_18px_rgba(34,211,238,0.75)] scale-105',
+  },
+  {
+    label: '树果盲盒',
+    sub: '随机×2',
+    idleCls: 'border-emerald-400/40 bg-emerald-950/55 text-emerald-200',
+    hitCls: 'border-emerald-200 bg-emerald-500/45 text-white shadow-[0_0_18px_rgba(52,211,153,0.75)] scale-105',
+  },
+  {
+    label: '糖果锦囊',
+    sub: '糖果包',
+    idleCls: 'border-fuchsia-400/45 bg-fuchsia-950/55 text-fuchsia-200',
+    hitCls: 'border-fuchsia-200 bg-fuchsia-500/50 text-white shadow-[0_0_18px_rgba(232,121,249,0.8)] scale-105',
+  },
+  {
+    label: '头奖大奖',
+    sub: '10×+尘',
+    idleCls: 'border-amber-400/55 bg-amber-950/60 text-amber-200',
+    hitCls: 'border-amber-200 bg-gradient-to-b from-amber-400/75 to-fuchsia-500/65 text-white shadow-[0_0_22px_rgba(251,191,36,0.9)] scale-105',
+  },
+];
 
 const PAYOUT_TABLE: ReadonlyArray<{ combo: string; mult: string; accent: string }> = [
   { combo: '7️⃣×3', mult: '25×', accent: 'text-amber-300 border-amber-400/50 bg-amber-500/15' },
@@ -44,12 +94,18 @@ export function GameCornerPanel({
   state,
   onBuyTokens,
   onSpinSlots,
+  onPlayPachinko,
+  onDropCoinPusher,
   onRedeemPrize,
 }: GameCornerPanelProps) {
   const gc = state.gameCorner;
   const tokens = gc?.tokens ?? 0;
   const totalSpins = gc?.totalSpins ?? 0;
   const jackpotsWon = gc?.jackpotsWon ?? 0;
+  const pusherCoins = gc?.pusherCoins ?? 0;
+  const pusherMeter = gc?.pusherMeter ?? 0;
+  const totalPachinkoDrops = gc?.totalPachinkoDrops ?? 0;
+  const totalPusherDrops = gc?.totalPusherDrops ?? 0;
   const savedReels =
     Array.isArray(gc?.lastReels) && gc.lastReels.length === 3
       ? gc.lastReels
@@ -61,18 +117,39 @@ export function GameCornerPanel({
   const eggCount = state.daycare?.eggs?.length ?? 0;
   const hatcheryFull = eggCount >= HATCHERY_MAX_EGGS;
 
+  const [mode, setMode] = useState<CornerMode>('slots');
   const [bet, setBet] = useState<SlotBet>(10);
+  const [pachinkoBet, setPachinkoBet] = useState<PachinkoBet>(20);
   const [isSpinning, setIsSpinning] = useState(false);
+  const [isDropping, setIsDropping] = useState(false);
   const [displayReels, setDisplayReels] = useState<string[]>(savedReels);
+  const [activePocketIdx, setActivePocketIdx] = useState<number | null>(null);
   const [lastSpinOutcome, setLastSpinOutcome] = useState<{
     payout: number;
     isJackpot: boolean;
     message: string;
   } | null>(null);
+  const [lastPachinkoOutcome, setLastPachinkoOutcome] = useState<{
+    pocketIdx: number;
+    pocketLabel: string;
+    rewardText: string;
+    isJackpot: boolean;
+  } | null>(null);
+  const [lastPusherOutcome, setLastPusherOutcome] = useState<{
+    coinsPushed: number;
+    rewardText: string;
+    jackpotTriggered: boolean;
+    meterAfter: number;
+  } | null>(null);
+  const [pusherPulse, setPusherPulse] = useState(false);
 
   const intervalRef = useRef<number | null>(null);
   const timeoutRef = useRef<number | null>(null);
+  const pachinkoIntervalRef = useRef<number | null>(null);
+  const pachinkoTimeoutRef = useRef<number | null>(null);
+  const pusherTimeoutRef = useRef<number | null>(null);
   const spinTokenRef = useRef(0);
+  const pachinkoTokenRef = useRef(0);
 
   const clearTimers = () => {
     if (intervalRef.current !== null) {
@@ -85,9 +162,25 @@ export function GameCornerPanel({
     }
   };
 
+  const clearPachinkoTimers = () => {
+    if (pachinkoIntervalRef.current !== null) {
+      window.clearInterval(pachinkoIntervalRef.current);
+      pachinkoIntervalRef.current = null;
+    }
+    if (pachinkoTimeoutRef.current !== null) {
+      window.clearTimeout(pachinkoTimeoutRef.current);
+      pachinkoTimeoutRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
       clearTimers();
+      clearPachinkoTimers();
+      if (pusherTimeoutRef.current !== null) {
+        window.clearTimeout(pusherTimeoutRef.current);
+        pusherTimeoutRef.current = null;
+      }
     };
   }, []);
 
@@ -126,6 +219,65 @@ export function GameCornerPanel({
         playCatchSuccessSfx(result.payout >= bet * 5, soundOn);
       }
     }, SPIN_DURATION_MS);
+  };
+
+  const handlePachinko = () => {
+    if (isDropping || tokens < pachinkoBet || !onPlayPachinko) return;
+    const result = onPlayPachinko(pachinkoBet);
+    if (!result) return;
+
+    const soundOn = state.soundEnabled;
+    playBallShakeSfx(soundOn);
+    clearPachinkoTimers();
+    pachinkoTokenRef.current += 1;
+    const activeToken = pachinkoTokenRef.current;
+
+    setIsDropping(true);
+    setLastPachinkoOutcome(null);
+    let step = 0;
+    setActivePocketIdx(0);
+
+    pachinkoIntervalRef.current = window.setInterval(() => {
+      step = (step + 1) % PACHINKO_POCKETS.length;
+      setActivePocketIdx(step);
+    }, 65);
+
+    pachinkoTimeoutRef.current = window.setTimeout(() => {
+      if (pachinkoTokenRef.current !== activeToken) return;
+      clearPachinkoTimers();
+      setActivePocketIdx(result.pocketIdx);
+      setIsDropping(false);
+      setLastPachinkoOutcome(result);
+      if (result.isJackpot) {
+        playShinySparkleSfx(soundOn);
+      } else if (result.pocketIdx >= 1) {
+        playCatchSuccessSfx(result.pocketIdx === 3, soundOn);
+      }
+    }, PACHINKO_DROP_MS);
+  };
+
+  const handleDropPusher = (dropBet: PusherBet) => {
+    if (tokens < dropBet || !onDropCoinPusher) return;
+    const result = onDropCoinPusher(dropBet);
+    if (!result) return;
+
+    const soundOn = state.soundEnabled;
+    playBallShakeSfx(soundOn);
+    setLastPusherOutcome(result);
+    setPusherPulse(true);
+    if (pusherTimeoutRef.current !== null) {
+      window.clearTimeout(pusherTimeoutRef.current);
+    }
+    pusherTimeoutRef.current = window.setTimeout(() => {
+      setPusherPulse(false);
+      pusherTimeoutRef.current = null;
+    }, 420);
+
+    if (result.jackpotTriggered) {
+      playShinySparkleSfx(soundOn);
+    } else if (result.coinsPushed >= dropBet) {
+      playCatchSuccessSfx(false, soundOn);
+    }
   };
 
   const handleBuy = (coins: number) => {
@@ -248,7 +400,32 @@ export function GameCornerPanel({
         </div>
       </section>
 
+      {/* 3-Tab Mode Switcher */}
+      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        {(
+          [
+            ['slots', '🎰 老虎机'],
+            ['pachinko', '🟣 柏青哥'],
+            ['pusher', '🪙 推币机'],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setMode(k)}
+            className={`py-2 px-1 rounded-xl text-[11px] font-black transition active:scale-95 ${
+              mode === k
+                ? 'bg-gradient-to-r from-fuchsia-500/40 via-amber-400/30 to-cyan-500/35 border border-amber-300/60 text-white shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* Slot Machine Stage */}
+      {mode === 'slots' && (
       <section
         className={`rounded-2xl border p-3 transition ${
           isJackpotBanner
@@ -386,6 +563,238 @@ export function GameCornerPanel({
           ))}
         </div>
       </section>
+      )}
+
+      {/* Pachinko Stage */}
+      {mode === 'pachinko' && (
+        <section
+          className={`rounded-2xl border p-3 transition ${
+            lastPachinkoOutcome?.isJackpot
+              ? 'border-amber-300 shadow-[0_0_28px_rgba(250,204,21,0.38)]'
+              : 'border-fuchsia-400/50 shadow-[0_0_22px_rgba(217,70,239,0.16)]'
+          }`}
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(30,12,54,0.97) 0%, rgba(15,23,42,0.97) 55%, rgba(42,10,56,0.98) 100%)',
+          }}
+        >
+          <div className="flex items-center justify-between mb-2 px-0.5">
+            <span className="text-[11px] font-black text-fuchsia-200 tracking-wide">
+              🟣 霓虹柏青哥弹珠盘
+            </span>
+            <span className="text-[10px] font-bold text-slate-300 tabular-nums">
+              已发射 {totalPachinkoDrops} 球
+            </span>
+          </div>
+
+          {/* Visual Pegboard */}
+          <div className="rounded-2xl border border-fuchsia-400/35 bg-black/65 p-2.5 shadow-inner relative overflow-hidden">
+            <div className="flex flex-col items-center gap-2.5 py-1.5">
+              {[7, 6, 7, 6].map((pegCount, rowIdx) => (
+                <div key={`peg_row_${rowIdx}`} className="flex items-center justify-center gap-5">
+                  {Array.from({ length: pegCount }).map((_, pegIdx) => (
+                    <span
+                      key={`peg_${rowIdx}_${pegIdx}`}
+                      className={`w-2 h-2 rounded-full transition ${
+                        isDropping
+                          ? (rowIdx + pegIdx) % 2 === 0
+                            ? 'bg-fuchsia-300 shadow-[0_0_8px_#e879f9] animate-pulse'
+                            : 'bg-cyan-300 shadow-[0_0_8px_#67e8f9]'
+                          : 'bg-gradient-to-br from-amber-200 to-fuchsia-400/80 shadow-[0_0_4px_rgba(244,114,182,0.5)]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+
+            {isDropping && (
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 text-lg animate-bounce">
+                🔮
+              </div>
+            )}
+
+            {/* 5 Glowing Prize Pockets */}
+            <div className="mt-2.5 grid grid-cols-5 gap-1">
+              {PACHINKO_POCKETS.map((pocket, idx) => {
+                const isHit = activePocketIdx === idx;
+                return (
+                  <div
+                    key={pocket.label}
+                    className={`rounded-xl border px-1 py-1.5 text-center transition ${
+                      isHit ? pocket.hitCls : pocket.idleCls
+                    }`}
+                  >
+                    <div className="text-[9px] font-black leading-tight whitespace-nowrap">
+                      {pocket.label}
+                    </div>
+                    <div className="text-[8.5px] font-bold opacity-90 mt-0.5 tabular-nums whitespace-nowrap">
+                      {pocket.sub}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bet Selector */}
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-bold text-slate-300 shrink-0">单球投入</span>
+            <div className="grid grid-cols-3 gap-1.5 flex-1">
+              {PACHINKO_BETS.map((amount) => (
+                <button
+                  key={amount}
+                  type="button"
+                  disabled={isDropping}
+                  onClick={() => setPachinkoBet(amount)}
+                  className={`py-1.5 rounded-xl text-xs font-black tabular-nums transition active:scale-95 disabled:opacity-50 ${
+                    pachinkoBet === amount
+                      ? 'bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950 shadow-[0_0_12px_rgba(232,121,249,0.45)]'
+                      : 'bg-slate-800/90 border border-white/12 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {amount} 币
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isDropping || tokens < pachinkoBet || !onPlayPachinko}
+            onClick={handlePachinko}
+            className="mt-2.5 w-full py-3.5 rounded-2xl bg-gradient-to-r from-fuchsia-500 via-purple-500 to-amber-400 disabled:from-slate-800 disabled:via-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:border disabled:border-white/10 text-white font-black text-base tracking-wide shadow-[0_6px_22px_rgba(192,132,252,0.38)] active:scale-[0.98] transition"
+          >
+            {isDropping
+              ? '🟣 弹珠飞速弹落中…'
+              : tokens < pachinkoBet
+                ? `🪙 代币不足（需 ${pachinkoBet} 代币）`
+                : '🟣 发射弹珠'}
+          </button>
+
+          <div
+            className={`mt-2.5 rounded-xl border px-3 py-2 text-[11px] font-bold leading-snug text-center transition ${
+              isDropping
+                ? 'border-fuchsia-400/55 bg-fuchsia-500/15 text-fuchsia-100'
+                : lastPachinkoOutcome?.isJackpot
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 via-fuchsia-500/25 to-amber-500/30 text-amber-100 shadow-[0_0_20px_rgba(251,191,36,0.32)]'
+                  : lastPachinkoOutcome && lastPachinkoOutcome.pocketIdx >= 1
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                    : 'border-white/12 bg-slate-900/80 text-slate-200'
+            }`}
+          >
+            {isDropping
+              ? '🔮 叮叮当当！正在落入奖励槽…'
+              : lastPachinkoOutcome
+                ? `【${lastPachinkoOutcome.pocketLabel}】${lastPachinkoOutcome.rewardText}`
+                : '投入代币发射弹珠，撞进树果盲盒、糖果锦囊或 10× 头奖槽！'}
+          </div>
+        </section>
+      )}
+
+      {/* Coin Pusher Stage */}
+      {mode === 'pusher' && (
+        <section
+          className={`rounded-2xl border p-3 transition ${
+            lastPusherOutcome?.jackpotTriggered
+              ? 'border-amber-300 shadow-[0_0_28px_rgba(250,204,21,0.4)]'
+              : 'border-amber-400/50 shadow-[0_0_22px_rgba(245,158,11,0.16)]'
+          }`}
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(69,26,3,0.88) 0%, rgba(15,23,42,0.97) 58%, rgba(30,27,75,0.96) 100%)',
+          }}
+        >
+          <div className="flex items-center justify-between mb-2 px-0.5">
+            <span className="text-[11px] font-black text-amber-200 tracking-wide">
+              🪙 黄金狂潮推币机
+            </span>
+            <span className="text-[10px] font-bold text-amber-300 tabular-nums">
+              累计推落 {pusherCoins.toLocaleString()} 币 · {totalPusherDrops} 次
+            </span>
+          </div>
+
+          {/* Visual Coin Tray & Stacked Gold Deck */}
+          <div className="rounded-2xl border border-amber-400/35 bg-black/65 p-3 shadow-inner overflow-hidden">
+            {/* Upper Pusher Shelf */}
+            <div
+              className={`rounded-xl border border-amber-300/45 bg-gradient-to-b from-amber-500/25 to-amber-900/30 px-2 py-2 flex items-center justify-center gap-1.5 transition-transform duration-300 ${
+                pusherPulse ? 'translate-y-1.5 shadow-[0_0_16px_rgba(251,191,36,0.55)]' : ''
+              }`}
+            >
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <span
+                  key={`top_coin_${idx}`}
+                  className="text-base leading-none drop-shadow-[0_0_6px_rgba(250,204,21,0.65)]"
+                >
+                  🪙
+                </span>
+              ))}
+            </div>
+
+            {/* Tray Rim */}
+            <div className="my-2 h-1.5 rounded-full bg-gradient-to-r from-amber-600/50 via-yellow-300 to-amber-600/50 shadow-[0_0_10px_rgba(251,191,36,0.5)]" />
+
+            {/* Lower Tray */}
+            <div className="rounded-xl border border-white/10 bg-slate-900/85 px-2 py-2 flex items-center justify-between text-[10px]">
+              <span className="text-amber-200 font-bold">🎁 25% 惊喜：金蔓莓果 / 星尘</span>
+              <span className="text-fuchsia-200 font-black">满100%必爆狂潮</span>
+            </div>
+
+            {/* Live Frenzy Progress Meter */}
+            <div className="mt-2.5">
+              <div className="flex items-center justify-between text-[10px] font-black mb-1">
+                <span className="text-amber-200">推落狂潮进度 {pusherMeter}%</span>
+                <span className="text-slate-300 tabular-nums">{Math.min(100, pusherMeter)}/100</span>
+              </div>
+              <div className="h-3 rounded-full bg-slate-900 border border-amber-400/35 overflow-hidden p-0.5">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    pusherMeter >= 75
+                      ? 'bg-gradient-to-r from-amber-400 via-orange-400 to-fuchsia-400 shadow-[0_0_12px_rgba(251,191,36,0.8)] animate-pulse'
+                      : 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                  }`}
+                  style={{ width: `${Math.max(4, Math.min(100, pusherMeter))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Bet Buttons */}
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={tokens < 15 || !onDropCoinPusher}
+              onClick={() => handleDropPusher(15)}
+              className="py-3 px-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:border disabled:border-white/10 text-slate-950 font-black text-sm shadow-[0_4px_16px_rgba(251,191,36,0.35)] active:scale-95 transition"
+            >
+              🪙 投 15 币
+            </button>
+            <button
+              type="button"
+              disabled={tokens < 50 || !onDropCoinPusher}
+              onClick={() => handleDropPusher(50)}
+              className="py-3 px-2 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-400 to-fuchsia-400 disabled:from-slate-800 disabled:via-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:border disabled:border-white/10 text-slate-950 font-black text-sm shadow-[0_4px_18px_rgba(249,115,22,0.4)] active:scale-95 transition"
+            >
+              💥 投 50 币（猛推）
+            </button>
+          </div>
+
+          <div
+            className={`mt-2.5 rounded-xl border px-3 py-2 text-[11px] font-bold leading-snug text-center transition ${
+              lastPusherOutcome?.jackpotTriggered
+                ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 via-fuchsia-500/25 to-amber-500/30 text-amber-100 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
+                : lastPusherOutcome
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                  : 'border-white/12 bg-slate-900/80 text-slate-200'
+            }`}
+          >
+            {lastPusherOutcome
+              ? lastPusherOutcome.rewardText
+              : '投币推动金币堆积台！进度满 100% 触发狂潮：5×币 + 神奇糖果 + 40星尘 + 金蔓莓果！'}
+          </div>
+        </section>
+      )}
 
       {/* Prize Redemption Room */}
       <section className="poke-card rounded-2xl p-2.5 border border-amber-400/35">

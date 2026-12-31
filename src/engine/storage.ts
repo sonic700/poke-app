@@ -1,6 +1,6 @@
 import type { GameState } from '../types/game';
 import { createEmptyDailyProgress } from './missions';
-import { nextUid, spawnWildBattle } from './simulation';
+import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
 
@@ -79,6 +79,10 @@ export function createInitialGameState(now = Date.now()): GameState {
     clearedRegions: [],
     ownedMegaStones: [],
     raidTierCleared: {},
+    raidMasterGauge: 0,
+    teamPresets: [],
+    hunting: { speciesId: null, chain: 0, bestChain: 0 },
+    telemetry: createEmptyTelemetry(now),
 
     balls: {
       poke: 35,
@@ -176,6 +180,10 @@ export function createInitialGameState(now = Date.now()): GameState {
       lastReels: ['7️⃣', '7️⃣', '7️⃣'],
       lastPayout: 0,
       lastMessage: '欢迎来到玉虹游戏城！每 500 金币可兑换 100 代币，拉杆赢取闪光多边兽与珍稀道具！',
+      pusherCoins: 0,
+      pusherMeter: 0,
+      totalPachinkoDrops: 0,
+      totalPusherDrops: 0,
     },
 
     stats: {
@@ -235,6 +243,67 @@ export function loadGameState(): GameState {
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
       raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },
+      raidMasterGauge:
+        typeof parsed.raidMasterGauge === 'number' && Number.isFinite(parsed.raidMasterGauge)
+          ? Math.max(0, Math.min(100, Math.round(parsed.raidMasterGauge)))
+          : 0,
+      teamPresets: Array.isArray(parsed.teamPresets) ? parsed.teamPresets.slice(0, 5) : [],
+      hunting: {
+        speciesId:
+          typeof parsed.hunting?.speciesId === 'number' && Number.isFinite(parsed.hunting.speciesId)
+            ? parsed.hunting.speciesId
+            : null,
+        chain:
+          typeof parsed.hunting?.chain === 'number' && Number.isFinite(parsed.hunting.chain)
+            ? Math.max(0, Math.floor(parsed.hunting.chain))
+            : 0,
+        bestChain:
+          typeof parsed.hunting?.bestChain === 'number' && Number.isFinite(parsed.hunting.bestChain)
+            ? Math.max(0, Math.floor(parsed.hunting.bestChain))
+            : 0,
+      },
+      telemetry:
+        parsed.telemetry && typeof parsed.telemetry === 'object'
+          ? {
+              startedAt:
+                typeof parsed.telemetry.startedAt === 'number' &&
+                Number.isFinite(parsed.telemetry.startedAt)
+                  ? parsed.telemetry.startedAt
+                  : Date.now(),
+              battlesWon:
+                typeof parsed.telemetry.battlesWon === 'number' &&
+                Number.isFinite(parsed.telemetry.battlesWon)
+                  ? Math.max(0, Math.floor(parsed.telemetry.battlesWon))
+                  : 0,
+              catches:
+                typeof parsed.telemetry.catches === 'number' &&
+                Number.isFinite(parsed.telemetry.catches)
+                  ? Math.max(0, Math.floor(parsed.telemetry.catches))
+                  : 0,
+              shinies:
+                typeof parsed.telemetry.shinies === 'number' &&
+                Number.isFinite(parsed.telemetry.shinies)
+                  ? Math.max(0, Math.floor(parsed.telemetry.shinies))
+                  : 0,
+              coinsEarned:
+                typeof parsed.telemetry.coinsEarned === 'number' &&
+                Number.isFinite(parsed.telemetry.coinsEarned)
+                  ? Math.max(0, Math.floor(parsed.telemetry.coinsEarned))
+                  : 0,
+              expEarned:
+                typeof parsed.telemetry.expEarned === 'number' &&
+                Number.isFinite(parsed.telemetry.expEarned)
+                  ? Math.max(0, Math.floor(parsed.telemetry.expEarned))
+                  : 0,
+              damageByUid:
+                parsed.telemetry.damageByUid && typeof parsed.telemetry.damageByUid === 'object'
+                  ? { ...parsed.telemetry.damageByUid }
+                  : {},
+              recentCatches: Array.isArray(parsed.telemetry.recentCatches)
+                ? parsed.telemetry.recentCatches.slice(0, 12)
+                : [],
+            }
+          : createEmptyTelemetry(),
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
@@ -303,6 +372,26 @@ export function loadGameState(): GameState {
         lastReels: Array.isArray(parsed.gameCorner?.lastReels)
           ? parsed.gameCorner.lastReels.slice(0, 3)
           : fresh.gameCorner.lastReels,
+        pusherCoins:
+          typeof parsed.gameCorner?.pusherCoins === 'number' &&
+          Number.isFinite(parsed.gameCorner.pusherCoins)
+            ? Math.max(0, Math.floor(parsed.gameCorner.pusherCoins))
+            : 0,
+        pusherMeter:
+          typeof parsed.gameCorner?.pusherMeter === 'number' &&
+          Number.isFinite(parsed.gameCorner.pusherMeter)
+            ? Math.max(0, Math.floor(parsed.gameCorner.pusherMeter))
+            : 0,
+        totalPachinkoDrops:
+          typeof parsed.gameCorner?.totalPachinkoDrops === 'number' &&
+          Number.isFinite(parsed.gameCorner.totalPachinkoDrops)
+            ? Math.max(0, Math.floor(parsed.gameCorner.totalPachinkoDrops))
+            : 0,
+        totalPusherDrops:
+          typeof parsed.gameCorner?.totalPusherDrops === 'number' &&
+          Number.isFinite(parsed.gameCorner.totalPusherDrops)
+            ? Math.max(0, Math.floor(parsed.gameCorner.totalPusherDrops))
+            : 0,
       },
       stats: {
         ...fresh.stats,
@@ -350,6 +439,67 @@ export function importSaveCode(code: string): GameState | null {
       claimedMissions: parsed.claimedMissions ?? [],
       daily: parsed.daily ?? createEmptyDailyProgress(),
       raidTierCleared: { ...(parsed.raidTierCleared ?? {}) },
+      raidMasterGauge:
+        typeof parsed.raidMasterGauge === 'number' && Number.isFinite(parsed.raidMasterGauge)
+          ? Math.max(0, Math.min(100, Math.round(parsed.raidMasterGauge)))
+          : 0,
+      teamPresets: Array.isArray(parsed.teamPresets) ? parsed.teamPresets.slice(0, 5) : [],
+      hunting: {
+        speciesId:
+          typeof parsed.hunting?.speciesId === 'number' && Number.isFinite(parsed.hunting.speciesId)
+            ? parsed.hunting.speciesId
+            : null,
+        chain:
+          typeof parsed.hunting?.chain === 'number' && Number.isFinite(parsed.hunting.chain)
+            ? Math.max(0, Math.floor(parsed.hunting.chain))
+            : 0,
+        bestChain:
+          typeof parsed.hunting?.bestChain === 'number' && Number.isFinite(parsed.hunting.bestChain)
+            ? Math.max(0, Math.floor(parsed.hunting.bestChain))
+            : 0,
+      },
+      telemetry:
+        parsed.telemetry && typeof parsed.telemetry === 'object'
+          ? {
+              startedAt:
+                typeof parsed.telemetry.startedAt === 'number' &&
+                Number.isFinite(parsed.telemetry.startedAt)
+                  ? parsed.telemetry.startedAt
+                  : Date.now(),
+              battlesWon:
+                typeof parsed.telemetry.battlesWon === 'number' &&
+                Number.isFinite(parsed.telemetry.battlesWon)
+                  ? Math.max(0, Math.floor(parsed.telemetry.battlesWon))
+                  : 0,
+              catches:
+                typeof parsed.telemetry.catches === 'number' &&
+                Number.isFinite(parsed.telemetry.catches)
+                  ? Math.max(0, Math.floor(parsed.telemetry.catches))
+                  : 0,
+              shinies:
+                typeof parsed.telemetry.shinies === 'number' &&
+                Number.isFinite(parsed.telemetry.shinies)
+                  ? Math.max(0, Math.floor(parsed.telemetry.shinies))
+                  : 0,
+              coinsEarned:
+                typeof parsed.telemetry.coinsEarned === 'number' &&
+                Number.isFinite(parsed.telemetry.coinsEarned)
+                  ? Math.max(0, Math.floor(parsed.telemetry.coinsEarned))
+                  : 0,
+              expEarned:
+                typeof parsed.telemetry.expEarned === 'number' &&
+                Number.isFinite(parsed.telemetry.expEarned)
+                  ? Math.max(0, Math.floor(parsed.telemetry.expEarned))
+                  : 0,
+              damageByUid:
+                parsed.telemetry.damageByUid && typeof parsed.telemetry.damageByUid === 'object'
+                  ? { ...parsed.telemetry.damageByUid }
+                  : {},
+              recentCatches: Array.isArray(parsed.telemetry.recentCatches)
+                ? parsed.telemetry.recentCatches.slice(0, 12)
+                : [],
+            }
+          : createEmptyTelemetry(),
       balls: { ...fresh.balls, ...(parsed.balls ?? {}) },
       berries: { ...fresh.berries, ...(parsed.berries ?? {}) },
       upgrades: { ...fresh.upgrades, ...(parsed.upgrades ?? {}) },
@@ -418,6 +568,26 @@ export function importSaveCode(code: string): GameState | null {
         lastReels: Array.isArray(parsed.gameCorner?.lastReels)
           ? parsed.gameCorner.lastReels.slice(0, 3)
           : fresh.gameCorner.lastReels,
+        pusherCoins:
+          typeof parsed.gameCorner?.pusherCoins === 'number' &&
+          Number.isFinite(parsed.gameCorner.pusherCoins)
+            ? Math.max(0, Math.floor(parsed.gameCorner.pusherCoins))
+            : 0,
+        pusherMeter:
+          typeof parsed.gameCorner?.pusherMeter === 'number' &&
+          Number.isFinite(parsed.gameCorner.pusherMeter)
+            ? Math.max(0, Math.floor(parsed.gameCorner.pusherMeter))
+            : 0,
+        totalPachinkoDrops:
+          typeof parsed.gameCorner?.totalPachinkoDrops === 'number' &&
+          Number.isFinite(parsed.gameCorner.totalPachinkoDrops)
+            ? Math.max(0, Math.floor(parsed.gameCorner.totalPachinkoDrops))
+            : 0,
+        totalPusherDrops:
+          typeof parsed.gameCorner?.totalPusherDrops === 'number' &&
+          Number.isFinite(parsed.gameCorner.totalPusherDrops)
+            ? Math.max(0, Math.floor(parsed.gameCorner.totalPusherDrops))
+            : 0,
       },
       stats: {
         ...fresh.stats,
