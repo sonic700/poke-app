@@ -1,5 +1,5 @@
 import { Check, Sparkles, User } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { TYPE_META } from '../data/types';
 import type { PokemonType } from '../types/game';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
@@ -22,7 +22,7 @@ interface StarterOption {
   borderActive: string;
 }
 
-const DEFAULT_TRAINER_NAME = '真新镇训练家';
+const RANDOM_TRAINER_NAMES = ['赤红', '青绿', '小智', '竹兰', '大吾', '小遥', '希罗娜', '阿渡'];
 
 const STARTER_OPTIONS: StarterOption[] = [
   {
@@ -62,13 +62,28 @@ const STARTER_OPTIONS: StarterOption[] = [
 
 export function StarterPickerModal({ onSelectStarter }: StarterPickerModalProps) {
   const [selectedId, setSelectedId] = useState<StarterSpeciesId>(4);
-  const [trainerName, setTrainerName] = useState<string>(DEFAULT_TRAINER_NAME);
+  const [trainerName, setTrainerName] = useState<string>('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedStarter =
     STARTER_OPTIONS.find((item) => item.speciesId === selectedId) ?? STARTER_OPTIONS[0];
 
+  const handleRandomName = () => {
+    const pick =
+      RANDOM_TRAINER_NAMES[Math.floor(Math.random() * RANDOM_TRAINER_NAMES.length)] ?? '赤红';
+    setTrainerName(pick);
+    setNameError(null);
+  };
+
   const handleConfirm = () => {
-    const cleanName = trainerName.trim() || DEFAULT_TRAINER_NAME;
+    const cleanName = trainerName.trim();
+    if (!cleanName) {
+      setNameError('请先输入你的训练家名称，或点击右侧随机生成');
+      inputRef.current?.focus();
+      return;
+    }
+    setNameError(null);
     onSelectStarter(selectedId, cleanName);
   };
 
@@ -130,8 +145,58 @@ export function StarterPickerModal({ onSelectStarter }: StarterPickerModalProps)
             </div>
           </div>
 
-          {/* 3 Starter Selection Cards */}
-          <div className="mt-3 flex flex-col gap-2">
+          {/* Step 1: Custom Trainer Name Input (Prominent) */}
+          <div className="mt-3 rounded-2xl border border-sky-400/30 bg-black/35 p-2.5">
+            <label
+              htmlFor="starter-trainer-name"
+              className="flex items-center justify-between text-[11px] font-black text-sky-200"
+            >
+              <span className="flex items-center gap-1">
+                <User className="w-3.5 h-3.5 text-sky-300" />
+                步骤 1 · 自定义训练家名称
+              </span>
+              <span className="text-[9.5px] font-bold text-slate-400">最多 14 字</span>
+            </label>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <input
+                ref={inputRef}
+                id="starter-trainer-name"
+                type="text"
+                value={trainerName}
+                maxLength={14}
+                placeholder="请输入你的训练家名称（如：小智）"
+                onChange={(e) => {
+                  setTrainerName(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleConfirm();
+                }}
+                className={`min-w-0 flex-1 rounded-xl border bg-[#0d1424] px-3 py-2 text-xs font-bold text-white placeholder:text-slate-500 focus:outline-none ${
+                  nameError
+                    ? 'border-rose-400/80 focus:border-rose-400'
+                    : 'border-white/15 focus:border-amber-400/75'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={handleRandomName}
+                className="shrink-0 rounded-xl border border-amber-400/45 bg-amber-400/18 px-2.5 py-2 text-[11px] font-black text-amber-200 active:scale-95 transition"
+              >
+                🎲 随机
+              </button>
+            </div>
+            {nameError && (
+              <p className="mt-1.5 text-[10px] font-bold text-rose-300">{nameError}</p>
+            )}
+          </div>
+
+          {/* Step 2: 3 Starter Selection Cards */}
+          <div className="mt-3 flex items-center justify-between px-0.5 text-[11px] font-black text-amber-200">
+            <span>步骤 2 · 选择初始伙伴</span>
+            <span className="text-[9.5px] font-bold text-slate-400">点击卡片切换</span>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-2">
             {STARTER_OPTIONS.map((starter) => {
               const isSelected = starter.speciesId === selectedId;
               return (
@@ -229,32 +294,6 @@ export function StarterPickerModal({ onSelectStarter }: StarterPickerModalProps)
             })}
           </div>
 
-          {/* Optional Trainer Name Input */}
-          <div className="mt-3 rounded-2xl border border-white/10 bg-black/30 p-2.5">
-            <label
-              htmlFor="starter-trainer-name"
-              className="flex items-center justify-between text-[10.5px] font-bold text-slate-300"
-            >
-              <span className="flex items-center gap-1">
-                <User className="w-3.5 h-3.5 text-sky-300" />
-                训练家称号（可选）
-              </span>
-              <span className="text-[9.5px] text-slate-500">随时可沿用默认</span>
-            </label>
-            <input
-              id="starter-trainer-name"
-              type="text"
-              value={trainerName}
-              maxLength={14}
-              placeholder={DEFAULT_TRAINER_NAME}
-              onChange={(e) => setTrainerName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleConfirm();
-              }}
-              className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0d1424] px-3 py-2 text-xs font-bold text-white placeholder:text-slate-500 focus:border-amber-400/70 focus:outline-none"
-            />
-          </div>
-
           {/* Selected Confirmation Hint & Bold CTA */}
           <div className="mt-3">
             <div className="mb-1.5 flex items-center justify-between px-1 text-[10px] text-slate-400">
@@ -264,7 +303,7 @@ export function StarterPickerModal({ onSelectStarter }: StarterPickerModalProps)
                   {selectedStarter.name}
                 </strong>
               </span>
-              <span>初始 Lv.5 · 附赠 15 枚精灵球</span>
+              <span>初始 Lv.5 · 附赠皮卡丘 + 35 精灵球</span>
             </div>
             <button
               type="button"

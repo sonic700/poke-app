@@ -407,3 +407,13 @@ export function claimAllMissionRewards(state: GameState, now = Date.now()): Game
   }
   return cur;
 }
+
+export function renameTrainer(state: GameState, rawName: string): GameState {
+  const clean = rawName.trim().slice(0, 14);
+  if (!clean || clean === state.trainerName) return state;
+  return {
+    ...state,
+    trainerName: clean,
+    logs: pushLog(state.logs, 'system', `🏷 训练家名称已更改为【${clean}】！`),
+  };
+}

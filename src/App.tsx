@@ -21,6 +21,7 @@ import {
   equipMegaStone,
   getMissionClaimKey,
   manualEvolvePokemon,
+  renameTrainer,
   setBuddyPokemon,
   summonRegionWeather,
   togglePartyMember,
@@ -401,6 +402,7 @@ export default function App() {
               onToggleSound={() =>
                 setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
               }
+              onRenameTrainer={(name) => setState((prev) => renameTrainer(prev, name))}
               onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}
               onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}

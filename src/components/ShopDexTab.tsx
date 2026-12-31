@@ -1,5 +1,5 @@
 import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Upload, Volume2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BALL_ORDER,
   BALLS,
@@ -38,6 +38,7 @@ interface ShopDexTabProps {
   updateMessage: string | null;
   onStartCheckUpdate: () => void;
   onToggleSound: () => void;
+  onRenameTrainer: (name: string) => void;
   onBuyBall: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
@@ -56,6 +57,7 @@ export function ShopDexTab({
   updateMessage,
   onStartCheckUpdate,
   onToggleSound,
+  onRenameTrainer,
   onBuyBall,
   onBuyBerry,
   onActivateBerry,
@@ -70,8 +72,13 @@ export function ShopDexTab({
   const [dexFilter, setDexFilter] = useState<'all' | 'uncaught' | 'shiny'>('all');
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [nameInput, setNameInput] = useState(state.trainerName);
   const [repoSource, setRepoSource] = useState(() => getAppInfo().source);
   const appInfo = getAppInfo();
+
+  useEffect(() => {
+    setNameInput(state.trainerName);
+  }, [state.trainerName]);
 
   const totalDex = countTotalDex(state);
   const activeRegDef = REGIONS.find((r) => r.id === dexRegion) ?? REGIONS[0];
@@ -363,6 +370,37 @@ export function ShopDexTab({
       {/* ===== AUTO-CATCH SETTINGS & SAVE BACKUP ===== */}
       {sub === 'settings' && (
         <>
+          <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
+            <div className="font-black text-sky-200">👤 训练家名称</div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={nameInput}
+                maxLength={14}
+                onChange={(e) => setNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && nameInput.trim()) {
+                    onRenameTrainer(nameInput);
+                    setSaveMsg('已更新训练家名称！');
+                  }
+                }}
+                placeholder="输入新的训练家名称"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/10 text-[11px] font-bold text-white"
+              />
+              <button
+                type="button"
+                disabled={!nameInput.trim() || nameInput.trim().slice(0, 14) === state.trainerName}
+                onClick={() => {
+                  onRenameTrainer(nameInput);
+                  setSaveMsg('已更新训练家名称！');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 disabled:opacity-35 text-[10.5px] font-bold text-sky-200 shrink-0 active:scale-95"
+              >
+                修改名称
+              </button>
+            </div>
+          </section>
+
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
             <div className="font-black text-amber-200">☁️ 在线自动更新 & 音效</div>
             <div className="flex items-center justify-between text-[11px] text-slate-300">
