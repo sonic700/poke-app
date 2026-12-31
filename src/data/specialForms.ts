@@ -4,6 +4,7 @@ import type { PokemonType, StatTuple } from '../types/game';
 export interface SpecialFormDef {
   id: string;
   baseSpeciesId: number;
+  spriteIndex?: number;
   name: string;
   shortLabel: string;
   itemName: string;
@@ -244,6 +245,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'kyurem_black',
     baseSpeciesId: 646,
+    spriteIndex: 0,
     name: '暗黑酋雷姆',
     shortLabel: '暗黑',
     itemName: '基因之楔·捷克罗姆',
@@ -257,6 +259,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'kyurem_white',
     baseSpeciesId: 646,
+    spriteIndex: 1,
     name: '焰白酋雷姆',
     shortLabel: '焰白',
     itemName: '基因之楔·莱希拉姆',
@@ -272,6 +275,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'giratina_origin',
     baseSpeciesId: 487,
+    spriteIndex: 2,
     name: '骑拉帝纳（起源）',
     shortLabel: '起源',
     itemName: '白金宝珠',
@@ -288,6 +292,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'deoxys_attack',
     baseSpeciesId: 386,
+    spriteIndex: 3,
     name: '代欧奇希斯（攻击）',
     shortLabel: '攻击',
     itemName: '攻击陨石',
@@ -301,6 +306,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'deoxys_defense',
     baseSpeciesId: 386,
+    spriteIndex: 4,
     name: '代欧奇希斯（防御）',
     shortLabel: '防御',
     itemName: '防御陨石',
@@ -314,6 +320,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'deoxys_speed',
     baseSpeciesId: 386,
+    spriteIndex: 5,
     name: '代欧奇希斯（速度）',
     shortLabel: '速度',
     itemName: '速度陨石',
@@ -329,6 +336,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'hoopa_unbound',
     baseSpeciesId: 720,
+    spriteIndex: 6,
     name: '胡帕（解放）',
     shortLabel: '解放',
     itemName: '惩戒之壶',
@@ -344,6 +352,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'shaymin_sky',
     baseSpeciesId: 492,
+    spriteIndex: 7,
     name: '谢米（天空）',
     shortLabel: '天空',
     itemName: '葛拉西蒂亚花',
@@ -359,6 +368,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'keldeo_resolute',
     baseSpeciesId: 647,
+    spriteIndex: 8,
     name: '凯路迪欧（觉悟）',
     shortLabel: '觉悟',
     itemName: '神秘之剑',
@@ -374,6 +384,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'meloetta_pirouette',
     baseSpeciesId: 648,
+    spriteIndex: 9,
     name: '美洛耶塔（舞步）',
     shortLabel: '舞步',
     itemName: '古老之歌',
@@ -389,6 +400,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'tornadus_therian',
     baseSpeciesId: 641,
+    spriteIndex: 10,
     name: '龙卷云（灵兽）',
     shortLabel: '灵兽',
     itemName: '现形镜',
@@ -402,6 +414,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'thundurus_therian',
     baseSpeciesId: 642,
+    spriteIndex: 11,
     name: '雷电云（灵兽）',
     shortLabel: '灵兽',
     itemName: '现形镜',
@@ -416,6 +429,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'landorus_therian',
     baseSpeciesId: 645,
+    spriteIndex: 12,
     name: '土地云（灵兽）',
     shortLabel: '灵兽',
     itemName: '现形镜',
@@ -432,6 +446,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'rotom_heat',
     baseSpeciesId: 479,
+    spriteIndex: 13,
     name: '加热洛托姆',
     shortLabel: '加热',
     itemName: '微波炉',
@@ -446,6 +461,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'rotom_wash',
     baseSpeciesId: 479,
+    spriteIndex: 14,
     name: '清洗洛托姆',
     shortLabel: '清洗',
     itemName: '洗衣机',
@@ -460,6 +476,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'rotom_frost',
     baseSpeciesId: 479,
+    spriteIndex: 15,
     name: '结冰洛托姆',
     shortLabel: '结冰',
     itemName: '电冰箱',
@@ -474,6 +491,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'rotom_fan',
     baseSpeciesId: 479,
+    spriteIndex: 16,
     name: '旋转洛托姆',
     shortLabel: '旋转',
     itemName: '电风扇',
@@ -488,6 +506,7 @@ export const SPECIAL_FORM_LIST: SpecialFormDef[] = [
   {
     id: 'rotom_mow',
     baseSpeciesId: 479,
+    spriteIndex: 17,
     name: '切割洛托姆',
     shortLabel: '切割',
     itemName: '割草机',

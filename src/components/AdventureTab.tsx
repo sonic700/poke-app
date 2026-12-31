@@ -121,7 +121,9 @@ export function AdventureTab({
     const evos = POKEDEX[p.speciesId]?.evolvesTo;
     return Boolean(evos && evos.some((e) => p.level >= e.level));
   }).length;
-  const enemyAbility = enemy ? getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId) : null;
+  const enemyAbility = enemy
+    ? getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId, enemy.formId)
+    : null;
   const playerAbility =
     activeMon && activeStats
       ? getPokemonAbility(activeMon.speciesId, activeStats.types, activeMon.megaId, activeMon.formId)

@@ -33,14 +33,39 @@ export function PokemonSprite({
   let isFallbackMega = false;
   let fallbackBadge: { text: string; className: string } | null = null;
   let fallbackGlow: string | null = null;
+  let megaAura: string | null = null;
 
   const megaDef = megaId ? MEGA_FORMS[megaId] : undefined;
+  const specialForm = !megaDef && formId ? SPECIAL_FORMS[formId] : undefined;
+
   if (megaDef && megaDef.spriteIndex >= 0 && megaDef.spriteIndex < SPRITE_SHEETS.mega.count) {
     sheetUrl = shiny ? './sprites/mega_shiny.png' : './sprites/mega_normal.png';
     cols = SPRITE_SHEETS.mega.cols;
     rows = SPRITE_SHEETS.mega.rows;
     col = megaDef.spriteIndex % cols;
     row = Math.floor(megaDef.spriteIndex / cols);
+    if (megaDef.id === 'primal_groudon') {
+      megaAura =
+        'drop-shadow(0 0 6px rgba(249,115,22,0.82)) drop-shadow(0 0 11px rgba(220,38,38,0.55))';
+    } else if (megaDef.id === 'primal_kyogre') {
+      megaAura =
+        'drop-shadow(0 0 6px rgba(56,189,248,0.82)) drop-shadow(0 0 11px rgba(37,99,235,0.55))';
+    } else {
+      megaAura =
+        'drop-shadow(0 0 5px rgba(192,132,252,0.72)) drop-shadow(0 0 9px rgba(56,189,248,0.45))';
+    }
+  } else if (
+    !megaDef &&
+    specialForm &&
+    typeof specialForm.spriteIndex === 'number' &&
+    specialForm.spriteIndex >= 0 &&
+    specialForm.spriteIndex < SPRITE_SHEETS.forms.count
+  ) {
+    sheetUrl = shiny ? './sprites/forms_shiny.png' : './sprites/forms_normal.png';
+    cols = SPRITE_SHEETS.forms.cols;
+    rows = SPRITE_SHEETS.forms.rows;
+    col = specialForm.spriteIndex % cols;
+    row = Math.floor(specialForm.spriteIndex / cols);
   } else {
     if (megaDef && megaDef.spriteIndex < 0) {
       isFallbackMega = true;
@@ -81,20 +106,23 @@ export function PokemonSprite({
     row = Math.floor(offset / cols);
   }
 
-  const specialForm = !megaDef && formId ? SPECIAL_FORMS[formId] : undefined;
   const baseFilter = silhouette
     ? 'brightness(0) invert(0.18)'
-    : isFallbackMega && fallbackGlow
+    : megaAura
       ? shiny
-        ? `${fallbackGlow} drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
-        : fallbackGlow
-      : specialForm
+        ? `${megaAura} drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
+        : megaAura
+      : isFallbackMega && fallbackGlow
         ? shiny
-          ? `drop-shadow(0 0 8px ${specialForm.glowColor}) drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
-          : `drop-shadow(0 0 8px ${specialForm.glowColor})`
-        : shiny
-          ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
-          : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))';
+          ? `${fallbackGlow} drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
+          : fallbackGlow
+        : specialForm
+          ? shiny
+            ? `drop-shadow(0 0 8px ${specialForm.glowColor}) drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))`
+            : `drop-shadow(0 0 8px ${specialForm.glowColor})`
+          : shiny
+            ? 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))'
+            : 'drop-shadow(0 3px 4px rgba(0,0,0,0.45))';
 
   return (
     <div

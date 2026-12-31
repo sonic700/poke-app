@@ -3,7 +3,7 @@ import { getPokemonAbility } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS } from '../data/celebrities';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
-import { POKEDEX, POKEDEX_LIST, MEGA_LIST } from '../data/pokedex';
+import { POKEDEX, POKEDEX_LIST, MEGA_LIST, SPRITE_SHEETS } from '../data/pokedex';
 import { SPECIAL_FORM_LIST, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
@@ -1685,5 +1685,55 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       const report = findOptimalPartyForTarget(advState, target);
       expect(report.optimalSim.winRatePct).toBeGreaterThanOrEqual(report.currentSim.winRatePct);
     }
+  });
+
+  it('indexes all 50 Mega/Primal sprites, all 18 non-Arceus Special Forms, all 27 portraits, and guards 1-Mega party limit on raid merge', () => {
+    // 1. All 50 Mega/Primal forms have unique valid spriteIndex 0..49
+    expect(MEGA_LIST).toHaveLength(50);
+    expect(SPRITE_SHEETS.mega.count).toBe(50);
+    const megaIndices = MEGA_LIST.map((m) => m.spriteIndex);
+    for (const idx of megaIndices) {
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(idx).toBeLessThan(SPRITE_SHEETS.mega.count);
+    }
+    expect(new Set(megaIndices).size).toBe(MEGA_LIST.length);
+
+    // 2. All 18 non-Arceus Special Forms have unique valid spriteIndex 0..17
+    const shapeForms = SPECIAL_FORM_LIST.filter((f) => f.baseSpeciesId !== 493);
+    expect(shapeForms).toHaveLength(18);
+    expect(SPRITE_SHEETS.forms.count).toBe(18);
+    const formIndices = shapeForms.map((f) => f.spriteIndex);
+    for (const idx of formIndices) {
+      expect(typeof idx).toBe('number');
+      expect(idx!).toBeGreaterThanOrEqual(0);
+      expect(idx!).toBeLessThan(SPRITE_SHEETS.forms.count);
+    }
+    expect(new Set(formIndices).size).toBe(shapeForms.length);
+
+    // 3. All 27 portrait-bearing celebrities point to ./portraits/*.jpg
+    const portraitCelebs = CELEBRITIES.filter((c) => Boolean(c.portraitFile));
+    expect(portraitCelebs).toHaveLength(27);
+    for (const c of portraitCelebs) {
+      expect(c.portraitFile).toMatch(/^\.\/portraits\/[a-z0-9_]+\.jpg$/);
+    }
+
+    // 4. Merging a captured Mega raid boss into an owned party member must NOT create 2 Megas in party
+    const s0 = createInitialGameState(1000);
+    const s1 = {
+      ...s0,
+      collection: [
+        ...s0.collection,
+        { uid: 'chari_m', speciesId: 6, level: 70, exp: 0, shiny: false, stars: 2, megaId: 'mega_charizard_x', supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'ray_base', speciesId: 384, level: 70, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+      partyUids: ['chari_m', 'ray_base'],
+    };
+    const megaRayEnemy = { ...buildEnemyUnit(384, 80, '超级烈空坐'), megaId: 'mega_rayquaza' };
+    const merged = registerCapture(s1, megaRayEnemy, 2000).state;
+    const partyMegaCount = merged.partyUids.filter(
+      (uid) => Boolean(merged.collection.find((p) => p.uid === uid)?.megaId)
+    ).length;
+    expect(partyMegaCount).toBe(1);
+    expect(merged.collection.find((p) => p.uid === 'ray_base')?.megaId).toBeNull();
   });
 });

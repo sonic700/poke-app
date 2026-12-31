@@ -906,6 +906,8 @@ export function TacticalAdvisorModal({
                                       <ArrowRight className="w-3 h-3 text-amber-300 shrink-0" />
                                       <PokemonSprite
                                         speciesId={rec.projectedSpeciesId}
+                                        megaId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.megaId : undefined}
+                                        formId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.formId : undefined}
                                         shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
                                         size={40}
                                       />

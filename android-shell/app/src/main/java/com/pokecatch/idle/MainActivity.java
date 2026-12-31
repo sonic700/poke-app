@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
         ws.setDomStorageEnabled(true);
         ws.setDatabaseEnabled(true);
         ws.setAllowFileAccess(false);
-        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
         ws.setMediaPlaybackRequiresUserGesture(false);
         ws.setSupportZoom(false);
         ws.setBuiltInZoomControls(false);
@@ -74,7 +74,8 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new LocalAssetWebViewClient());
 
         setContentView(webView);
-        webView.loadUrl(ENTRY_URL);
+        webView.clearCache(true);
+        webView.loadUrl(ENTRY_URL + "?v=" + updater.getCurrentVersionCode());
     }
 
     @Override
@@ -230,7 +231,7 @@ public final class MainActivity extends Activity {
                         ? null
                         : "UTF-8";
                 Map<String, String> headers = new HashMap<>();
-                headers.put("Cache-Control", "no-cache");
+                headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
                 headers.put("Access-Control-Allow-Origin", "*");
                 return new WebResourceResponse(mime, encoding, 200, "OK", headers, is);
             } catch (Exception e) {

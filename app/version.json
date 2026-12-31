@@ -1,9 +1,9 @@
 {
-    "versionCode":  20,
-    "versionName":  "3.5.2",
-    "apkFile":  "app/PokeCatchIdle-v3.5.2.apk",
-    "sizeBytes":  4091881,
-    "sha256":  "734be6810a5e5c39211cf79e6831833c0e27554ddb16323ac3dbfbd43f46125e",
-    "updatedAt":  "2026-12-31T21:49:51+08:00",
-    "changelog":  "v3.5.2: 修复安卓端名人图鉴立绘显示异常——移除嵌套滚动区导致图片不加载的lazy加载，修复详情弹窗立绘被Flex压缩消失的Bug(改为固定380px不收缩)，解锁前也保持全彩高清欣赏，并新增「🔍 全图」纯享大图模式。"
+    "versionCode":  21,
+    "versionName":  "3.5.3",
+    "apkFile":  "app/PokeCatchIdle-v3.5.3.apk",
+    "sizeBytes":  4259978,
+    "sha256":  "dae027fcaaa3ab7d3ae43fa9c1bd69476a26400cc53897ca3401fc159d9a35ed",
+    "updatedAt":  "2026-12-31T22:09:33+08:00",
+    "changelog":  "v3.5.3: 补全全部50种Mega/原始回归形态与18种特殊形态独立像素立绘；修复安卓WebView跨版本更新缓存问题并在名人图鉴详情/全图模式新增左右切换浏览全部27张角色精绘；修复Mega团战合并双Mega限制与战斗中切换Mega血条上限同步。"
 }

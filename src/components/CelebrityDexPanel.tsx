@@ -88,6 +88,7 @@ export function CelebrityDexPanel({
   const [tapIdx, setTapIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [chatBubble, setChatBubble] = useState<{ celebId: string; text: string; leveledUp: boolean } | null>(null);
+  const [brokenPortraits, setBrokenPortraits] = useState<Record<string, boolean>>({});
   const [todayKey] = useState(() => getTodayDateKey());
 
   const bonuses = getCelebrityBonuses(state);
@@ -122,6 +123,50 @@ export function CelebrityDexPanel({
   const selectedCeleb = selectedId ? CELEBRITY_MAP[selectedId] ?? null : null;
   const selectedUnlocked = selectedCeleb ? isCelebrityUnlocked(state, selectedCeleb.id) : false;
   const selectedProgress = selectedCeleb ? getCelebrityProgress(state, selectedCeleb.id) : null;
+  const selectedHasPortrait = Boolean(
+    selectedCeleb?.portraitFile && !brokenPortraits[selectedCeleb.id]
+  );
+
+  const selectedIdx = useMemo(
+    () => (selectedCeleb ? filteredList.findIndex((c) => c.id === selectedCeleb.id) : -1),
+    [selectedCeleb, filteredList]
+  );
+
+  const portraitList = useMemo(
+    () => filteredList.filter((c) => Boolean(c.portraitFile && !brokenPortraits[c.id])),
+    [filteredList, brokenPortraits]
+  );
+
+  const portraitIdx = useMemo(
+    () => (selectedCeleb ? portraitList.findIndex((c) => c.id === selectedCeleb.id) : -1),
+    [selectedCeleb, portraitList]
+  );
+
+  const markPortraitBroken = (celebId: string) => {
+    setBrokenPortraits((prev) => (prev[celebId] ? prev : { ...prev, [celebId]: true }));
+  };
+
+  const stepSelected = (delta: number) => {
+    if (filteredList.length === 0) return;
+    const nextIdx =
+      selectedIdx === -1
+        ? 0
+        : (selectedIdx + delta + filteredList.length) % filteredList.length;
+    setSelectedId(filteredList[nextIdx].id);
+    setTapIdx(0);
+    setChatBubble(null);
+  };
+
+  const stepLightboxPortrait = (delta: number) => {
+    if (portraitList.length === 0) return;
+    const nextIdx =
+      portraitIdx === -1
+        ? 0
+        : (portraitIdx + delta + portraitList.length) % portraitList.length;
+    setSelectedId(portraitList[nextIdx].id);
+    setTapIdx(0);
+    setChatBubble(null);
+  };
 
   const openDetail = (celebId: string) => {
     setSelectedId(celebId);
@@ -252,6 +297,11 @@ export function CelebrityDexPanel({
         </div>
       </section>
 
+      {/* Portrait Hint Banner */}
+      <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-500/12 via-amber-400/10 to-rose-500/12 border border-rose-300/25 text-[9.5px] font-bold text-rose-100/90 text-center truncate">
+        {`✨ 共 ${counts.portrait} 位精绘立绘 · 当前 ${filteredList.length} 位 · 详情可左右切换`}
+      </div>
+
       {/* 2-Column Vertical Aspect 3/4 Gacha Cards */}
       <section className="grid grid-cols-2 gap-2">
         {filteredList.map((celeb) => {
@@ -303,12 +353,14 @@ export function CelebrityDexPanel({
               }`}
             >
               {/* Visual Layer: Portrait or Gradient Crest + Ace Sprite */}
-              {celeb.portraitFile ? (
+              {celeb.portraitFile && !brokenPortraits[celeb.id] ? (
                 <img
                   src={celeb.portraitFile}
                   alt={celeb.name}
+                  loading="eager"
                   decoding="async"
-                  className="absolute inset-0 w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                  onError={() => markPortraitBroken(celeb.id)}
+                  className="block absolute inset-0 w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
                 />
               ) : (
                 <div
@@ -335,6 +387,11 @@ export function CelebrityDexPanel({
                   <span className="mt-1 text-[8.5px] font-bold text-slate-300/80 tracking-wider">
                     {celeb.aceName}
                   </span>
+                  {celeb.portraitFile && brokenPortraits[celeb.id] && (
+                    <span className="mt-0.5 px-1.5 py-[1px] rounded bg-rose-500/25 border border-rose-300/35 text-[7.5px] font-bold text-rose-200">
+                      立绘加载失败
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -504,7 +561,7 @@ export function CelebrityDexPanel({
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {selectedCeleb.portraitFile && (
+                  {selectedHasPortrait && (
                     <button
                       type="button"
                       onClick={() => setLightboxOpen(true)}
@@ -526,6 +583,33 @@ export function CelebrityDexPanel({
                   </button>
                 </div>
               </div>
+
+              {/* Detail Modal Prev / Next Character Bar */}
+              {filteredList.length > 0 && (
+                <div className="shrink-0 px-3 py-1.5 border-b border-white/8 bg-black/30 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={filteredList.length <= 1}
+                    onClick={() => stepSelected(-1)}
+                    className="px-2.5 py-1 rounded-xl bg-white/8 border border-white/15 text-[10.5px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
+                  >
+                    ◀ 上一位
+                  </button>
+                  <span className="text-[10.5px] font-black text-amber-200 tabular-nums">
+                    {selectedIdx >= 0
+                      ? `${selectedIdx + 1}/${filteredList.length}`
+                      : `—/${filteredList.length}`}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={filteredList.length <= 1}
+                    onClick={() => stepSelected(1)}
+                    className="px-2.5 py-1 rounded-xl bg-white/8 border border-white/15 text-[10.5px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
+                  >
+                    下一位 ▶
+                  </button>
+                </div>
+              )}
 
               {/* Scrollable Modal Body */}
               <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-2.5">
@@ -550,12 +634,14 @@ export function CelebrityDexPanel({
                       : 'border-rose-300/45 shadow-[0_12px_32px_rgba(0,0,0,0.55)]'
                   }`}
                 >
-                  {selectedCeleb.portraitFile ? (
+                  {selectedHasPortrait && selectedCeleb.portraitFile ? (
                     <img
                       src={selectedCeleb.portraitFile}
                       alt={selectedCeleb.name}
+                      loading="eager"
                       decoding="async"
-                      className="w-full h-full object-cover object-top"
+                      onError={() => markPortraitBroken(selectedCeleb.id)}
+                      className="block w-full h-full object-cover object-top"
                     />
                   ) : (
                     <div
@@ -570,6 +656,11 @@ export function CelebrityDexPanel({
                         size={128}
                         silhouette={!selectedUnlocked}
                       />
+                      {selectedCeleb.portraitFile && brokenPortraits[selectedCeleb.id] && (
+                        <span className="mt-2 px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/40 text-[9.5px] font-bold text-rose-200">
+                          立绘加载失败，已切换至王牌徽章
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -823,26 +914,75 @@ export function CelebrityDexPanel({
       {/* Full-Screen Unobstructed Portrait Lightbox */}
       {lightboxOpen && selectedCeleb?.portraitFile && (
         <div
-          className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-3 gap-3"
+          className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-3 gap-2.5"
           role="dialog"
           aria-modal="true"
           onClick={() => setLightboxOpen(false)}
         >
-          <img
-            src={selectedCeleb.portraitFile}
-            alt={selectedCeleb.name}
-            decoding="async"
-            className="w-full max-w-[392px] max-h-[84dvh] object-contain rounded-2xl shadow-2xl border border-rose-300/35"
+          {selectedHasPortrait ? (
+            <img
+              src={selectedCeleb.portraitFile}
+              alt={selectedCeleb.name}
+              loading="eager"
+              decoding="async"
+              onError={() => markPortraitBroken(selectedCeleb.id)}
+              className="w-full max-w-[392px] max-h-[78dvh] object-contain rounded-2xl shadow-2xl border border-rose-300/35"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <div
+              className="w-full max-w-[392px] h-[360px] rounded-2xl border border-rose-300/35 flex flex-col items-center justify-center gap-2 shadow-2xl"
+              style={{
+                background: `radial-gradient(circle at 50% 38%, ${selectedCeleb.accentColor}55 0%, rgba(25,20,44,0.94) 58%, rgba(10,12,24,1) 100%)`,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <PokemonSprite
+                speciesId={selectedCeleb.aceSpeciesId}
+                megaId={selectedCeleb.aceMegaId}
+                size={132}
+                silhouette={!selectedUnlocked}
+              />
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/40 text-[10px] font-bold text-rose-200">
+                立绘加载失败
+              </span>
+            </div>
+          )}
+          <div
+            className="text-xs font-black text-rose-100 text-center truncate max-w-[380px]"
             onClick={(e) => e.stopPropagation()}
-          />
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-rose-100">
-              {`${selectedCeleb.name} · ${selectedCeleb.title}`}
+          >
+            {`${selectedCeleb.name} · ${selectedCeleb.title}`}
+          </div>
+          <div
+            className="w-full max-w-[392px] flex items-center justify-between gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={portraitList.length === 0 || (portraitList.length === 1 && portraitIdx !== -1)}
+              onClick={() => stepLightboxPortrait(-1)}
+              className="px-2.5 py-1.5 rounded-full bg-white/12 border border-white/25 text-[11px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
+            >
+              ◀ 上一位
+            </button>
+            <span className="text-[11px] font-black text-amber-200 tabular-nums shrink-0">
+              {portraitIdx >= 0
+                ? `${portraitIdx + 1}/${portraitList.length}`
+                : `0/${portraitList.length}`}
             </span>
             <button
               type="button"
+              disabled={portraitList.length === 0 || (portraitList.length === 1 && portraitIdx !== -1)}
+              onClick={() => stepLightboxPortrait(1)}
+              className="px-2.5 py-1.5 rounded-full bg-white/12 border border-white/25 text-[11px] font-black text-rose-100 active:scale-95 disabled:opacity-35 shrink-0"
+            >
+              下一位 ▶
+            </button>
+            <button
+              type="button"
               onClick={() => setLightboxOpen(false)}
-              className="px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-white active:scale-95"
+              className="px-2.5 py-1.5 rounded-full bg-rose-500/25 border border-rose-300/45 text-[11px] font-bold text-white active:scale-95 shrink-0"
             >
               收起全图
             </button>

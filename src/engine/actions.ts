@@ -13,6 +13,7 @@ import type {
   TeamPreset,
   UpgradeId,
 } from '../types/game';
+import { getShinyDexBonus } from './candyFactory';
 import {
   ensureTodayDailyProgress,
   formatMissionReward,
@@ -26,7 +27,13 @@ import {
   pushLog,
   spawnWildBattle,
 } from './simulation';
-import { buildCounterParty, getNextUndefeatedGym, getRegionBadges, isRegionUnlocked } from './stats';
+import {
+  buildCounterParty,
+  computePokemonStats,
+  getNextUndefeatedGym,
+  getRegionBadges,
+  isRegionUnlocked,
+} from './stats';
 
 export function travelToRoute(state: GameState, routeId: string): GameState {
   const route = ROUTE_MAP[routeId];
@@ -273,9 +280,36 @@ export function equipMegaStone(state: GameState, uid: string, megaId: string | n
   });
 
   const label = megaId ? `💎 【${MEGA_FORMS[megaId].name}】超级进化形态已激活！` : `已卸下超级进化石。`;
+  let nextBattle = state.battle;
+  if (inParty && state.battle) {
+    const updatedByUid = new Map(nextCollection.map((p) => [p.uid, p]));
+    const eliteTier = state.elite?.highestTierCleared ?? 0;
+    const shinyDexMult = getShinyDexBonus(state).statMult;
+    const nextPartyMaxHp = state.partyUids.map((pid, idx) => {
+      const m = updatedByUid.get(pid);
+      return m
+        ? computePokemonStats(m, eliteTier, shinyDexMult).maxHp
+        : (state.battle!.partyMaxHp[idx] ?? 100);
+    });
+    const nextPartyHp = state.battle.partyHp.map((hp, idx) => {
+      const oldMax = state.battle!.partyMaxHp[idx] ?? nextPartyMaxHp[idx];
+      const newMax = nextPartyMaxHp[idx];
+      if (hp <= 0) return 0;
+      if (newMax !== oldMax) {
+        return Math.min(newMax, Math.max(1, Math.round((hp / Math.max(1, oldMax)) * newMax)));
+      }
+      return Math.min(newMax, hp);
+    });
+    nextBattle = {
+      ...state.battle,
+      partyMaxHp: nextPartyMaxHp,
+      partyHp: nextPartyHp,
+    };
+  }
   return {
     ...state,
     collection: nextCollection,
+    battle: nextBattle,
     logs: pushLog(state.logs, 'evolve', label),
   };
 }

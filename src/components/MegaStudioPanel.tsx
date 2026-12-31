@@ -2,7 +2,7 @@ import { Check, Gem, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getPokemonAbility } from '../data/abilities';
 import { WEATHER_META } from '../data/items';
-import { MEGA_LIST, POKEDEX, type MegaFormDef } from '../data/pokedex';
+import { MEGA_FORMS, MEGA_LIST, POKEDEX, type MegaFormDef } from '../data/pokedex';
 import { WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { SPECIAL_FORM_LIST, SPECIAL_FORMS, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
@@ -377,7 +377,7 @@ export function MegaStudioPanel({
           {activeMegaMon && (
             <div className="px-2 py-1 rounded-xl bg-purple-500/20 border border-purple-400/50 text-[9px] font-bold text-purple-100 shrink-0 text-right">
               <div className="text-purple-300">当前核心</div>
-              <div>{POKEDEX[activeMegaMon.speciesId]?.name}</div>
+              <div>{(activeMegaMon.megaId && MEGA_FORMS[activeMegaMon.megaId]?.name) || POKEDEX[activeMegaMon.speciesId]?.name}</div>
             </div>
           )}
         </div>

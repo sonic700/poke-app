@@ -453,11 +453,19 @@ export function registerCapture(
     const old = nextCollection[existingIdx];
     const upgradedShiny = !old.shiny && enemy.shiny;
     const nextStars = Math.min(10, old.stars + 1);
+    const oldInParty = state.partyUids.includes(old.uid);
+    const otherPartyHasMega =
+      oldInParty &&
+      state.partyUids.some(
+        (pid) => pid !== old.uid && Boolean(nextCollection.find((p) => p.uid === pid)?.megaId)
+      );
+    const nextMegaId =
+      old.megaId ?? (enemy.megaId && !otherPartyHasMega ? enemy.megaId : null);
     const updated: OwnedPokemon = {
       ...old,
       shiny: old.shiny || enemy.shiny,
       stars: nextStars,
-      megaId: old.megaId ?? enemy.megaId ?? null,
+      megaId: nextMegaId,
       ivs: mergeIvs(old.ivs, incomingIvs),
     };
     nextCollection[existingIdx] = updated;
