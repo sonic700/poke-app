@@ -155,14 +155,14 @@ export function MapTab({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] font-black text-amber-100 leading-snug">
-              🔒 原版地区锁宠模式
+              🔒 地区锁宠模式
             </span>
             <span className="px-1.5 py-[1px] rounded-full bg-amber-400/20 border border-amber-300/50 text-[8.5px] font-black text-amber-200 whitespace-nowrap">
               +30% 金币 · +25% 闪光率
             </span>
           </div>
           <div className="mt-1 text-[9.5px] text-slate-300 leading-snug">
-            开启后，踏入新地区时仅限使用当地宝可梦出战，直到击败该地区联盟冠军方可解封（致敬原版挑战规则）
+            开启后，踏入新地区时仅限使用当地宝可梦出战，直到击败该地区联盟冠军方可解封
           </div>
         </div>
         <span

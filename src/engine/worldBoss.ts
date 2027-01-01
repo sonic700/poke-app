@@ -373,7 +373,7 @@ export function attackWorldBoss(
     nextLogs = pushLog(
       nextLogs,
       'raid',
-      `🎉 创世神降临！【${bossDisplayName}】一阶段护盾破碎，现可免费投球收服（${WORLD_BOSS_PITY_THROWS}投必中），也可继续挑战二阶段护盾！`,
+      `🎉 创世神降临！【${bossDisplayName}】一阶段护盾破碎，现可投球收服（${WORLD_BOSS_PITY_THROWS}投必中），也可继续挑战二阶段护盾！`,
       now
     );
   } else if (phase2BrokenNow) {
@@ -448,7 +448,7 @@ export function throwWorldBossBall(
     return { state: nextState, caught: true, shiny };
   }
 
-  const msg = `💨 【${bossDisplayName}】挣脱了！（今日免费投球 ${nextThrows}/${WORLD_BOSS_PITY_THROWS}${nextThrows === WORLD_BOSS_PITY_THROWS - 1 ? '，下一投必中！' : ''}）`;
+  const msg = `💨 【${bossDisplayName}】挣脱了！（今日投球 ${nextThrows}/${WORLD_BOSS_PITY_THROWS}${nextThrows === WORLD_BOSS_PITY_THROWS - 1 ? '，下一投必中！' : ''}）`;
   const nextWb: WorldBossState = {
     ...wb,
     captureThrowsToday: nextThrows,

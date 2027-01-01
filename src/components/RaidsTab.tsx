@@ -290,7 +290,7 @@ export function RaidsTab({
             </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/18 border border-emerald-400/55 text-[10px] font-black text-emerald-200 shrink-0 whitespace-nowrap">
-            🆓 免费无限入场 · 支持连刷
+            ⚔️ 支持连刷
           </div>
         </div>
 

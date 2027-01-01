@@ -2584,7 +2584,7 @@ export function startLegendaryRaid(
     logs: pushLog(
       state.logs,
       'raid',
-      `🔥 全队 6 人免费讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
+      `🔥 全队 6 人讨伐【${cfg.label}·${shiny ? '✨闪光 ' : ''}${displayName}】Lv.${level}！`,
       now
     ),
   };
@@ -2622,7 +2622,7 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
     logs: pushLog(
       state.logs,
       'raid',
-      `💎 天气共鸣！免费挑战【${enemy.name}】争夺进化石！`
+      `💎 天气共鸣！挑战【${enemy.name}】争夺进化石！`
     ),
   };
 }
@@ -2667,7 +2667,7 @@ export function startShinyRaid(
     logs: pushLog(
       state.logs,
       'raid',
-      `✨ 开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 免费闪光团战（25% 闪光率）！`,
+      `✨ 开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 闪光团战（25% 闪光率）！`,
       now
     ),
   };

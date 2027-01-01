@@ -252,9 +252,6 @@ export function ShopDexTab({
           {/* Pokéballs */}
           <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
             <div className="text-xs font-black text-amber-200">🔴 精灵球补给</div>
-            <div className="px-2.5 py-2 rounded-xl bg-emerald-500/14 border border-emerald-400/45 text-[10.5px] font-bold text-emerald-200 leading-snug">
-              🔴 普通精灵球已全面免费无限自动投掷
-            </div>
             {(() => {
               const b = BALLS.master;
               const qty = state.balls.master ?? 0;
@@ -717,7 +714,7 @@ export function ShopDexTab({
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
             <div className="font-black text-amber-200">🤖 自动挂机抓宠规则</div>
             <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-bold text-emerald-200 leading-snug">
-              所有野外与团战投球均为全自动免费无限投掷；🔮 大师球将自动留用于 100 保底团战或闪光传说。
+              战斗结束自动投球；🔮 大师球自动留用于保底团战或闪光传说。
             </div>
             {(
               [

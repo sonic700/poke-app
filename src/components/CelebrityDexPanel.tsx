@@ -34,7 +34,7 @@ interface CelebrityDexPanelProps {
   onClaimAllCelebrityGifts?: () => void;
 }
 
-type CelebFilter = 'female' | 'outfit' | 'champion' | 'all' | RegionId;
+type CelebFilter = 'all' | 'female' | 'male' | 'outfit' | 'champion' | RegionId;
 
 interface LightboxArtwork {
   key: string;
@@ -106,7 +106,7 @@ export function CelebrityDexPanel({
   onSelectOutfit,
   onClaimAllCelebrityGifts,
 }: CelebrityDexPanelProps) {
-  const [filter, setFilter] = useState<CelebFilter>('female');
+  const [filter, setFilter] = useState<CelebFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
   const [tapIdx, setTapIdx] = useState(0);
@@ -123,23 +123,26 @@ export function CelebrityDexPanel({
 
   const counts = useMemo(() => {
     let female = 0;
+    let male = 0;
     let portrait = 0;
     let outfit = 0;
     let champion = 0;
     for (const c of CELEBRITIES) {
       if (c.gender === 'female') female += 1;
+      else male += 1;
       const outfits = getCelebrityOutfits(c);
       if (outfits.length > 0) portrait += 1;
       if (outfits.length >= 2) outfit += 1;
       if (isChampionCeleb(c)) champion += 1;
     }
-    return { female, portrait, outfit, champion, all: CELEBRITIES.length };
+    return { female, male, portrait, outfit, champion, all: CELEBRITIES.length };
   }, []);
 
   const filteredList = useMemo(() => {
     return CELEBRITIES.filter((c) => {
       if (filter === 'all') return true;
       if (filter === 'female') return c.gender === 'female';
+      if (filter === 'male') return c.gender === 'male';
       if (filter === 'outfit') return getCelebrityOutfits(c).length >= 2;
       if (filter === 'champion') return isChampionCeleb(c);
       return c.regionId === filter;
@@ -348,13 +351,14 @@ export function CelebrityDexPanel({
 
       {/* Filter Pills */}
       <section className="rounded-2xl p-2 bg-slate-900/85 border border-white/10 flex flex-col gap-1.5">
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-5 gap-1">
           {(
             [
-              ['female', `💖 女角(${counts.female})`],
+              ['all', `全部(${counts.all})`],
+              ['female', `💖 女(${counts.female})`],
+              ['male', `⚡ 男(${counts.male})`],
               ['outfit', `✨ 换装(${counts.outfit})`],
               ['champion', '👑 冠/天王'],
-              ['all', `全部(${counts.all})`],
             ] as const
           ).map(([key, label]) => {
             const active = filter === key;
@@ -363,11 +367,13 @@ export function CelebrityDexPanel({
                 key={key}
                 type="button"
                 onClick={() => setFilter(key)}
-                className={`py-1.5 px-1 rounded-xl border text-[9.5px] font-black whitespace-nowrap transition active:scale-95 ${
+                className={`py-1.5 px-0.5 rounded-xl border text-[9px] font-black whitespace-nowrap transition active:scale-95 ${
                   active
                     ? key === 'female'
                       ? 'bg-gradient-to-r from-rose-500/35 to-amber-400/25 border-rose-300/75 text-rose-50 shadow-[0_0_12px_rgba(251,113,133,0.28)]'
-                      : 'bg-amber-400/22 border-amber-300/70 text-amber-100'
+                      : key === 'male'
+                        ? 'bg-gradient-to-r from-sky-500/35 to-indigo-400/25 border-sky-300/75 text-sky-50 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+                        : 'bg-amber-400/22 border-amber-300/70 text-amber-100'
                     : 'bg-black/35 border-white/8 text-slate-400'
                 }`}
               >
@@ -377,7 +383,7 @@ export function CelebrityDexPanel({
           })}
         </div>
 
-        <div className="grid grid-cols-6 gap-1">
+        <div className="grid grid-cols-7 gap-1">
           {REGIONS.map((r) => {
             const active = filter === r.id;
             return (

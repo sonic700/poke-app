@@ -1111,7 +1111,7 @@ export function AdventureTab({
             <span className="truncate">
               {state.farmLoopRaid.autoClimbTier
                 ? '🔁 团战连刷中（自动升阶）· 停止'
-                : '🔁 团战连刷中（免费无限）· 停止'}
+                : '🔁 团战连刷中 · 停止'}
             </span>
           </button>
         )}
@@ -1744,7 +1744,7 @@ export function AdventureTab({
         <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px]">
           <span className="font-bold text-slate-100 flex items-center gap-1 tabular-nums">
             <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-            {`🔴 全自动免费投球 · 🔮大师球 ×${state.balls.master ?? 0}`}
+            {`🔴 自动投球 · 🔮大师球 ×${state.balls.master ?? 0}`}
           </span>
           <div className="flex items-center gap-1 shrink-0">
             {onToggleAutoDexCruise && (

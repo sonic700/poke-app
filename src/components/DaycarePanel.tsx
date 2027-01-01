@@ -1108,12 +1108,12 @@ export function DaycarePanel({
         )}
       </section>
 
-      {/* 2.6 Mythical Helpers (2 Slots · Original v0.6.41) */}
+      {/* 2.6 Mythical Helpers (2 Slots) */}
       <section className="rounded-2xl p-2.5 border border-cyan-400/45 bg-gradient-to-br from-cyan-950/35 via-slate-900/90 to-indigo-950/35">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="min-w-0">
             <div className="text-xs font-black text-cyan-200 truncate">
-              ✨ 幻兽辅助位 ({assignedHelpers.length}/2 · 原版 v0.6.41)
+              ✨ 幻兽辅助位 ({assignedHelpers.length}/2)
             </div>
             <div className="text-[9px] text-slate-300 leading-tight mt-0.5">
               梦幻 / 雪拉比 / 谢米 / 比克提尼 / 蒂安希

@@ -1600,9 +1600,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // 1. Exact roster integrity
     expect(CELEBRITIES).toHaveLength(70);
     expect(CELEBRITIES.filter((c) => c.gender === 'female')).toHaveLength(38);
-    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(42);
-    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(42);
-    expect(TOTAL_PORTRAIT_ARTWORKS).toBe(65);
+    expect(PORTRAIT_CELEBRITY_IDS).toHaveLength(70);
+    expect(CELEBRITIES.filter((c) => Boolean(c.portraitFile))).toHaveLength(70);
+    expect(TOTAL_PORTRAIT_ARTWORKS).toBe(93);
     expect(CELEBRITY_MAP.sinnoh_league.name).toBe('竹兰');
     expect(CELEBRITY_MAP.kanto_red.gymId).toBe('kanto_league');
 
@@ -1783,9 +1783,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     }
     expect(new Set(formIndices).size).toBe(shapeForms.length);
 
-    // 3. All 42 portrait-bearing celebrities point to ./portraits/*.jpg (65 total artworks incl. 23 alt outfits)
+    // 3. All 70 portrait-bearing celebrities point to ./portraits/*.jpg (93 total artworks incl. 23 alt outfits)
     const portraitCelebs = CELEBRITIES.filter((c) => Boolean(c.portraitFile));
-    expect(portraitCelebs).toHaveLength(42);
+    expect(portraitCelebs).toHaveLength(70);
     for (const c of portraitCelebs) {
       expect(c.portraitFile).toMatch(/^\.\/portraits\/[a-z0-9_]+\.jpg$/);
     }

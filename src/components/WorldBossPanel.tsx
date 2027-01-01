@@ -243,20 +243,20 @@ export function WorldBossPanel({
           <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
           <span>
             <strong className="text-amber-200">破盾奖励：</strong>
-            +3 💠至尊宝石 +500 星尘 +1 大师球 + 开放阿尔宙斯免费捕获
+            +3 💠至尊宝石 +500 星尘 +1 大师球 + 开放阿尔宙斯捕获
           </span>
         </div>
       </section>
 
-      {/* Phase 1 Broken: Free Capture Ball Section */}
+      {/* Phase 1 Broken: Capture Ball Section */}
       {wb.shieldBroken && (
         <section className="rounded-2xl p-3 border border-amber-300/75 bg-gradient-to-br from-amber-500/20 via-yellow-500/12 to-purple-950/45 shadow-[0_0_24px_rgba(251,191,36,0.22)] flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-amber-300 animate-pulse shrink-0" />
               {allShieldsBroken
-                ? '双盾全破！创世神免费捕捉开放'
-                : '一阶段已破！免费捕捉创世神开放'}
+                ? '双盾全破！创世神捕捉已开放'
+                : '一阶段已破！创世神捕捉已开放'}
             </div>
             {!wb.caughtToday && (
               <span className="text-[9.5px] font-black text-amber-100 tabular-nums shrink-0">
@@ -282,10 +282,10 @@ export function WorldBossPanel({
                 onClick={() => onThrowWorldBossBall?.()}
                 className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-400 text-slate-950 text-xs font-black shadow-[0_0_18px_rgba(251,191,36,0.45)] active:scale-[0.98] transition"
               >
-                {`🔴 免费投球捕捉阿尔宙斯（${wb.captureThrowsToday}/${WORLD_BOSS_PITY_THROWS} 保底必中）`}
+                {`🔴 投球捕捉阿尔宙斯（${wb.captureThrowsToday}/${WORLD_BOSS_PITY_THROWS} 保底必中）`}
               </button>
               <div className="text-[9.5px] text-amber-100/80 text-center">
-                每次投球完全免费且不消耗背包精灵球，满 {WORLD_BOSS_PITY_THROWS} 次必中！
+                不消耗大师球，满 {WORLD_BOSS_PITY_THROWS} 次投球必中！
               </div>
             </>
           )}

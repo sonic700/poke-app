@@ -52,7 +52,7 @@ function migrateRemovedMarketAndBallSaver(state: GameState): GameState {
         id: nextUid('log_bs'),
         ts: Date.now(),
         kind: 'system' as const,
-        text: `💰 精准投球手套已移除（现精灵球全免费无限），已退还 +${refund.toLocaleString()} 金币！`,
+        text: `💰 精准投球手套已下线，已退还 +${refund.toLocaleString()} 金币！`,
       },
       ...logs,
     ].slice(0, 60);

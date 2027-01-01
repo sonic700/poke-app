@@ -20,7 +20,7 @@ export const BALLS: Record<BallId, BallDef> = {
     multiplier: 1.0,
     topColor: '#ef4444',
     accentColor: '#ffffff',
-    desc: '全自动免费无限投球！无需买球换球，搭配树果与捕获护符提升概率。',
+    desc: '自动投掷，搭配树果与捕获护符提升捕获率。',
   },
   great: {
     id: 'great',
