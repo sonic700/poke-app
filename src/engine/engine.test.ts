@@ -22,6 +22,7 @@ import {
   deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
+  getGemRankUpgradeCost,
   getMissionClaimKey,
   manualEvolvePokemon,
   movePartyMemberToLead,
@@ -40,6 +41,7 @@ import {
   togglePokemonLock,
   toggleShinyVisual,
   trackRoutePokemon,
+  upgradeGemRank,
   upgradeSupremeRank,
 } from './actions';
 import {
@@ -222,9 +224,12 @@ import {
   canWonderTradePokemon,
   claimTradeMarketOrder,
   createTradeMarketOrder,
+  getMarketOfferCoinFee,
   getMarketOfferCost,
   getTradeMarketMood,
+  NORMAL_TRADE_COPY_CAP,
   performWonderTrade,
+  SHINY_TRADE_COPY_CAP,
   tickTradeMarketOrders,
   toggleTradeWishlist,
   TRADE_MARKET_MAX_ORDERS,
@@ -2565,24 +2570,40 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(s.tradeCopies?.[16]).toBe(1);
     expect(s.tradeShinyCopies?.[16]).toBe(1);
 
-    // 2. Market mood & rarity-tier cost
+    // Capturing another duplicate feeds Family EXP / Candy while keeping normal cap at 1, shiny banks up to 10!
+    const expCandyBefore = s.candyFactory.expCandies;
+    const capRes2 = registerCapture(s, enemy16, 1300);
+    s = capRes2.state;
+    expect(NORMAL_TRADE_COPY_CAP).toBe(1);
+    expect(SHINY_TRADE_COPY_CAP).toBe(10);
+    expect(s.tradeCopies?.[16]).toBe(1); // capped at 1!
+    expect(s.tradeShinyCopies?.[16]).toBe(2); // shiny allows multiple!
+    expect(
+      s.candyFactory.expCandies > expCandyBefore ||
+        (s.collection.find((p) => p.uid === 'max_pidgey')?.exp ?? 0) > 0 ||
+        (s.collection.find((p) => p.uid === 'max_pidgey')?.level ?? 0) > 50
+    ).toBe(true);
+
+    // 2. Market mood, 1-copy cost & coin tier-upgrade fee
     expect(getTradeMarketMood(Date.UTC(2027, 0, 1, 12)).speedMult).toBeGreaterThan(0);
-    expect(getMarketOfferCost(10, 147, 'normal')).toBe(3); // common -> pseudo-legendary costs 3 overflow copies
-    expect(getMarketOfferCost(16, 147, 'shiny')).toBe(1); // shiny pool is always 1:1
+    expect(getMarketOfferCost(10, 147, 'normal')).toBe(1);
+    expect(getMarketOfferCoinFee(10, 147, 'normal')).toBe(5000);
+    expect(getMarketOfferCost(16, 147, 'shiny')).toBe(1);
+    expect(getMarketOfferCoinFee(16, 147, 'shiny')).toBe(0);
 
     // 3. Wishlist & order creation / cancel refund / completion / claim
     s = toggleTradeWishlist(s, 147);
     expect(s.tradeWishlist).toContain(147);
-    s = { ...s, tradeCopies: { 16: 5 }, tradeShinyCopies: { 16: 2 } };
+    s = { ...s, coins: 20_000, tradeCopies: { 16: 1 }, tradeShinyCopies: { 16: 2 } };
     s = createTradeMarketOrder(s, 'normal', 16, 147, () => 0.2, 2000);
     expect(s.tradeMarketOrders?.length).toBe(1);
     const order1 = s.tradeMarketOrders![0];
-    expect(s.tradeCopies?.[16]).toBe(5 - order1.offerQty);
+    expect(s.tradeCopies?.[16] ?? 0).toBe(0);
 
     // Cancel refunds offerQty
     s = cancelTradeMarketOrder(s, order1.id, 2100);
     expect(s.tradeMarketOrders?.length).toBe(0);
-    expect(s.tradeCopies?.[16]).toBe(5);
+    expect(s.tradeCopies?.[16]).toBe(1);
 
     // Shiny order + ticking to completion + claim grants guaranteed Shiny!
     s = createTradeMarketOrder(s, 'shiny', 16, 147, () => 0.2, 2200);
@@ -2598,5 +2619,23 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(claim.shiny).toBe(true);
     expect(claim.state.pokedex[147]?.shinyCaught).toBe(true);
     expect(claim.state.tradeMarketOrders?.length).toBe(0);
+  });
+
+  it('supports v4.3.1 Gem Rank-Up (Rank 0 -> V, +8% stats/rank at any level)', () => {
+    let s = createInitialGameState(1000);
+    const uid = s.partyUids[0];
+    const baseHp = computePokemonStats(s.collection.find((p) => p.uid === uid)!).maxHp;
+    s = {
+      ...s,
+      underground: { ...s.underground, gemShards: 100 },
+    };
+    const cost0 = getGemRankUpgradeCost(s, s.collection.find((p) => p.uid === uid)!)!;
+    expect(cost0.currency).toBe('gemShards');
+    expect(cost0.amount).toBe(20);
+    s = upgradeGemRank(s, uid);
+    expect(s.collection.find((p) => p.uid === uid)?.gemRank).toBe(1);
+    expect(s.underground.gemShards).toBe(80);
+    const rank1Hp = computePokemonStats(s.collection.find((p) => p.uid === uid)!).maxHp;
+    expect(rank1Hp).toBeGreaterThan(baseHp);
   });
 });

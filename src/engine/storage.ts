@@ -6,13 +6,13 @@ import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
 
-function sanitizeTradeCopyMap(raw: unknown): Record<number, number> {
+function sanitizeTradeCopyMap(raw: unknown, maxPerSpecies = 10): Record<number, number> {
   const out: Record<number, number> = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const sid = Number(k);
     const qty = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-    if (Number.isInteger(sid) && sid > 0 && qty > 0) out[sid] = qty;
+    if (Number.isInteger(sid) && sid > 0 && qty > 0) out[sid] = Math.min(maxPerSpecies, qty);
   }
   return out;
 }
@@ -26,10 +26,10 @@ function backfillTradeCopiesIfNeeded(state: GameState, hadTradeCopies: boolean):
     const sp = POKEDEX[sid];
     if (!sp || sp.isLegendary || sp.isMythical) continue;
     if ((entry?.count ?? 0) > 10) {
-      nextCopies[sid] = Math.min(50, Math.max(nextCopies[sid] ?? 0, entry.count - 10));
+      nextCopies[sid] = 1; // Keep at most 1 normal spare per species; extras feed Family EXP!
     }
     if (entry?.shinyCaught && (entry?.count ?? 0) > 25) {
-      nextShinyCopies[sid] = Math.max(nextShinyCopies[sid] ?? 0, 1);
+      nextShinyCopies[sid] = Math.min(10, Math.max(nextShinyCopies[sid] ?? 0, 1));
     }
   }
   return {
@@ -452,8 +452,8 @@ export function loadGameState(): GameState {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
-      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies),
-      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies),
+      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies, 1),
+      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies, 10),
       tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
         ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
         : [],
@@ -725,8 +725,8 @@ export function importSaveCode(code: string): GameState | null {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
-      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies),
-      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies),
+      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies, 1),
+      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies, 10),
       tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
         ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
         : [],

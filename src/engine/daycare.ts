@@ -1498,22 +1498,55 @@ export function hatchEgg(
   const nextCollection = [...state.collection];
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
   const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
+  let nextCandyFactory = state.candyFactory;
 
   const hatchedIvs = rollIvs(3, rng);
   const hatchedNature = rollNature(rng);
 
+  const tagParts: string[] = [];
   if (existingIdx >= 0) {
     const existing = nextCollection[existingIdx];
+    let fedLevel = existing.level;
+    let fedExp = existing.exp;
     if (!sp.isLegendary && !sp.isMythical) {
       if (existing.stars >= 10) {
-        nextTradeCopies[egg.speciesId] = (nextTradeCopies[egg.speciesId] ?? 0) + 1;
+        if ((nextTradeCopies[egg.speciesId] ?? 0) < 1) {
+          nextTradeCopies[egg.speciesId] = 1;
+        } else {
+          const cap = getCurrentLevelCap(state);
+          const feedExp = Math.max(60, Math.round((25 + level * 12) * 1.4));
+          if (fedLevel < cap) {
+            fedExp += feedExp;
+            while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
+              fedExp -= expForLevel(fedLevel);
+              fedLevel += 1;
+            }
+            if (fedLevel >= cap) fedExp = 0;
+            tagParts.push(`多余体→经验+${feedExp}`);
+          } else {
+            nextCandyFactory = {
+              speedLevel: nextCandyFactory?.speedLevel ?? 0,
+              storageLevel: nextCandyFactory?.storageLevel ?? 0,
+              rareCandies: nextCandyFactory?.rareCandies ?? 0,
+              expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
+              progressMs: nextCandyFactory?.progressMs ?? 0,
+              totalProduced: nextCandyFactory?.totalProduced ?? 0,
+            };
+            tagParts.push('多余体→经验糖果+1');
+          }
+        }
       }
       if (hatchedShiny && existing.shiny) {
-        nextTradeShinyCopies[egg.speciesId] = (nextTradeShinyCopies[egg.speciesId] ?? 0) + 1;
+        nextTradeShinyCopies[egg.speciesId] = Math.min(
+          10,
+          (nextTradeShinyCopies[egg.speciesId] ?? 0) + 1
+        );
       }
     }
     nextCollection[existingIdx] = {
       ...existing,
+      level: fedLevel,
+      exp: fedExp,
       stars: Math.min(10, existing.stars + 1),
       shiny: existing.shiny || hatchedShiny,
       locked: existing.locked || hatchedShiny,
@@ -1541,8 +1574,7 @@ export function hatchEgg(
     nextCollection.push(mon);
   }
 
-  const tagParts: string[] = [];
-  if (hatchedShiny) tagParts.push('✨闪光');
+  if (hatchedShiny) tagParts.unshift('✨闪光');
   if (wasNewDex) tagParts.push('新图鉴');
   if (wasFusion) tagParts.push(`融合升★+${FUSION_BONUS_STARDUST}星尘`);
   const tagText = tagParts.length > 0 ? `（${tagParts.join('·')}）` : '';
@@ -1554,6 +1586,7 @@ export function hatchEgg(
     pokedex: nextPokedex,
     tradeCopies: nextTradeCopies,
     tradeShinyCopies: nextTradeShinyCopies,
+    candyFactory: nextCandyFactory,
     daycare: {
       ...daycare,
       eggs: nextEggs,

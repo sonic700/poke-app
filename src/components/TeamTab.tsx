@@ -6,6 +6,7 @@ import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import {
   countConsolidatableDuplicates,
+  getGemRankUpgradeCost,
   SUPREME_MIN_LEVEL,
   SUPREME_RANK_COSTS,
 } from '../engine/actions';
@@ -35,6 +36,7 @@ interface TeamTabProps {
   onManualEvolve: (uid: string, targetId?: number) => void;
   onUpgradeSupreme?: (uid: string) => void;
   onUpgradeSupremeRank?: (uid: string) => void;
+  onUpgradeGemRank?: (uid: string) => void;
   onUnlockDaycareSlot?: () => void;
   onAutoCounterTeam: () => void;
   onAutoEquipItems?: () => void;
@@ -107,6 +109,7 @@ export function TeamTab({
   onManualEvolve,
   onUpgradeSupreme,
   onUpgradeSupremeRank,
+  onUpgradeGemRank,
   onUnlockDaycareSlot,
   onAutoCounterTeam,
   onSavePreset,
@@ -493,7 +496,7 @@ export function TeamTab({
                   {mon.shiny && mon.useNormalVisual ? '✨' : ''}
                   {st.name}
                 </div>
-                <div className="flex items-center justify-center gap-1 max-w-full mt-0.5">
+                <div className="flex items-center justify-center gap-1 max-w-full mt-0.5 flex-wrap">
                   <span
                     className={`px-1 rounded text-[7.5px] font-black leading-tight tabular-nums shrink-0 ${
                       idx === 0
@@ -506,6 +509,11 @@ export function TeamTab({
                   <span className="text-[8.5px] text-slate-300 tabular-nums truncate">
                     Lv.{mon.level} ★{mon.stars}
                   </span>
+                  {(mon.gemRank ?? 0) > 0 && (
+                    <span className="px-1 rounded bg-cyan-500/25 border border-cyan-300/60 text-cyan-200 text-[7.5px] font-black leading-tight tabular-nums shrink-0">
+                      R{mon.gemRank}
+                    </span>
+                  )}
                 </div>
               </button>
             );
@@ -898,6 +906,54 @@ export function TeamTab({
             })}
           </div>
 
+          {/* Gem Rank Upgrade (Rank I-V, any level) */}
+          {(() => {
+            const gemRank = Math.max(0, Math.min(5, selectedMon.gemRank ?? 0));
+            const gemRoman = SUPREME_ROMAN[gemRank] ?? String(gemRank);
+            const gemCost = getGemRankUpgradeCost(state, selectedMon);
+            const canAfford = gemCost !== null && gemCost.owned >= gemCost.amount;
+            return (
+              <div className="mt-2 rounded-xl bg-cyan-500/10 border border-cyan-400/45 p-2 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-black text-cyan-200">
+                    💎 宝石升阶 Rank I–V (+8%全属性/阶 · 任意等级可用)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+                  <span className="font-bold text-slate-200">
+                    当前 Rank {gemRoman} ({gemRank}/5)
+                  </span>
+                  <span className="font-black text-cyan-300">
+                    +{gemRank * 8}% 全属性
+                  </span>
+                </div>
+                {gemCost === null ? (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-300/65 text-[10px] font-black text-cyan-100 text-center">
+                    ✓ 已达 Rank V 满阶
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[10px] font-bold tabular-nums ${
+                        canAfford ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {gemCost.icon} {gemCost.label} {gemCost.owned}/{gemCost.amount}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!onUpgradeGemRank || !canAfford}
+                      onClick={() => onUpgradeGemRank?.(selectedMon.uid)}
+                      className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 disabled:opacity-40 text-slate-950 text-[10px] font-black shrink-0 active:scale-95"
+                    >
+                      💎 升阶
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Supreme Breakthrough (Lv.100+, all Pokémon) */}
           {(() => {
             const rank = Math.max(0, Math.min(5, selectedMon.supremeRank ?? 0));
@@ -1181,8 +1237,15 @@ export function TeamTab({
                   {mon.shiny && mon.useNormalVisual ? '✨' : ''}
                   {st.name}
                 </span>
-                <span className="text-[8px] text-slate-400 tabular-nums">
-                  Lv.{mon.level} ★{mon.stars}
+                <span className="text-[8px] text-slate-400 tabular-nums flex items-center justify-center gap-0.5 max-w-full">
+                  <span className="truncate">
+                    Lv.{mon.level} ★{mon.stars}
+                  </span>
+                  {(mon.gemRank ?? 0) > 0 && (
+                    <span className="px-1 rounded bg-cyan-500/25 border border-cyan-300/60 text-cyan-200 text-[7px] font-black leading-tight tabular-nums shrink-0">
+                      R{mon.gemRank}
+                    </span>
+                  )}
                 </span>
               </button>
             );

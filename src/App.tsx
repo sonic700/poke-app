@@ -52,6 +52,7 @@ import {
   trackRoutePokemon,
   travelToRoute,
   updateAutoCatch,
+  upgradeGemRank,
   upgradeSupremeRank,
 } from './engine/actions';
 import {
@@ -1071,6 +1072,7 @@ export default function App() {
               onManualEvolve={(uid, tid) => setState((prev) => manualEvolvePokemon(prev, uid, tid))}
               onUpgradeSupreme={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onUpgradeSupremeRank={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
+              onUpgradeGemRank={(uid) => setState((prev) => upgradeGemRank(prev, uid))}
               onUnlockDaycareSlot={() => setState((prev) => unlockDaycareSlot(prev))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
               onSavePreset={(slotIndex) => setState((prev) => saveTeamPreset(prev, slotIndex))}

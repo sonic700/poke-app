@@ -233,8 +233,9 @@ export function computePokemonStats(
   const shinyMult = p.shiny ? 1.1 : 1.0;
   const starMult = 1 + Math.max(0, p.stars - 1) * 0.03;
   const supremeMult = 1 + (p.supremeRank ?? 0) * 0.15;
+  const gemRankMult = 1 + Math.max(0, Math.min(5, p.gemRank ?? 0)) * 0.08;
   const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
-  const globalMult = shinyMult * starMult * supremeMult * eliteMult * shinyDexMult;
+  const globalMult = shinyMult * starMult * supremeMult * gemRankMult * eliteMult * shinyDexMult;
 
   const pokerusMult = p.pokerus ? 1.06 : 1.0;
 

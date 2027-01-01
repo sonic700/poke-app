@@ -10,6 +10,7 @@ import type {
   FarmLoopRaid,
   GameState,
   HeldItemId,
+  OwnedPokemon,
   RegionId,
   TeamPreset,
   UpgradeId,
@@ -615,6 +616,121 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
   };
 }
 
+export const GEM_RANK_SHARD_COSTS = [20, 45, 80, 130, 200] as const;
+export const GEM_RANK_GEM_COSTS = [1, 2, 3, 4, 5] as const;
+
+export interface GemRankCostInfo {
+  currency: 'gemShards' | 'legendaryGems' | 'supremeGems';
+  label: string;
+  icon: string;
+  amount: number;
+  owned: number;
+}
+
+export function getGemRankUpgradeCost(
+  state: GameState,
+  mon: OwnedPokemon
+): GemRankCostInfo | null {
+  const curRank = mon.gemRank ?? 0;
+  if (curRank >= 5) return null;
+  const sp = POKEDEX[mon.speciesId];
+  if (mon.speciesId === 493 || ((sp?.isLegendary || sp?.isMythical) && mon.megaId)) {
+    return {
+      currency: 'supremeGems',
+      label: '至尊宝石',
+      icon: '💠',
+      amount: GEM_RANK_GEM_COSTS[curRank],
+      owned: state.supremeGems ?? 0,
+    };
+  }
+  if (sp?.isLegendary || sp?.isMythical) {
+    return {
+      currency: 'legendaryGems',
+      label: '传说宝石',
+      icon: '💎',
+      amount: GEM_RANK_GEM_COSTS[curRank],
+      owned: state.underground?.legendaryGems ?? 0,
+    };
+  }
+  return {
+    currency: 'gemShards',
+    label: '宝石碎片',
+    icon: '✨',
+    amount: GEM_RANK_SHARD_COSTS[curRank],
+    owned: state.underground?.gemShards ?? 0,
+  };
+}
+
+export function upgradeGemRank(state: GameState, uid: string): GameState {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+  const cost = getGemRankUpgradeCost(state, mon);
+  if (!cost || cost.owned < cost.amount) return state;
+
+  const nextRank = (mon.gemRank ?? 0) + 1;
+  const nextCollection = state.collection.map((p) =>
+    p.uid === uid ? { ...p, gemRank: nextRank } : p
+  );
+  const inParty = state.partyUids.includes(uid);
+  let nextBattle = state.battle;
+  if (inParty && state.battle) {
+    const updatedByUid = new Map(nextCollection.map((p) => [p.uid, p]));
+    const eliteTier = state.elite?.highestTierCleared ?? 0;
+    const shinyDexMult = getShinyDexBonus(state).statMult;
+    const nextPartyMaxHp = state.partyUids.map((pid, idx) => {
+      const m = updatedByUid.get(pid);
+      return m
+        ? computePokemonStats(m, eliteTier, shinyDexMult).maxHp
+        : (state.battle!.partyMaxHp[idx] ?? 100);
+    });
+    const nextPartyHp = state.battle.partyHp.map((hp, idx) => {
+      const oldMax = state.battle!.partyMaxHp[idx] ?? nextPartyMaxHp[idx];
+      const newMax = nextPartyMaxHp[idx];
+      if (hp <= 0) return 0;
+      if (newMax !== oldMax) {
+        return Math.min(newMax, Math.max(1, Math.round((hp / Math.max(1, oldMax)) * newMax)));
+      }
+      return Math.min(newMax, hp);
+    });
+    nextBattle = {
+      ...state.battle,
+      partyMaxHp: nextPartyMaxHp,
+      partyHp: nextPartyHp,
+    };
+  }
+
+  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  const roman = ['I', 'II', 'III', 'IV', 'V'][nextRank - 1];
+  const nextCurrencyPatch =
+    cost.currency === 'supremeGems'
+      ? { supremeGems: (state.supremeGems ?? 0) - cost.amount }
+      : cost.currency === 'legendaryGems'
+        ? {
+            underground: {
+              ...state.underground,
+              legendaryGems: Math.max(0, (state.underground?.legendaryGems ?? 0) - cost.amount),
+            },
+          }
+        : {
+            underground: {
+              ...state.underground,
+              gemShards: Math.max(0, (state.underground?.gemShards ?? 0) - cost.amount),
+            },
+          };
+
+  return {
+    ...state,
+    ...nextCurrencyPatch,
+    collection: nextCollection,
+    battle: nextBattle,
+    logs: pushLog(
+      state.logs,
+      'raid',
+      `💎 【${name}】宝石升阶至 Rank ${roman}（全属性 +${nextRank * 8}%）！`
+    ),
+  };
+}
+
 function mergePokemonIntoPrimary(
   primary: GameState['collection'][number],
   donor: GameState['collection'][number],
@@ -637,6 +753,7 @@ function mergePokemonIntoPrimary(
       shiny: primary.shiny || donor.shiny,
       stars: Math.min(10, sumStars),
       level: Math.max(primary.level, donor.level),
+      gemRank: Math.max(primary.gemRank ?? 0, donor.gemRank ?? 0),
       ivs: mergeIvs(primary.ivs, donor.ivs),
       locked: primary.locked || donor.locked,
       pokerus: Boolean(primary.pokerus || donor.pokerus),

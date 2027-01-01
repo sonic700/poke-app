@@ -90,6 +90,8 @@ export interface OwnedPokemon {
   formId?: string | null;
   /** Supreme Gem enhancement rank for Legendary Megas (0..5) */
   supremeRank: number;
+  /** Gem Rank enhancement (0..5, +8% all stats/rank, ANY level!) */
+  gemRank?: number;
   caughtAt: number;
   caughtRegion: RegionId;
   locked: boolean;

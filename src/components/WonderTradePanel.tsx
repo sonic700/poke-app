@@ -8,8 +8,11 @@ import {
 } from '../engine/soundFx';
 import { computePokemonStats } from '../engine/stats';
 import {
+  getMarketOfferCoinFee,
   getMarketOfferCost,
   getTradeMarketMood,
+  NORMAL_TRADE_COPY_CAP,
+  SHINY_TRADE_COPY_CAP,
   TRADE_MARKET_MAX_ORDERS,
   TRADE_WISHLIST_MAX,
   WONDER_TRADE_COIN_COST,
@@ -151,13 +154,19 @@ export function WonderTradePanel({
       ? getMarketOfferCost(effectiveOfferId, effectiveWantId, pool)
       : 0;
 
+  const coinFee =
+    effectiveOfferId !== null && effectiveWantId !== null
+      ? getMarketOfferCoinFee(effectiveOfferId, effectiveWantId, pool)
+      : 0;
+
   const canCreateOrder =
     Boolean(onCreateMarketOrder) &&
     orders.length < TRADE_MARKET_MAX_ORDERS &&
     effectiveOfferId !== null &&
     effectiveWantId !== null &&
     effectiveOfferId !== effectiveWantId &&
-    effectiveOfferQty >= offerCost;
+    effectiveOfferQty >= offerCost &&
+    state.coins >= coinFee;
 
   const handleClaimOrder = (orderId: string) => {
     if (!onClaimMarketOrder) return;
@@ -278,7 +287,7 @@ export function WonderTradePanel({
         </div>
 
         <div className="mt-2 px-2 py-1 rounded-xl bg-emerald-500/12 border border-emerald-400/40 text-[9.5px] font-bold text-emerald-100 leading-snug">
-          ★10 满星后重复捕获/孵蛋自动存入多余体，交易消耗真实多余体，绝不扣本体星级！
+          普通宠最多保留 {NORMAL_TRADE_COPY_CAP} 只多余体（再多自动喂作家族经验/糖果），闪光多余体最多可存 {SHINY_TRADE_COPY_CAP} 只/种，绝不扣本体星级！
         </div>
       </section>
 
@@ -627,29 +636,41 @@ export function WonderTradePanel({
           {/* Live Cost Summary Bar & Submit */}
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 flex flex-col gap-2">
             {offerSp && wantSp ? (
-              <div className="flex items-center justify-between gap-2 text-[10px] leading-snug">
-                <div className="min-w-0 font-bold">
+              <div className="flex flex-col gap-1 text-[10px] leading-snug">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 font-bold">
+                    <span
+                      className={
+                        effectiveOfferId === effectiveWantId
+                          ? 'text-rose-300'
+                          : effectiveOfferQty >= offerCost
+                            ? 'text-emerald-300'
+                            : 'text-rose-300'
+                      }
+                    >
+                      {effectiveOfferId === effectiveWantId
+                        ? '请选择与出让宠不同的目标宝可梦'
+                        : `消耗 ${offerCost} 只【${pool === 'shiny' ? '✨' : ''}${offerSp.name}】多余体 → 换取【${pool === 'shiny' ? '✨' : ''}${wantSp.name}】`}
+                    </span>
+                  </div>
                   <span
-                    className={
-                      effectiveOfferId === effectiveWantId
-                        ? 'text-rose-300'
-                        : effectiveOfferQty >= offerCost
-                          ? 'text-emerald-300'
-                          : 'text-rose-300'
-                    }
+                    className={`text-[9.5px] font-black tabular-nums shrink-0 ${
+                      effectiveOfferQty >= offerCost ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
                   >
-                    {effectiveOfferId === effectiveWantId
-                      ? '请选择与出让宠不同的目标宝可梦'
-                      : `消耗 ${offerCost} 只【${pool === 'shiny' ? '✨' : ''}${offerSp.name}】多余体 → 换取【${pool === 'shiny' ? '✨' : ''}${wantSp.name}】`}
+                    库存 {effectiveOfferQty}/{offerCost}
                   </span>
                 </div>
-                <span
-                  className={`text-[9.5px] font-black tabular-nums shrink-0 ${
-                    effectiveOfferQty >= offerCost ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  库存 {effectiveOfferQty}/{offerCost}
-                </span>
+                {coinFee > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-[9.5px] font-bold tabular-nums">
+                    <span className={state.coins >= coinFee ? 'text-amber-300' : 'text-rose-300'}>
+                      +{coinFee.toLocaleString()} 金币跨档手续费
+                    </span>
+                    <span className={state.coins >= coinFee ? 'text-slate-300' : 'text-rose-300'}>
+                      持有 {state.coins.toLocaleString()}
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-[10px] text-slate-400 text-center">
@@ -670,7 +691,9 @@ export function WonderTradePanel({
             >
               {orders.length >= TRADE_MARKET_MAX_ORDERS
                 ? `挂单已满 (${orders.length}/${TRADE_MARKET_MAX_ORDERS})`
-                : '📤 挂单上架'}
+                : coinFee > 0 && state.coins < coinFee
+                  ? `金币不足 (需 ${coinFee.toLocaleString()} 手续费)`
+                  : '📤 挂单上架'}
             </button>
           </div>
         </section>

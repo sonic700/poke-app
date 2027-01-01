@@ -572,6 +572,7 @@ export function registerCapture(
   let nextParty = [...state.partyUids];
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
   const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
+  let nextCandyFactory = state.candyFactory;
   let wasFusion = false;
   let bonusStardust = enemy.shiny ? 25 : enemy.isLegendary ? 40 : 4;
   let nextLogs = state.logs;
@@ -589,12 +590,43 @@ export function registerCapture(
     const old = nextCollection[existingIdx];
     const upgradedShiny = !old.shiny && enemy.shiny;
     const nextStars = Math.min(10, old.stars + 1);
+    let fedLevel = old.level;
+    let fedExp = old.exp;
+    let overflowFeedNote = '';
+    const targetSpName = POKEDEX[old.speciesId]?.name ?? sp.name;
     if (!sp.isLegendary && !sp.isMythical) {
       if (old.stars >= 10) {
-        nextTradeCopies[enemy.speciesId] = (nextTradeCopies[enemy.speciesId] ?? 0) + 1;
+        if ((nextTradeCopies[enemy.speciesId] ?? 0) < 1) {
+          nextTradeCopies[enemy.speciesId] = 1;
+        } else {
+          const cap = getCurrentLevelCap(state);
+          const feedExp = Math.max(60, Math.round((25 + enemy.level * 12) * 1.4));
+          if (fedLevel < cap) {
+            fedExp += feedExp;
+            while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
+              fedExp -= expForLevel(fedLevel);
+              fedLevel += 1;
+            }
+            if (fedLevel >= cap) fedExp = 0;
+            overflowFeedNote = `（多余体转化为经验 +${feedExp}）`;
+          } else {
+            nextCandyFactory = {
+              speedLevel: nextCandyFactory?.speedLevel ?? 0,
+              storageLevel: nextCandyFactory?.storageLevel ?? 0,
+              rareCandies: nextCandyFactory?.rareCandies ?? 0,
+              expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
+              progressMs: nextCandyFactory?.progressMs ?? 0,
+              totalProduced: nextCandyFactory?.totalProduced ?? 0,
+            };
+            overflowFeedNote = '（满级多余体转化为经验糖果 +1）';
+          }
+        }
       }
       if (enemy.shiny && old.shiny) {
-        nextTradeShinyCopies[enemy.speciesId] = (nextTradeShinyCopies[enemy.speciesId] ?? 0) + 1;
+        nextTradeShinyCopies[enemy.speciesId] = Math.min(
+          10,
+          (nextTradeShinyCopies[enemy.speciesId] ?? 0) + 1
+        );
       }
     }
     const oldInParty = state.partyUids.includes(old.uid);
@@ -607,6 +639,8 @@ export function registerCapture(
       old.megaId ?? (enemy.megaId && !otherPartyHasMega ? enemy.megaId : null);
     const updated: OwnedPokemon = {
       ...old,
+      level: fedLevel,
+      exp: fedExp,
       shiny: old.shiny || enemy.shiny,
       stars: nextStars,
       megaId: nextMegaId,
@@ -614,7 +648,6 @@ export function registerCapture(
     };
     nextCollection[existingIdx] = updated;
     bonusStardust += old.stars >= 10 ? 12 : 6;
-    const targetSpName = POKEDEX[old.speciesId]?.name ?? sp.name;
     const isFamilyFusion = old.speciesId !== enemy.speciesId;
     if (upgradedShiny) {
       nextLogs = pushLog(
@@ -632,6 +665,13 @@ export function registerCapture(
         isFamilyFusion
           ? `🔴 捕获【${sp.name}】自动融合至【${targetSpName}】升星 → ★${nextStars}（+${bonusStardust} 星尘）！`
           : `🔴 捕获【${sp.name}】融合升星 → ★${nextStars}（+${bonusStardust} 星尘）！`,
+        now
+      );
+    } else if (overflowFeedNote) {
+      nextLogs = pushLog(
+        nextLogs,
+        'catch',
+        `🍖 捕获【${sp.name}】喂养给【${targetSpName}】${overflowFeedNote}`,
         now
       );
     }
@@ -721,6 +761,7 @@ export function registerCapture(
       pokedex: nextPokedex,
       tradeCopies: nextTradeCopies,
       tradeShinyCopies: nextTradeShinyCopies,
+      candyFactory: nextCandyFactory,
       stardust: state.stardust + bonusStardust,
       daily: { ...nextDaily, catches: nextDaily.catches + 1 },
       telemetry: nextTelemetry,
@@ -1974,6 +2015,7 @@ export function stepGameState(
         const raidCoins = Math.round(
           raid.rewardCoins * celebBonuses.coinMult * coinProgressMult * rewardExtraMult
         );
+        const raidShards = Math.round(10 + (battle.raidTier ?? 0) * 4);
         const raidExpGain = Math.round(raid.level * 6 * expProgressMult);
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += raidCoins;
@@ -1983,6 +2025,10 @@ export function stepGameState(
           ownedMegaStones: newStone ? [...state.ownedMegaStones, raid.megaId] : state.ownedMegaStones,
           coins: state.coins + raidCoins,
           stardust: state.stardust + raid.rewardStardust,
+          underground: {
+            ...state.underground,
+            gemShards: (state.underground?.gemShards ?? 0) + raidShards,
+          },
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
           telemetry: nextTelemetry,
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
@@ -1991,7 +2037,7 @@ export function stepGameState(
             'raid',
             `💎 【天气 Mega 团体战胜利】击破【${megaDef.name}】！${
               newStone ? `获得【${megaDef.stoneName}】（可在队伍中装备）！` : '已拥有该进化石，折算额外星尘！'
-            } +${raidCoins}金币 +${raid.rewardStardust}星尘`,
+            } +${raidCoins}金币 +${raid.rewardStardust}星尘 +${raidShards}宝石碎片`,
             now
           ),
         };
@@ -2008,6 +2054,7 @@ export function stepGameState(
         const raidCoins = Math.round(
           raid.rewardCoins * celebBonuses.coinMult * coinProgressMult * rewardExtraMult
         );
+        const raidShards = Math.round(10 + (battle.raidTier ?? 0) * 4);
         const raidExpGain = Math.round(raid.level * 6 * expProgressMult);
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += raidCoins;
@@ -2016,13 +2063,17 @@ export function stepGameState(
           ...state,
           coins: state.coins + raidCoins,
           stardust: state.stardust + raid.rewardStardust,
+          underground: {
+            ...state.underground,
+            gemShards: (state.underground?.gemShards ?? 0) + raidShards,
+          },
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
           telemetry: nextTelemetry,
           stats: { ...state.stats, totalRaidsWon: state.stats.totalRaidsWon + 1 },
           logs: pushLog(
             state.logs,
             'raid',
-            `✨ 【闪光团体战胜利】击破【${activeEnemy.shiny ? '✨闪光 ' : ''}${activeEnemy.name}】！+${raidCoins}金币 +${raid.rewardStardust}星尘，正在投球收服！`,
+            `✨ 【闪光团体战胜利】击破【${activeEnemy.shiny ? '✨闪光 ' : ''}${activeEnemy.name}】！+${raidCoins}金币 +${raid.rewardStardust}星尘 +${raidShards}宝石碎片，正在投球收服！`,
             now
           ),
         };
@@ -2099,6 +2150,8 @@ export function stepGameState(
           raid.rewardStardust * dailyBonus.rewardMult * (1 + cfg.tier * 0.25)
         );
         const rGems = raid.rewardSupremeGems + cfg.gemBonus;
+        const raidShards = Math.round(10 + (battle.raidTier ?? 0) * 4);
+        const bonusLegendaryGems = (battle.raidTier ?? 0) >= 2 ? 1 : 0;
         const raidExpGain = Math.round(raid.level * 7 * expProgressMult);
         const nextTierCleared = {
           ...(state.raidTierCleared ?? {}),
@@ -2117,6 +2170,11 @@ export function stepGameState(
           coins: state.coins + rCoins,
           stardust: state.stardust + rDust,
           supremeGems: state.supremeGems + rGems,
+          underground: {
+            ...state.underground,
+            gemShards: (state.underground?.gemShards ?? 0) + raidShards,
+            legendaryGems: (state.underground?.legendaryGems ?? 0) + bonusLegendaryGems,
+          },
           raidTierCleared: nextTierCleared,
           ownedMegaStones: nextMegaStones,
           daily: { ...dNow, raidsWon: dNow.raidsWon + 1 },
@@ -2125,9 +2183,9 @@ export function stepGameState(
           logs: pushLog(
             state.logs,
             'raid',
-            `🔥 【传说团体战·${cfg.label} 胜利${dailyBonus.isRewardBoost ? '·今日2×奖励' : ''}】击破【${activeEnemy.name}】！+${rCoins}金币 +${rDust}星尘${
-              rGems > 0 ? ` +${rGems} 至尊宝石` : ''
-            }，正在投球收服！`,
+            `🔥 【传说团体战·${cfg.label} 胜利${dailyBonus.isRewardBoost ? '·今日2×奖励' : ''}】击破【${activeEnemy.name}】！+${rCoins}金币 +${rDust}星尘 +${raidShards}宝石碎片${
+              bonusLegendaryGems > 0 ? ` +${bonusLegendaryGems} 传说宝石` : ''
+            }${rGems > 0 ? ` +${rGems} 至尊宝石` : ''}，正在投球收服！`,
             now
           ),
         };

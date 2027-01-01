@@ -17,6 +17,8 @@ export const WONDER_TRADE_PREMIUM_COIN_COST = 1200;
 export const WONDER_TRADE_PITY_TARGET = 10;
 export const TRADE_MARKET_MAX_ORDERS = 3;
 export const TRADE_WISHLIST_MAX = 6;
+export const NORMAL_TRADE_COPY_CAP = 1;
+export const SHINY_TRADE_COPY_CAP = 10;
 
 export interface MarketMoodInfo {
   id: 'quiet' | 'steady' | 'busy' | 'rush';
@@ -167,14 +169,22 @@ export function getSpeciesRarityTier(speciesId: number): 0 | 1 | 2 {
   return 0;
 }
 
-export function getMarketOfferCost(
+export function getMarketOfferCoinFee(
   offerSpeciesId: number,
   wantSpeciesId: number,
   pool: 'normal' | 'shiny'
 ): number {
-  if (pool === 'shiny') return 1;
+  if (pool === 'shiny') return 0;
   const diff = getSpeciesRarityTier(wantSpeciesId) - getSpeciesRarityTier(offerSpeciesId);
-  return diff >= 2 ? 3 : diff === 1 ? 2 : 1;
+  return diff >= 2 ? 5000 : diff === 1 ? 2000 : 0;
+}
+
+export function getMarketOfferCost(
+  _offerSpeciesId: number,
+  _wantSpeciesId: number,
+  _pool: 'normal' | 'shiny'
+): number {
+  return 1;
 }
 
 export function createTradeMarketOrder(
@@ -197,6 +207,9 @@ export function createTradeMarketOrder(
   }
 
   const cost = getMarketOfferCost(offerSpeciesId, wantSpeciesId, pool);
+  const coinFee = getMarketOfferCoinFee(offerSpeciesId, wantSpeciesId, pool);
+  if (state.coins < coinFee) return state;
+
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
   const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
   const stockMap = pool === 'shiny' ? nextTradeShinyCopies : nextTradeCopies;
@@ -230,10 +243,12 @@ export function createTradeMarketOrder(
   };
 
   const shinyTag = pool === 'shiny' ? '✨' : '';
-  const logText = `📋 已挂出交换单：以【${shinyTag}${offerSp.name}】×${cost} 求购【${shinyTag}${wantSp.name}】（预计 ${Math.max(1, Math.round(durationMs / 1000))} 秒后由 ${partner.name} 成交）`;
+  const feeText = coinFee > 0 ? `，差价手续费 ${coinFee.toLocaleString()} 金币` : '';
+  const logText = `📋 已挂出交换单：以【${shinyTag}${offerSp.name}】×${cost} 求购【${shinyTag}${wantSp.name}】${feeText}（预计 ${Math.max(1, Math.round(durationMs / 1000))} 秒后由 ${partner.name} 成交）`;
 
   return {
     ...state,
+    coins: state.coins - coinFee,
     tradeCopies: nextTradeCopies,
     tradeShinyCopies: nextTradeShinyCopies,
     tradeMarketOrders: [...currentOrders, order],
@@ -346,11 +361,16 @@ export function claimTradeMarketOrder(
     const existing = nextCollection[existingIdx];
     if (!wantSp.isLegendary && !wantSp.isMythical) {
       if (existing.stars >= 10) {
-        nextTradeCopies[order.wantSpeciesId] = (nextTradeCopies[order.wantSpeciesId] ?? 0) + 1;
+        nextTradeCopies[order.wantSpeciesId] = Math.min(
+          NORMAL_TRADE_COPY_CAP,
+          (nextTradeCopies[order.wantSpeciesId] ?? 0) + 1
+        );
       }
       if (receivedShiny && existing.shiny) {
-        nextTradeShinyCopies[order.wantSpeciesId] =
-          (nextTradeShinyCopies[order.wantSpeciesId] ?? 0) + 1;
+        nextTradeShinyCopies[order.wantSpeciesId] = Math.min(
+          SHINY_TRADE_COPY_CAP,
+          (nextTradeShinyCopies[order.wantSpeciesId] ?? 0) + 1
+        );
       }
     }
     nextCollection[existingIdx] = {
@@ -594,11 +614,16 @@ export function performWonderTrade(
     const existing = nextCollection[existingIdx];
     if (!receivedSp.isLegendary && !receivedSp.isMythical) {
       if (existing.stars >= 10) {
-        nextTradeCopies[receivedSpeciesId] = (nextTradeCopies[receivedSpeciesId] ?? 0) + 1;
+        nextTradeCopies[receivedSpeciesId] = Math.min(
+          NORMAL_TRADE_COPY_CAP,
+          (nextTradeCopies[receivedSpeciesId] ?? 0) + 1
+        );
       }
       if (receivedShiny && existing.shiny) {
-        nextTradeShinyCopies[receivedSpeciesId] =
-          (nextTradeShinyCopies[receivedSpeciesId] ?? 0) + 1;
+        nextTradeShinyCopies[receivedSpeciesId] = Math.min(
+          SHINY_TRADE_COPY_CAP,
+          (nextTradeShinyCopies[receivedSpeciesId] ?? 0) + 1
+        );
       }
     }
     nextCollection[existingIdx] = {
