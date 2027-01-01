@@ -128,29 +128,102 @@ body,
   100% { background-position: 200% center; }
 }
 
+@keyframes vfx-spin-burst-kf {
+  0% { opacity: 0; transform: scale(0.35) rotate(-90deg); }
+  25% { opacity: 1; transform: scale(1.02) rotate(0deg); }
+  75% { opacity: 0.92; transform: scale(1.16) rotate(95deg); }
+  100% { opacity: 0; transform: scale(1.32) rotate(160deg); }
+}
+
+@keyframes vfx-rise-flame-kf {
+  0% { opacity: 0; transform: translateY(14px) scale(0.5); }
+  28% { opacity: 1; transform: translateY(0px) scale(1.08); }
+  72% { opacity: 0.88; transform: translateY(-10px) scale(1.18); }
+  100% { opacity: 0; transform: translateY(-22px) scale(0.85); }
+}
+
+@keyframes vfx-wave-kf {
+  0% { opacity: 0; transform: translateX(-18px) scale(0.65); }
+  30% { opacity: 1; transform: translateX(0px) scale(1.08); }
+  72% { opacity: 0.9; transform: translateX(10px) scale(1.16); }
+  100% { opacity: 0; transform: translateX(22px) scale(0.95); }
+}
+
+@keyframes vfx-shatter-kf {
+  0% { opacity: 0; transform: scale(0.35) rotate(-14deg); }
+  22% { opacity: 1; transform: scale(1.04) rotate(0deg); }
+  65% { opacity: 0.92; transform: scale(1.22) rotate(8deg); }
+  100% { opacity: 0; transform: scale(1.42) rotate(18deg); }
+}
+
+@keyframes vfx-pulse-orb-kf {
+  0% { opacity: 0; transform: scale(0.45); }
+  30% { opacity: 1; transform: scale(1.14); }
+  58% { opacity: 0.85; transform: scale(0.94); }
+  80% { opacity: 0.95; transform: scale(1.22); }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+
+@keyframes vfx-erupt-kf {
+  0% { opacity: 0; transform: translateY(18px) scaleY(0.25) scaleX(0.85); }
+  26% { opacity: 1; transform: translateY(0px) scaleY(1.1) scaleX(1.05); }
+  72% { opacity: 0.9; transform: translateY(-4px) scaleY(1.02) scaleX(1.08); }
+  100% { opacity: 0; transform: translateY(-8px) scaleY(0.85) scaleX(1.12); }
+}
+
 .vfx-burst {
   will-change: transform, opacity;
-  animation: vfx-burst-kf 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vfx-burst-kf 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vfx-slash {
   will-change: transform, opacity;
-  animation: vfx-slash-kf 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vfx-slash-kf 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vfx-ring {
   will-change: transform, opacity;
-  animation: vfx-ring-kf 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: vfx-ring-kf 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .vfx-bolt {
   will-change: transform, opacity;
-  animation: vfx-bolt-kf 380ms ease-out forwards;
+  animation: vfx-bolt-kf 540ms ease-out forwards;
+}
+
+.vfx-spin-burst {
+  will-change: transform, opacity;
+  animation: vfx-spin-burst-kf 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-rise-flame {
+  will-change: transform, opacity;
+  animation: vfx-rise-flame-kf 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-wave {
+  will-change: transform, opacity;
+  animation: vfx-wave-kf 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-shatter {
+  will-change: transform, opacity;
+  animation: vfx-shatter-kf 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-pulse-orb {
+  will-change: transform, opacity;
+  animation: vfx-pulse-orb-kf 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-erupt {
+  will-change: transform, opacity;
+  animation: vfx-erupt-kf 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vfx-float-dmg {
   will-change: transform, opacity;
-  animation: vfx-float-dmg-kf 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vfx-float-dmg-kf 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .jirachi-shimmer {

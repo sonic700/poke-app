@@ -1,4 +1,4 @@
-import { Award, Check, CloudRain, Compass, Lock, MapPin, Swords } from 'lucide-react';
+import { Award, Check, Compass, Lock, MapPin, Swords } from 'lucide-react';
 import { useState } from 'react';
 import { ALL_WEATHERS, WEATHER_META } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
@@ -24,7 +24,7 @@ interface MapTabProps {
   onSummonExactWeather?: (regionId: RegionId, weather: WeatherType) => void;
   onChallengeGym: (gymId: string) => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
-  onSummonWeather: (regionId: RegionId) => void;
+  onSummonWeather?: (regionId: RegionId) => void;
   onEnterSafari: (regionId: RegionId) => void;
   onSafariAction: (action: 'ball' | 'bait' | 'mud' | 'next' | 'exit') => void;
   onDigTile: (index: number, tool: 'pickaxe' | 'hammer') => void;
@@ -54,7 +54,6 @@ export function MapTab({
   onSummonExactWeather,
   onChallengeGym,
   onToggleFarmLoopGym,
-  onSummonWeather,
   onEnterSafari,
   onSafariAction,
   onDigTile,
@@ -73,10 +72,19 @@ export function MapTab({
 }: MapTabProps) {
   const [subTab, setSubTab] = useState<'routes' | 'safari' | 'underground' | 'casino'>('routes');
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
+  const [showCompletedRegions, setShowCompletedRegions] = useState(false);
+  const [expandedRoutes, setExpandedRoutes] = useState<Record<string, boolean>>({});
   const reg = REGION_MAP[viewRegion];
   const unlocked = isRegionUnlocked(state, viewRegion);
   const badges = getRegionBadges(state, viewRegion);
-  const dex = countRegionDex(state, viewRegion);
+  const regionDexMap = Object.fromEntries(
+    REGIONS.map((r) => [r.id, countRegionDex(state, r.id)])
+  ) as Record<RegionId, ReturnType<typeof countRegionDex>>;
+  const dex = regionDexMap[viewRegion];
+  const completeRegions = REGIONS.filter((r) => regionDexMap[r.id].complete);
+  const visibleRegions = showCompletedRegions
+    ? REGIONS
+    : REGIONS.filter((r) => !regionDexMap[r.id].complete || r.id === viewRegion);
   const weather = state.weatherByRegion[viewRegion] ?? 'clear';
   const wMeta = WEATHER_META[weather];
   const mastery = getRouteMasteryBonus(state);
@@ -197,13 +205,13 @@ export function MapTab({
         />
       ) : (
         <>
-      {/* 6-Region Selector Strip */}
+      {/* Region Selector Strip (auto-collapses fully collected regions) */}
       <section className="sticky top-0 z-20 bg-[#0b101b]/95 backdrop-blur-md py-1 -mx-2.5 px-2.5">
         <div className="grid grid-cols-3 gap-1.5">
-          {REGIONS.map((r) => {
+          {visibleRegions.map((r) => {
             const rUnlocked = isRegionUnlocked(state, r.id);
             const active = viewRegion === r.id;
-            const rDex = countRegionDex(state, r.id);
+            const rDex = regionDexMap[r.id];
             return (
               <button
                 key={r.id}
@@ -222,7 +230,11 @@ export function MapTab({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-black text-white truncate">{r.name}</span>
-                  {!rUnlocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
+                  {!rUnlocked ? (
+                    <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                  ) : rDex.complete ? (
+                    <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                  ) : null}
                 </div>
                 <div className="mt-0.5 text-[9px] text-slate-300 tabular-nums">
                   图鉴 {rDex.caught}/{rDex.total}
@@ -232,6 +244,20 @@ export function MapTab({
             );
           })}
         </div>
+        {completeRegions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowCompletedRegions((prev) => !prev)}
+            className="mt-1.5 w-full px-2.5 py-1 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-bold text-emerald-200 flex items-center justify-between active:scale-[0.99]"
+          >
+            <span>
+              ✓ 已全收集地区 ({completeRegions.length}) · 闪光率×2
+            </span>
+            <span className="text-[9px] text-emerald-300/90 shrink-0">
+              {showCompletedRegions ? '收起 ▴' : '展开 ▾'}
+            </span>
+          </button>
+        )}
       </section>
 
       {/* Region Weather & Progress Header */}
@@ -249,21 +275,18 @@ export function MapTab({
               )}
             </div>
           </div>
-          <button
-            type="button"
-            disabled={!unlocked || state.stardust < 35}
-            onClick={() => onSummonWeather(viewRegion)}
-            className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 disabled:opacity-40 text-[10px] font-bold text-sky-200 flex items-center gap-1 shrink-0 active:scale-95"
-          >
-            <CloudRain className="w-3 h-3" />
-            切换天气(35星尘)
-          </button>
+          <span className="px-2 py-1 rounded-xl bg-sky-500/12 border border-sky-400/30 text-[9.5px] font-bold text-sky-200 shrink-0 tabular-nums">
+            定向召唤 35星尘
+          </span>
         </div>
         <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/8 text-[10px] flex items-center justify-between gap-2">
           <span style={{ color: wMeta.color }} className="font-bold">
             {wMeta.icon} 当前天气：{wMeta.name}
           </span>
           <span className="text-slate-300 truncate">{wMeta.bonusDesc}</span>
+        </div>
+        <div className="mt-1.5 text-[9.5px] text-slate-400 px-0.5">
+          点击下方目标天气直接切换（35星尘，持续30分钟）
         </div>
         {/* 6-Weather Exact Summon Quick Picker */}
         <div className="mt-1.5 grid grid-cols-3 gap-1">
@@ -372,6 +395,10 @@ export function MapTab({
                 : undefined,
           }));
           const uncaughtCount = spawnEntries.filter((e) => !state.pokedex[e.sid]?.caught).length;
+          const isRouteComplete = uncaughtCount === 0 && spawnEntries.length > 0;
+          const isRouteExpanded = isRouteComplete
+            ? Boolean(expandedRoutes[rt.id])
+            : (expandedRoutes[rt.id] ?? true);
           const weatherExclusiveCount = spawnEntries.filter((e) => Boolean(e.requiredWeather)).length;
           const activeWeatherMatchesCount = spawnEntries.filter(
             (e) => e.requiredWeather && e.weathers.includes(weather)
@@ -385,9 +412,23 @@ export function MapTab({
               } ${!rtUnlocked ? 'opacity-55' : ''}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedRoutes((prev) => ({
+                      ...prev,
+                      [rt.id]: !isRouteExpanded,
+                    }))
+                  }
+                  className="min-w-0 flex-1 text-left active:opacity-80"
+                >
                   <div className="text-xs font-extrabold text-white flex items-center gap-1.5 flex-wrap">
                     <span className="truncate">{rt.name}</span>
+                    {isRouteComplete && (
+                      <span className="px-1.5 py-[0.5px] rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[8.5px] text-emerald-200 font-black shrink-0">
+                        ✓ 全收集
+                      </span>
+                    )}
                     {isMastered && (
                       <span className="px-1.5 py-[0.5px] rounded-full bg-amber-400/25 border border-amber-300/75 text-[8.5px] text-amber-200 font-black shrink-0">
                         ⭐ 制霸
@@ -398,19 +439,24 @@ export function MapTab({
                         缺 {uncaughtCount} 只
                       </span>
                     )}
+                    <span className="text-[9px] font-bold text-slate-400 shrink-0">
+                      {isRouteExpanded ? '收起 ▴' : '展开 ▾'}
+                    </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
-                    野怪 Lv.{rt.minLevel}~{rt.maxLevel}
-                    {weatherExclusiveCount > 0 && (
-                      <span className="ml-1.5 text-sky-300">
-                        · 天气限定 {weatherExclusiveCount}
-                        {activeWeatherMatchesCount > 0
-                          ? `（${wMeta.icon}已现 ${activeWeatherMatchesCount}）`
-                          : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  {isRouteExpanded && (
+                    <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
+                      野怪 Lv.{rt.minLevel}~{rt.maxLevel}
+                      {weatherExclusiveCount > 0 && (
+                        <span className="ml-1.5 text-sky-300">
+                          · 天气限定 {weatherExclusiveCount}
+                          {activeWeatherMatchesCount > 0
+                            ? `（${wMeta.icon}已现 ${activeWeatherMatchesCount}）`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </button>
                 <button
                   type="button"
                   disabled={!rtUnlocked || isHere}
@@ -428,6 +474,7 @@ export function MapTab({
               </div>
 
               {/* Spawn Grid (4 columns wrapping, zero clipping) */}
+              {isRouteExpanded && (
               <div className="mt-2 grid grid-cols-4 gap-1.5 pt-1">
                 {spawnEntries.map((entry) => {
                   const { sid, isRare, weathers, requiredWeather: reqWeather } = entry;
@@ -497,6 +544,7 @@ export function MapTab({
                   );
                 })}
               </div>
+              )}
             </div>
           );
         })}
