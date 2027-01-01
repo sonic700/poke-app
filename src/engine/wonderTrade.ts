@@ -114,17 +114,15 @@ export function canWonderTradePokemon(
   if (state.partyUids.includes(uid)) {
     return { ok: false, reason: '出战队伍中的宝可梦不能交换，请先移回箱子' };
   }
-  if (state.daycare?.slotUids?.includes(uid)) {
-    return { ok: false, reason: '培育屋寄养中的宝可梦不能交换，请先接回' };
+  if (
+    state.daycare?.slotUids?.includes(uid) ||
+    state.daycare?.dittoUid === uid ||
+    state.daycare?.helperUids?.includes(uid)
+  ) {
+    return { ok: false, reason: '培育屋寄养/辅助中的宝可梦不能交换，请先接回' };
   }
   if (mon.locked) {
     return { ok: false, reason: '已锁定的宝可梦受保护，请先解锁' };
-  }
-  if ((mon.stars ?? 1) < 2) {
-    return {
-      ok: false,
-      reason: '仅剩 ★1 唯一本体已保护（抓重复升至 ★2+ 后仅消耗 1 颗多余星，绝不丢本体）',
-    };
   }
   return { ok: true };
 }
@@ -229,10 +227,8 @@ export function performWonderTrade(
 
   const partner = TRADE_PARTNERS[Math.floor(rng() * TRADE_PARTNERS.length)] ?? TRADE_PARTNERS[0];
 
-  // Consume 1 excess fusion star (KEEP the base Pokémon intact — NEVER lose your only copy!)
-  const nextCollection = state.collection.map((p) =>
-    p.uid === uid ? { ...p, stars: Math.max(1, p.stars - 1) } : p
-  );
+  // Zero-loss Wonder Trade: keep the reference Pokémon 100% intact (NO star deduction!)
+  const nextCollection = [...state.collection];
   const existingIdx = nextCollection.findIndex((p) => p.speciesId === receivedSpeciesId);
   const wasNewDex = !state.pokedex[receivedSpeciesId]?.caught;
   let wasFusion = false;
@@ -305,7 +301,7 @@ export function performWonderTrade(
     .filter(Boolean)
     .join('·');
   const logKind = receivedShiny ? 'shiny' : 'system';
-  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】1★多余融合星（本体保留 ★${sentMon.stars}→★${Math.max(1, sentMon.stars - 1)}），换回【${
+  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：以【${sentSp.name}】为参照（零损耗·保留 ★${sentMon.stars}），换回【${
     receivedShiny ? '✨' : ''
   }${receivedSp.name}】Lv.${receivedLevel}${tagText ? `（${tagText}）` : ''} +${bonusStardust}星尘！`;
 

@@ -462,17 +462,10 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
     s = togglePokemonLock(s, 'box_locked');
-    // ★1 unique base copy is protected from being lost!
-    expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
-
-    // Upgrade to ★2 (excess fusion star) -> eligible, and keeps base copy at ★1!
-    s = {
-      ...s,
-      collection: s.collection.map((p) => (p.uid === 'box_locked' ? { ...p, stars: 2 } : p)),
-    };
+    // Unlocked ★1 Box Pokémon is eligible with ZERO star loss!
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(true);
 
-    // Standard Wonder Trade consumes 1 charge & 1 excess star, KEEPS sent mon at ★1, records history & updates dex
+    // Standard Wonder Trade consumes 1 charge, NEVER deducts stars, keeps sent mon intact, records history & updates dex
     const wt1 = performWonderTrade(s, 'box_locked', 'normal', () => 0.4, 2000)!;
     expect(wt1).not.toBeNull();
     expect(wt1.state.wonderTradeCharges).toBe(WONDER_TRADE_MAX_CHARGES - 1);
@@ -513,6 +506,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const ticketsBefore = cur.raidTickets;
     const wtPity = performWonderTrade(cur, 'box_pity', 'premium', () => 0.2, 2200)!;
     expect(wtPity.state.raidTickets).toBe(ticketsBefore - 1);
+    expect(wtPity.state.collection.find((p) => p.uid === 'box_pity')?.stars).toBe(3);
     expect(wtPity.state.wonderTradePity).toBe(0);
     expect(wtPity.record.tier).toBe('premium');
 
