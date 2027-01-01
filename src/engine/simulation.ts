@@ -82,7 +82,24 @@ function tryContinueRaidLoop(
   const prevBattleId = state.battle?.id;
   let next: GameState = state;
   if (loop.kind === 'raid_legendary') {
-    next = startLegendaryRaid(state, loop.raidId, rng, now, loop.tier ?? 0);
+    const curTier = Math.max(0, Math.min(5, loop.tier ?? 0));
+    const cleared = state.raidTierCleared?.[loop.raidId] ?? -1;
+    if (loop.autoClimbTier && cleared >= curTier && curTier < 5) {
+      const nextTier = Math.min(5, cleared + 1);
+      const climbedState: GameState = {
+        ...state,
+        farmLoopRaid: { ...loop, tier: nextTier },
+        logs: pushLog(
+          state.logs,
+          'raid',
+          `⬆️ 自动升阶连刷：突破进入【${RAID_TIER_CONFIG[nextTier].label}】！`,
+          now
+        ),
+      };
+      next = startLegendaryRaid(climbedState, loop.raidId, rng, now, nextTier);
+    } else {
+      next = startLegendaryRaid(state, loop.raidId, rng, now, curTier);
+    }
   } else if (loop.kind === 'raid_mega') {
     next = startWeatherMegaRaid(state, loop.raidId);
   } else if (loop.kind === 'raid_shiny') {
@@ -1883,10 +1900,43 @@ export function computeOfflineProgress(
   if (cappedSec < 30) return null;
 
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
+  let modeLabel = `${REGION_MAP[route.regionId].name} · ${route.name}`;
+  if (state.farmLoopRaid) {
+    const loop = state.farmLoopRaid;
+    if (loop.kind === 'raid_legendary') {
+      const raid = LEGENDARY_RAIDS.find((r) => r.id === loop.raidId);
+      const raidName =
+        (raid?.formId && SPECIAL_FORMS[raid.formId]?.name) ||
+        (raid ? POKEDEX[raid.speciesId]?.name : undefined) ||
+        loop.raidId;
+      const tier = Math.max(0, Math.min(5, Math.floor(loop.tier ?? 0)));
+      modeLabel = `传说连刷 · ${raidName} ${RAID_TIER_CONFIG[tier].shortLabel}`;
+    } else if (loop.kind === 'raid_mega') {
+      const raid = WEATHER_MEGA_RAIDS.find((r) => r.id === loop.raidId);
+      const raidName =
+        (raid && (MEGA_FORMS[raid.megaId]?.name || POKEDEX[raid.speciesId]?.name)) ||
+        loop.raidId;
+      modeLabel = `Mega连刷 · ${raidName}`;
+    } else if (loop.kind === 'raid_shiny') {
+      const raid = SHINY_RAID_POOL.find((r) => r.id === loop.raidId);
+      const raidName = (raid && POKEDEX[raid.speciesId]?.name) || loop.raidId;
+      modeLabel = `闪光团战连刷 · ${raidName}`;
+    }
+  } else if (state.farmLoopGymId && GYM_MAP[state.farmLoopGymId]) {
+    modeLabel = `刷馆循环 · ${GYM_MAP[state.farmLoopGymId].leaderName}`;
+  }
+
   const speedMult = (state.gameSpeed ?? 1) * (1 + (state.upgrades.battle_speed ?? 0) * 0.1);
   const battlesWon = Math.min(24000, Math.max(1, Math.floor((cappedSec / 3.4) * speedMult)));
 
   let cur = { ...state, lastTickAt: now };
+  const partyBefore = getPartyPokemon(cur).map((m) => ({
+    uid: m.uid,
+    speciesId: m.speciesId,
+    level: m.level,
+  }));
+  const eggsCount = cur.daycare.eggs.length;
+
   const wtRecover = Math.floor((cappedSec * 1000) / WONDER_TRADE_REGEN_MS);
   if (wtRecover > 0) {
     cur.wonderTradeCharges = Math.min(
@@ -1922,7 +1972,23 @@ export function computeOfflineProgress(
       dexMilestone.coinExpMult
   );
   cur = awardPartyExp(cur, expPerParty, now);
+  const partyAfterByUid = new Map(cur.collection.map((m) => [m.uid, m]));
+  const partyLevelUps: NonNullable<OfflineReport['partyLevelUps']> = [];
+  for (const before of partyBefore) {
+    const after = partyAfterByUid.get(before.uid);
+    if (after && after.level > before.level) {
+      partyLevelUps.push({
+        speciesId: after.speciesId,
+        name: POKEDEX[after.speciesId]?.name ?? `#${after.speciesId}`,
+        fromLv: before.level,
+        toLv: after.level,
+      });
+    }
+  }
+
   cur = advanceDaycareProgress(cur, battlesWon, rng, now);
+  const eggsGained = Math.max(0, cur.daycare.eggs.length - eggsCount);
+
   if (cur.underground) {
     const energyRecover = Math.floor((cappedSec * 1000) / UNDERGROUND_REGEN_MS);
     if (energyRecover > 0) {
@@ -1932,9 +1998,19 @@ export function computeOfflineProgress(
       };
     }
   }
+
+  const getTotalCandies = (s: GameState) =>
+    (s.candyFactory?.rareCandies ?? 0) + (s.candyFactory?.expCandies ?? 0);
+  const beforeFactoryTotal = getTotalCandies(cur);
   cur = tickCandyFactory(cur, cappedSec * 1000, rng);
+  const factoryCandies = Math.max(0, getTotalCandies(cur) - beforeFactoryTotal);
+
+  const beforeDaycareTotal = getTotalCandies(cur);
   cur = tickDaycareCandies(cur, cappedSec * 1000, now);
+  const daycareCandies = Math.max(0, getTotalCandies(cur) - beforeDaycareTotal);
+
   cur = advanceUndergroundExpeditions(cur, cappedSec * 1000);
+  const expeditionsReady = (cur.underground?.expeditions ?? []).filter((e) => e.completed).length;
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
   const sampleRolls = Math.min(battlesWon, 160);
@@ -1943,6 +2019,10 @@ export function computeOfflineProgress(
   let newDexCount = 0;
   let shiniesFound = 0;
   const notableNames: string[] = [];
+  const caughtMap = new Map<
+    number,
+    { speciesId: number; name: string; count: number; shinyCount: number; isNew: boolean }
+  >();
   const shinyChance = computeShinyChance(cur, route.regionId);
   const allSpawns = [...route.spawns, ...route.rareSpawns];
 
@@ -1962,6 +2042,17 @@ export function computeOfflineProgress(
       const res = registerCapture(cur, enemy, now);
       cur = res.state;
       caughtCount += 1;
+      const existing = caughtMap.get(sid) ?? {
+        speciesId: sid,
+        name: POKEDEX[sid]?.name ?? `#${sid}`,
+        count: 0,
+        shinyCount: 0,
+        isNew: false,
+      };
+      existing.count += 1;
+      if (isShiny) existing.shinyCount += 1;
+      if (res.wasNewDex) existing.isNew = true;
+      caughtMap.set(sid, existing);
       if (res.wasNewDex) {
         newDexCount += 1;
         if (notableNames.length < 6) notableNames.push(POKEDEX[sid].name);
@@ -1972,6 +2063,16 @@ export function computeOfflineProgress(
       }
     }
   }
+
+  const caughtSpecies = Array.from(caughtMap.values())
+    .sort((a, b) => {
+      const aShiny = a.shinyCount > 0 ? 1 : 0;
+      const bShiny = b.shinyCount > 0 ? 1 : 0;
+      if (aShiny !== bShiny) return bShiny - aShiny;
+      if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+      return b.count - a.count;
+    })
+    .slice(0, 12);
 
   cur.stats = {
     ...cur.stats,
@@ -1988,9 +2089,18 @@ export function computeOfflineProgress(
     stardustGained: Math.max(0, cur.stardust - startDust),
     expPerParty,
     notableNames: notableNames.slice(0, 6),
+    modeLabel,
+    caughtSpecies,
+    partyLevelUps,
+    daycareCandies,
+    factoryCandies,
+    eggsGained,
+    expeditionsReady,
+    settledAt: now,
   };
 
   cur.pendingOfflineReport = report;
+  cur.lastOfflineReport = report;
   cur.logs = pushLog(
     cur.logs,
     'system',

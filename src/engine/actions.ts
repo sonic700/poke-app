@@ -139,7 +139,12 @@ export function setFarmLoopRaid(
   if (next.battle && next.battle.kind === loop.kind && next.battle.id !== prevBattleId) {
     return {
       ...next,
-      logs: pushLog(next.logs, 'raid', '🔁 已开启团战自动连刷模式！', now),
+      logs: pushLog(
+        next.logs,
+        'raid',
+        `🔁 已开启团战自动连刷模式！${loop.autoClimbTier ? '(自动升阶)' : ''}`,
+        now
+      ),
     };
   }
 

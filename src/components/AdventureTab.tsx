@@ -1,9 +1,11 @@
-import { Award, BookOpen, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { Award, BookOpen, Check, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
+import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
-import { POKEDEX } from '../data/pokedex';
+import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
+import { LEGENDARY_RAIDS } from '../data/raids';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
@@ -12,6 +14,7 @@ import {
   getCelebrityProgress,
   isCelebrityUnlocked,
 } from '../engine/celebrities';
+import { getTodayDateKey } from '../engine/missions';
 import { getMoonPhaseState } from '../engine/moonCycle';
 import {
   getActiveBerryLabel,
@@ -58,6 +61,10 @@ interface AdventureTabProps {
   onToggleAutoDexCruise?: () => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
   onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
+  onSwitchLegendaryRaidTier?: (raidId: string, tier: number) => void;
+  onToggleAutoClimbRaid?: () => void;
+  onOpenLastOfflineReport?: () => void;
+  onOpenEndgameTarget?: (target: 'legendary' | 'elite' | 'world_boss' | 'tower' | 'dex' | 'team') => void;
   onTapBattleAssist?: () => void;
 }
 
@@ -100,6 +107,10 @@ export function AdventureTab({
   onToggleAutoDexCruise,
   onToggleFarmLoopGym,
   onSetFarmLoopRaid,
+  onSwitchLegendaryRaidTier,
+  onToggleAutoClimbRaid,
+  onOpenLastOfflineReport,
+  onOpenEndgameTarget,
   onTapBattleAssist,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
@@ -264,6 +275,23 @@ export function AdventureTab({
       ? CELEBRITY_MAP[activeAssist.celebrityId]
       : undefined;
 
+  const evCleared = LEGENDARY_RAIDS.filter((r) => (state.raidTierCleared?.[r.id] ?? -1) >= 5).length;
+  const todayKey = getTodayDateKey();
+  const wbToday = state.worldBoss?.dateKey === todayKey ? state.worldBoss : null;
+  const worldBossStatus = wbToday
+    ? wbToday.caughtToday
+      ? '今日已收服'
+      : wbToday.shieldBroken
+        ? '破盾可抓!'
+        : `剩余${Math.max(0, 3 - wbToday.attacksUsedToday)}队`
+    : '剩余3队';
+  const towerBestFloor = state.battleTower.bestFloor;
+  const towerWeeklyBest = state.battleTower.weeklyBestFloor ?? 0;
+  const dexEntries = Object.values(state.pokedex);
+  const totalDexCount = dexEntries.filter((e) => e.caught).length;
+  const shinyDexCount = dexEntries.filter((e) => e.shinyCaught).length;
+  const supremeCount = state.collection.filter((m) => (m.supremeRank ?? 0) > 0).length;
+
   return (
     <div className="flex flex-col gap-2.5 p-3 pb-4">
       {/* 1. Location + Weather + Speed Strip */}
@@ -389,6 +417,15 @@ export function AdventureTab({
             >
               <Globe className="w-2.5 h-2.5" />
               交换({state.wonderTradeCharges ?? 5})
+            </button>
+          )}
+          {state.lastOfflineReport && onOpenLastOfflineReport && (
+            <button
+              type="button"
+              onClick={onOpenLastOfflineReport}
+              className="px-2 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-black active:scale-95"
+            >
+              📜 离线
             </button>
           )}
         </div>
@@ -518,6 +555,69 @@ export function AdventureTab({
           )}
         </div>
 
+        {/* Inline Legendary Raid Difficulty Strip */}
+        {battle?.kind === 'raid_legendary' && battle.raidId && (() => {
+          const raidId = battle.raidId;
+          const cleared = state.raidTierCleared?.[raidId] ?? -1;
+          const activeTier = battle.raidTier ?? 0;
+          const autoClimbOn = Boolean(state.farmLoopRaid?.autoClimbTier);
+          return (
+            <div className="mt-1.5 rounded-xl px-2 py-1.5 bg-black/45 border border-purple-400/35 flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-[9px]">
+                <span className="font-black text-purple-200 truncate">
+                  ⚡ 阶位切换（普通 → E-V✨）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleAutoClimbRaid?.()}
+                  disabled={!onToggleAutoClimbRaid}
+                  className={`px-1.5 py-0.5 rounded-md border text-[8.5px] font-black shrink-0 whitespace-nowrap active:scale-95 disabled:opacity-50 ${
+                    autoClimbOn
+                      ? 'bg-amber-400/25 border-amber-300/80 text-amber-100'
+                      : 'bg-slate-800/80 border-white/15 text-slate-300'
+                  }`}
+                >
+                  {`⬆ 自动升阶:${autoClimbOn ? '开' : '关'}`}
+                </button>
+              </div>
+              <div className="grid grid-cols-6 gap-1">
+                {RAID_TIER_CONFIG.map((t) => {
+                  const unlocked = t.tier === 0 || cleared >= t.tier - 1;
+                  const isCleared = t.tier <= cleared;
+                  const isActive = activeTier === t.tier;
+                  return (
+                    <button
+                      key={t.tier}
+                      type="button"
+                      disabled={!unlocked || !onSwitchLegendaryRaidTier}
+                      onClick={() => onSwitchLegendaryRaidTier?.(raidId, t.tier)}
+                      title={
+                        !unlocked
+                          ? `需先通关 ${RAID_TIER_CONFIG[t.tier - 1]?.label ?? '上一阶'}`
+                          : `切换至 ${t.label}`
+                      }
+                      className={`px-0.5 py-1 rounded-lg border text-[8.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap leading-none transition active:scale-95 ${
+                        isActive
+                          ? t.tier === 5
+                            ? 'bg-amber-400/30 border-amber-300 text-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.3)]'
+                            : 'bg-purple-500/35 border-purple-300 text-purple-50 shadow-[0_0_8px_rgba(168,85,247,0.3)]'
+                          : unlocked
+                            ? 'bg-slate-900/75 border-white/15 text-slate-200 hover:border-purple-300/50'
+                            : 'bg-slate-950/60 border-white/5 text-slate-500 opacity-40 cursor-not-allowed'
+                      }`}
+                    >
+                      <span>{t.shortLabel}</span>
+                      {isCleared && (
+                        <Check className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Active Raid Farm Loop Pill */}
         {state.farmLoopRaid && (
           <button
@@ -526,7 +626,9 @@ export function AdventureTab({
             className="mt-1.5 w-full px-2 py-1 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-rose-500/20 border border-amber-300/55 text-[9.5px] font-black text-amber-100 flex items-center justify-center gap-1 active:scale-[0.99]"
           >
             <span className="truncate">
-              🔁 团战连刷中（免费无限）· 停止
+              {state.farmLoopRaid.autoClimbTier
+                ? '🔁 团战连刷中（自动升阶）· 停止'
+                : '🔁 团战连刷中（免费无限）· 停止'}
             </span>
           </button>
         )}
@@ -1014,6 +1116,89 @@ export function AdventureTab({
                 挑战
               </button>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* 3b. Endgame Progress Hub (after all Gyms & Leagues are conquered) */}
+      {!nextGym && (
+        <section className="poke-card-active rounded-2xl p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-amber-200">
+              <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>🏆 全联盟制霸 · 终局进度指南</span>
+            </div>
+            <span className="text-[9px] text-amber-100/75 font-bold shrink-0">点击直达</span>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('legendary')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-purple-400/30 hover:border-purple-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">✨ 传说 E-V 闪光</span>
+              <span className="text-[10.5px] font-black text-purple-200 tabular-nums truncate">
+                {evCleared}/{LEGENDARY_RAIDS.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('elite')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-amber-400/30 hover:border-amber-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">👑 终局精英试炼</span>
+              <span className="text-[10.5px] font-black text-amber-200 tabular-nums truncate">
+                {state.elite.clearedChallengeIds.length}/{ELITE_CHALLENGES.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('world_boss')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-indigo-400/30 hover:border-indigo-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">🌌 每日世界Boss</span>
+              <span
+                className={`text-[10.5px] font-black tabular-nums truncate ${
+                  wbToday?.shieldBroken && !wbToday.caughtToday
+                    ? 'text-amber-300'
+                    : wbToday?.caughtToday
+                      ? 'text-emerald-300'
+                      : 'text-indigo-200'
+                }`}
+              >
+                {worldBossStatus}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('tower')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-sky-400/30 hover:border-sky-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">🗼 每周对战塔</span>
+              <span className="text-[10px] font-black text-sky-200 tabular-nums truncate">
+                本周{towerWeeklyBest}/200 · 最高{towerBestFloor}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('dex')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-emerald-400/30 hover:border-emerald-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">📖 全国图鉴</span>
+              <span className="text-[10px] font-black text-emerald-200 tabular-nums truncate">
+                {totalDexCount}/{POKEDEX_LIST.length} (✨{shinyDexCount})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEndgameTarget?.('team')}
+              className="rounded-xl px-2 py-1.5 bg-black/35 border border-cyan-400/30 hover:border-cyan-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
+            >
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">💠 至尊 Lv.100</span>
+              <span className="text-[10px] font-black text-cyan-200 tabular-nums truncate">
+                {supremeCount}只已突破 ({state.supremeGems}💠)
+              </span>
+            </button>
           </div>
         </section>
       )}

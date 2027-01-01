@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureTab } from './components/AdventureTab';
 import { MapTab } from './components/MapTab';
 import { MissionsModal, type MissionViewItem } from './components/MissionsModal';
+import { PokemonSprite } from './components/PokemonSprite';
 import { RaidsTab } from './components/RaidsTab';
 import { ShopDexTab, type ShopSubTab } from './components/ShopDexTab';
 import { StarterPickerModal } from './components/StarterPickerModal';
@@ -99,6 +100,7 @@ import {
 import {
   abandonPausedShiny,
   computeOfflineProgress,
+  pushLog,
   resetBattleTelemetry,
   startGymBattle,
   startLegendaryRaid,
@@ -162,10 +164,77 @@ export default function App() {
   const [trainerCardOpen, setTrainerCardOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [raidJumpTarget, setRaidJumpTarget] = useState<RaidJumpTarget | null>(null);
+  const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
 
   const openRaidsWithTarget = (target?: RaidJumpTarget) => {
     setRaidJumpTarget(target ?? null);
     setActiveTab('raids');
+  };
+
+  const handleSwitchLegendaryRaidTier = (raidId: string, tier: number) => {
+    const clampedTier = Math.max(0, Math.min(5, Math.floor(tier)));
+    setSelectedTierByRaid((prev) => ({ ...prev, [raidId]: clampedTier }));
+    setState((prev) => {
+      const nextPrev: GameState =
+        prev.farmLoopRaid?.kind === 'raid_legendary' && prev.farmLoopRaid.raidId === raidId
+          ? { ...prev, farmLoopRaid: { ...prev.farmLoopRaid, tier: clampedTier } }
+          : prev;
+      return startLegendaryRaid(nextPrev, raidId, Math.random, Date.now(), clampedTier);
+    });
+  };
+
+  const handleToggleAutoClimbRaid = () => {
+    setState((prev) => {
+      if (prev.battle?.kind !== 'raid_legendary' || !prev.battle.raidId) return prev;
+      const raidId = prev.battle.raidId;
+      const curTier = prev.battle.raidTier ?? 0;
+      const isSameLoop =
+        prev.farmLoopRaid?.kind === 'raid_legendary' && prev.farmLoopRaid.raidId === raidId;
+      const nextAuto = isSameLoop ? !prev.farmLoopRaid!.autoClimbTier : true;
+      const nextLoop = isSameLoop
+        ? {
+            ...prev.farmLoopRaid!,
+            tier: prev.battle.raidTier ?? prev.farmLoopRaid!.tier ?? 0,
+            autoClimbTier: nextAuto,
+          }
+        : {
+            kind: 'raid_legendary' as const,
+            raidId,
+            tier: curTier,
+            autoClimbTier: true,
+          };
+      return {
+        ...prev,
+        farmLoopRaid: nextLoop,
+        logs: pushLog(
+          prev.logs,
+          'raid',
+          nextAuto
+            ? '⬆ 已开启团战自动升阶连刷（通关自动挑战下一阶）'
+            : '⏸ 已关闭团战自动升阶（保持当前阶连刷）'
+        ),
+      };
+    });
+  };
+
+  const handleOpenLastOfflineReport = () => {
+    setState((prev) =>
+      prev.lastOfflineReport ? { ...prev, pendingOfflineReport: prev.lastOfflineReport } : prev
+    );
+  };
+
+  const handleOpenEndgameTarget = (
+    target: 'legendary' | 'elite' | 'world_boss' | 'tower' | 'dex' | 'team'
+  ) => {
+    if (target === 'dex') {
+      setShopSubTab('dex');
+      setActiveTab('shop');
+    } else if (target === 'team') {
+      setTeamSubTab('team');
+      setActiveTab('team');
+    } else {
+      openRaidsWithTarget({ tab: target });
+    }
   };
 
   // Multi-mirror GitHub OTA auto-update state
@@ -177,6 +246,10 @@ export default function App() {
   const stateRef = useRef(state);
   stateRef.current = state;
   const lastTickRef = useRef<number>(Date.now());
+  const hiddenAtRef = useRef<number | null>(null);
+  const isHiddenRef = useRef<boolean>(
+    typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  );
   const starterOpenRef = useRef(state.starterChosen === false);
   starterOpenRef.current = state.starterChosen === false;
 
@@ -242,9 +315,10 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 120ms Smooth Idle Simulation Loop (pauses while picking starter)
+  // 120ms Smooth Idle Simulation Loop (pauses while picking starter or in background)
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (isHiddenRef.current || document.visibilityState === 'hidden') return;
       const now = Date.now();
       const rawDelta = now - lastTickRef.current;
       lastTickRef.current = now;
@@ -306,18 +380,55 @@ export default function App() {
     };
   }, [state]);
 
-  // Auto-save every 4s & on hide
+  // Auto-save every 4s & Android background/resume offline settlement
   useEffect(() => {
-    const saver = window.setInterval(() => saveGameState(stateRef.current), 4000);
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') saveGameState(stateRef.current);
+    const settleOfflineIfNeeded = () => {
+      const now = Date.now();
+      const anchor = hiddenAtRef.current ?? lastTickRef.current ?? stateRef.current.lastTickAt;
+      const awayMs = now - anchor;
+      hiddenAtRef.current = null;
+      lastTickRef.current = now;
+      if (!starterOpenRef.current && awayMs >= 30_000) {
+        setState((prev) => computeOfflineProgress(prev, awayMs / 1000, Math.random, now)?.nextState ?? prev);
+      }
     };
+
+    const saver = window.setInterval(() => {
+      if (isHiddenRef.current || document.visibilityState === 'hidden') return;
+      saveGameState(stateRef.current);
+    }, 4000);
+
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        isHiddenRef.current = true;
+        const now = Date.now();
+        hiddenAtRef.current = now;
+        saveGameState({ ...stateRef.current, lastTickAt: now });
+      } else {
+        isHiddenRef.current = false;
+        settleOfflineIfNeeded();
+      }
+    };
+
+    const onResume = () => {
+      if (
+        !isHiddenRef.current &&
+        (hiddenAtRef.current !== null || Date.now() - lastTickRef.current >= 30_000)
+      ) {
+        settleOfflineIfNeeded();
+      }
+    };
+
     const onUnload = () => saveGameState(stateRef.current);
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onResume);
+    window.addEventListener('pageshow', onResume);
     window.addEventListener('beforeunload', onUnload);
     return () => {
       window.clearInterval(saver);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onResume);
+      window.removeEventListener('pageshow', onResume);
       window.removeEventListener('beforeunload', onUnload);
     };
   }, []);
@@ -733,6 +844,10 @@ export default function App() {
               onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
               onSetFarmLoopRaid={(loop) => setState((prev) => setFarmLoopRaid(prev, loop))}
               onTapBattleAssist={() => setState((prev) => tapBattleAssist(prev).state)}
+              onSwitchLegendaryRaidTier={handleSwitchLegendaryRaidTier}
+              onToggleAutoClimbRaid={handleToggleAutoClimbRaid}
+              onOpenLastOfflineReport={handleOpenLastOfflineReport}
+              onOpenEndgameTarget={handleOpenEndgameTarget}
             />
           )}
 
@@ -826,8 +941,14 @@ export default function App() {
           {activeTab === 'raids' && (
             <RaidsTab
               state={state}
+              selectedTierByRaid={selectedTierByRaid}
+              onSelectRaidTier={(raidId, tier) =>
+                setSelectedTierByRaid((prev) => ({ ...prev, [raidId]: tier }))
+              }
               onStartLegendaryRaid={(rid, tier) => {
-                setState((prev) => startLegendaryRaid(prev, rid, Math.random, Date.now(), tier ?? 0));
+                const nextTier = tier ?? 0;
+                setSelectedTierByRaid((prev) => ({ ...prev, [rid]: nextTier }));
+                setState((prev) => startLegendaryRaid(prev, rid, Math.random, Date.now(), nextTier));
                 setActiveTab('adventure');
               }}
               onStartMegaRaid={(rid) => {
@@ -1018,49 +1139,188 @@ export default function App() {
         )}
 
         {/* 8-Hour Offline Report Modal */}
-        {state.pendingOfflineReport && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="w-full max-w-[352px] poke-card-active rounded-2xl p-4">
-              <div className="text-sm font-black text-amber-200">🌙 离线冒险收获汇报</div>
-              <div className="mt-1 text-[11px] text-slate-300">
-                离线挂机 {Math.floor(state.pendingOfflineReport.elapsedSec / 60)} 分钟（最高 8 小时）
-              </div>
-              <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
-                <div className="p-2 rounded-xl bg-black/40">
-                  <div className="text-slate-400 text-[9.5px]">自动连胜</div>
-                  <div className="font-black text-white">{state.pendingOfflineReport.battlesWon} 场</div>
+        {state.pendingOfflineReport && (() => {
+          const report = state.pendingOfflineReport;
+          const elapsedText =
+            report.elapsedSec < 60
+              ? '<1分钟'
+              : report.elapsedSec >= 3600
+                ? `${Math.floor(report.elapsedSec / 3600)}小时${Math.floor((report.elapsedSec % 3600) / 60)}分钟`
+                : `${Math.floor(report.elapsedSec / 60)}分钟`;
+          const productionPills: Array<{ label: string; value: string; cls: string }> = [];
+          if ((report.daycareCandies ?? 0) > 0) {
+            productionPills.push({
+              label: '培育屋糖果',
+              value: `+${report.daycareCandies}`,
+              cls: 'bg-pink-500/18 border-pink-400/45 text-pink-200',
+            });
+          }
+          if ((report.factoryCandies ?? 0) > 0) {
+            productionPills.push({
+              label: '糖果工厂',
+              value: `+${report.factoryCandies}`,
+              cls: 'bg-cyan-500/18 border-cyan-400/45 text-cyan-200',
+            });
+          }
+          if ((report.eggsGained ?? 0) > 0) {
+            productionPills.push({
+              label: '新产蛋',
+              value: `+${report.eggsGained}`,
+              cls: 'bg-amber-500/18 border-amber-400/45 text-amber-200',
+            });
+          }
+          if ((report.expeditionsReady ?? 0) > 0) {
+            productionPills.push({
+              label: '地下远征可领',
+              value: `${report.expeditionsReady}组`,
+              cls: 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200',
+            });
+          }
+          const caughtSpecies = report.caughtSpecies ?? [];
+          const levelUps = report.partyLevelUps ?? [];
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <div className="w-full max-w-[360px] max-h-[84vh] overflow-y-auto poke-scroll poke-card-active rounded-2xl p-4">
+                <div className="text-sm font-black text-amber-200">🌙 离线冒险收获汇报</div>
+                <div className="mt-1 text-[11px] text-slate-300">
+                  离线挂机 {elapsedText}（最高 8 小时）
                 </div>
-                <div className="p-2 rounded-xl bg-black/40">
-                  <div className="text-slate-400 text-[9.5px]">成功抓宠</div>
-                  <div className="font-black text-emerald-300">
-                    {state.pendingOfflineReport.caughtCount} 只
-                    {state.pendingOfflineReport.shiniesFound > 0 && ` (✨${state.pendingOfflineReport.shiniesFound})`}
+                {report.modeLabel && (
+                  <div className="mt-1 inline-block px-2 py-0.5 rounded-lg bg-sky-500/18 border border-sky-400/40 text-[10px] font-bold text-sky-200">
+                    {report.modeLabel}
+                  </div>
+                )}
+
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/6">
+                    <div className="text-slate-400 text-[9.5px]">自动连胜</div>
+                    <div className="font-black text-white">{report.battlesWon.toLocaleString()} 场</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/6">
+                    <div className="text-slate-400 text-[9.5px]">成功抓宠</div>
+                    <div className="font-black text-emerald-300 leading-tight">
+                      {report.caughtCount.toLocaleString()} 只
+                      {report.newDexCount > 0 && (
+                        <span className="ml-1 text-[9.5px] text-sky-300">+{report.newDexCount}新</span>
+                      )}
+                      {report.shiniesFound > 0 && (
+                        <span className="ml-1 text-[9.5px] text-amber-300">✨{report.shiniesFound}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/6">
+                    <div className="text-slate-400 text-[9.5px]">获得金币</div>
+                    <div className="font-black text-amber-300">+{report.coinsGained.toLocaleString()}</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/40 border border-white/6">
+                    <div className="text-slate-400 text-[9.5px]">获得星尘</div>
+                    <div className="font-black text-purple-300">+{report.stardustGained.toLocaleString()}</div>
                   </div>
                 </div>
-                <div className="p-2 rounded-xl bg-black/40">
-                  <div className="text-slate-400 text-[9.5px]">获得金币</div>
-                  <div className="font-black text-amber-300">+{state.pendingOfflineReport.coinsGained.toLocaleString()}</div>
+
+                <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-black/35 border border-sky-400/25 flex items-center justify-between text-[10.5px] tabular-nums">
+                  <span className="text-slate-300 font-bold">队伍每人获得经验</span>
+                  <span className="font-black text-sky-300">+{report.expPerParty.toLocaleString()} EXP</span>
                 </div>
-                <div className="p-2 rounded-xl bg-black/40">
-                  <div className="text-slate-400 text-[9.5px]">获得星尘</div>
-                  <div className="font-black text-purple-300">+{state.pendingOfflineReport.stardustGained}</div>
-                </div>
+
+                {levelUps.length > 0 && (
+                  <div className="mt-2.5">
+                    <div className="text-[10px] font-black text-emerald-200 mb-1">⬆️ 队伍升级</div>
+                    <div className="flex flex-wrap gap-1">
+                      {levelUps.map((lv, idx) => (
+                        <div
+                          key={`${lv.speciesId}_${idx}`}
+                          className="pl-1 pr-2 py-0.5 rounded-full bg-emerald-500/16 border border-emerald-400/40 flex items-center gap-1 text-[9.5px] font-bold text-emerald-100 tabular-nums"
+                        >
+                          <PokemonSprite speciesId={lv.speciesId} size={20} />
+                          <span>{lv.name}</span>
+                          <span className="text-amber-300">
+                            Lv.{lv.fromLv}→{lv.toLv}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {productionPills.length > 0 && (
+                  <div className="mt-2.5">
+                    <div className="text-[10px] font-black text-purple-200 mb-1">🏭 挂机产线收获</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {productionPills.map((pill) => (
+                        <span
+                          key={pill.label}
+                          className={`px-2 py-1 rounded-lg border text-[9.5px] font-bold tabular-nums ${pill.cls}`}
+                        >
+                          {pill.label} <strong className="font-black">{pill.value}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {caughtSpecies.length > 0 ? (
+                  <div className="mt-2.5">
+                    <div className="text-[10px] font-black text-amber-200 mb-1.5">
+                      🎁 捕获宝可梦明细
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {caughtSpecies.map((item) => (
+                        <div
+                          key={item.speciesId}
+                          className={`relative p-1 rounded-xl border flex flex-col items-center text-center min-w-0 ${
+                            item.shinyCount > 0
+                              ? 'bg-amber-500/14 border-amber-400/50'
+                              : item.isNew
+                                ? 'bg-sky-500/12 border-sky-400/45'
+                                : 'bg-black/40 border-white/10'
+                          }`}
+                        >
+                          {item.isNew && (
+                            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-sky-400 text-slate-950 text-[7px] font-black leading-tight">
+                              NEW
+                            </span>
+                          )}
+                          {item.shinyCount > 0 && (
+                            <span className="absolute top-0.5 right-0.5 text-[9px] leading-none">
+                              ✨
+                            </span>
+                          )}
+                          <PokemonSprite
+                            speciesId={item.speciesId}
+                            shiny={item.shinyCount > 0}
+                            size={36}
+                          />
+                          <div className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">
+                            {item.name}
+                          </div>
+                          <div className="text-[8.5px] font-black text-amber-300 tabular-nums leading-tight">
+                            ×{item.count}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  report.notableNames.length > 0 && (
+                    <div className="mt-2.5 text-[10.5px] text-amber-100">
+                      亮点收获：{report.notableNames.join(' · ')}
+                    </div>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setState((prev) => ({ ...prev, pendingOfflineReport: null }))}
+                  className="mt-3 w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-xs font-black active:scale-95"
+                >
+                  全部收下继续冒险
+                </button>
               </div>
-              {state.pendingOfflineReport.notableNames.length > 0 && (
-                <div className="mt-2 text-[10.5px] text-amber-100">
-                  亮点收获：{state.pendingOfflineReport.notableNames.join(' · ')}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setState((prev) => ({ ...prev, pendingOfflineReport: null }))}
-                className="mt-3 w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-xs font-black active:scale-95"
-              >
-                全部收下继续冒险
-              </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

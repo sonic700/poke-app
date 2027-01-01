@@ -103,7 +103,7 @@ export interface OwnedPokemon {
 }
 
 export interface RaidJumpTarget {
-  tab: 'legendary' | 'mega' | 'world_boss';
+  tab: 'legendary' | 'mega' | 'world_boss' | 'tower' | 'elite';
   raidId?: string;
   megaId?: string;
 }
@@ -145,6 +145,7 @@ export interface FarmLoopRaid {
   kind: 'raid_legendary' | 'raid_mega' | 'raid_shiny';
   raidId: string;
   tier?: number;
+  autoClimbTier?: boolean;
 }
 
 export interface ActiveBattle {
@@ -208,6 +209,25 @@ export interface OfflineReport {
   stardustGained: number;
   expPerParty: number;
   notableNames: string[];
+  modeLabel?: string;
+  caughtSpecies?: Array<{
+    speciesId: number;
+    name: string;
+    count: number;
+    shinyCount: number;
+    isNew: boolean;
+  }>;
+  partyLevelUps?: Array<{
+    speciesId: number;
+    name: string;
+    fromLv: number;
+    toLv: number;
+  }>;
+  daycareCandies?: number;
+  factoryCandies?: number;
+  eggsGained?: number;
+  expeditionsReady?: number;
+  settledAt?: number;
 }
 
 export interface AutoCatchSettings {
@@ -537,6 +557,7 @@ export interface GameState {
 
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
+  lastOfflineReport?: OfflineReport | null;
   soundEnabled: boolean;
   soundVolume: number;
 }

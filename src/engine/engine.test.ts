@@ -2178,4 +2178,96 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(SPRITE_SHEETS.regions.alola.endId).toBe(809);
     expect(createInitialGameState(1000).weatherByRegion.alola).toBe('clear');
   });
+
+  it('enriches OfflineReport with modeLabel, caughtSpecies, partyLevelUps, candy sources, settledAt, and persists lastOfflineReport', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: [
+        ...s.collection.map((m) => ({ ...m, level: 5 })),
+        {
+          uid: 'off_dc_shiny',
+          speciesId: 25,
+          level: 20,
+          exp: 0,
+          shiny: true,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+      daycare: {
+        ...s.daycare,
+        slotUids: ['off_dc_shiny'],
+      },
+      underground: {
+        ...s.underground,
+        expeditions: [
+          {
+            id: 'exp_test_1',
+            routeId: 'kanto_r1',
+            partyUids: [],
+            startedAt: 1000,
+            durationMs: 60_000,
+            elapsedMs: 0,
+            completed: false,
+          },
+        ],
+      },
+    };
+
+    const now = 123_456;
+    const off = computeOfflineProgress(s, 3600, () => 0.1, now)!;
+    expect(off).not.toBeNull();
+    expect(off.report.modeLabel).toContain('·');
+    expect(off.report.settledAt).toBe(now);
+    expect(off.report.caughtSpecies?.length).toBeGreaterThan(0);
+    expect(off.report.caughtSpecies!.length).toBeLessThanOrEqual(12);
+    expect(off.report.partyLevelUps?.length).toBeGreaterThan(0);
+    expect(off.report.partyLevelUps![0].toLv).toBeGreaterThan(off.report.partyLevelUps![0].fromLv);
+    expect(off.report.factoryCandies).toBeGreaterThan(0);
+    expect(off.report.daycareCandies).toBeGreaterThan(0);
+    expect(off.report.expeditionsReady).toBe(1);
+    expect(off.nextState.pendingOfflineReport).toEqual(off.report);
+    expect(off.nextState.lastOfflineReport).toEqual(off.report);
+  });
+
+  it('auto-climbs Legendary Raid tier from 0 to 1 when FarmLoopRaid.autoClimbTier is enabled', () => {
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      collection: s.collection.map((m) => ({ ...m, level: 100, stars: 10 })),
+    };
+
+    s = setFarmLoopRaid(
+      s,
+      { kind: 'raid_legendary', raidId: 'raid_articuno', tier: 0, autoClimbTier: true },
+      () => 0.5,
+      2000
+    );
+    expect(s.battle?.kind).toBe('raid_legendary');
+    expect(s.battle?.raidTier).toBe(0);
+    expect(s.farmLoopRaid?.autoClimbTier).toBe(true);
+    expect(s.logs[0]?.text).toContain('(自动升阶)');
+
+    // Step through battle defeat + capture phase completion until next raid launches
+    const firstBattleId = s.battle!.id;
+    let t = 2250;
+    for (let i = 0; i < 200; i++) {
+      s = stepGameState(s, 250, () => 0.05, t);
+      t += 250;
+      if (s.battle?.id !== firstBattleId && s.battle?.kind === 'raid_legendary') {
+        break;
+      }
+    }
+
+    expect(s.raidTierCleared?.raid_articuno).toBeGreaterThanOrEqual(0);
+    expect(s.farmLoopRaid?.tier).toBe(1);
+    expect(s.battle?.kind).toBe('raid_legendary');
+    expect(s.battle?.raidTier).toBe(1);
+    expect(s.logs.some((l) => l.text.includes('自动升阶连刷'))).toBe(true);
+  });
 });

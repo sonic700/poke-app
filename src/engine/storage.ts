@@ -208,6 +208,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       },
     ],
     pendingOfflineReport: null,
+    lastOfflineReport: null,
     soundEnabled: true,
     soundVolume: 0.7,
   };
@@ -432,6 +433,7 @@ export function loadGameState(): GameState {
           ? Math.max(0, Math.min(1, parsed.soundVolume))
           : 0.7,
       pendingOfflineReport: null,
+      lastOfflineReport: parsed.lastOfflineReport ?? null,
     };
     if (!merged.battle) merged.battle = spawnWildBattle(merged);
     return merged;
@@ -654,6 +656,7 @@ export function importSaveCode(code: string): GameState | null {
           ? Math.max(0, Math.min(1, parsed.soundVolume))
           : 0.7,
       pendingOfflineReport: null,
+      lastOfflineReport: parsed.lastOfflineReport ?? null,
     };
     merged.battle = spawnWildBattle(merged);
     return merged;

@@ -23,6 +23,8 @@ import { WorldBossPanel } from './WorldBossPanel';
 
 interface RaidsTabProps {
   state: GameState;
+  selectedTierByRaid?: Record<string, number>;
+  onSelectRaidTier?: (raidId: string, tier: number) => void;
   onStartLegendaryRaid: (raidId: string, tier?: number) => void;
   onStartMegaRaid: (raidId: string) => void;
   onStartShinyRaid?: (raidId: string) => void;
@@ -70,6 +72,8 @@ const REGION_FILTERS: Array<{ id: RegionId; label: string }> = [
 
 export function RaidsTab({
   state,
+  selectedTierByRaid,
+  onSelectRaidTier,
   onStartLegendaryRaid,
   onStartMegaRaid,
   onStartShinyRaid,
@@ -90,7 +94,15 @@ export function RaidsTab({
   const [tab, setTab] = useState<'legendary' | 'mega' | 'world_boss' | 'tower' | 'elite'>('legendary');
   const [legFilter, setLegFilter] = useState<'leg_mega' | 'special_form' | 'all' | RegionId>('all');
   const [megaFilter, setMegaFilter] = useState<'all' | 'ready' | 'missing'>('all');
-  const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
+  const [localTierByRaid, setLocalTierByRaid] = useState<Record<string, number>>({});
+  const tierMap = selectedTierByRaid ?? localTierByRaid;
+  const handleSelectTier = (raidId: string, tier: number) => {
+    if (onSelectRaidTier) {
+      onSelectRaidTier(raidId, tier);
+    } else {
+      setLocalTierByRaid((prev) => ({ ...prev, [raidId]: tier }));
+    }
+  };
   const [highlightedRaidId, setHighlightedRaidId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
@@ -159,6 +171,9 @@ export function RaidsTab({
       if (found) {
         jumpToLegendaryRaid(found);
       }
+      onConsumeJumpTarget?.();
+    } else if (jumpTarget.tab === 'elite' || jumpTarget.tab === 'tower') {
+      setTab(jumpTarget.tab);
       onConsumeJumpTarget?.();
     }
   }, [jumpTarget, onConsumeJumpTarget]);
@@ -518,12 +533,12 @@ export function RaidsTab({
               { isRaid: true }
             );
             const cleared = state.raidTierCleared?.[raid.id] ?? -1;
-            const selectedTier = selectedTierByRaid[raid.id] ?? 0;
+            const selectedTier = tierMap[raid.id] ?? Math.min(5, Math.max(0, cleared + 1));
             const canFight = unlocked && partyRule.ok;
             const isLoopingThis =
               activeLoop?.kind === 'raid_legendary' &&
               activeLoop.raidId === raid.id &&
-              (activeLoop.tier ?? 0) === selectedTier;
+              ((activeLoop.tier ?? 0) === selectedTier || Boolean(activeLoop.autoClimbTier));
             const types = mega ? mega.types : specialForm ? specialForm.types : sp.types;
             const isDailyReward = raid.id === dailyFeatured.legendaryRaidId;
             const isDailyShiny = raid.id === dailyFeatured.shinyBoostRaidId;
@@ -635,9 +650,7 @@ export function RaidsTab({
                             key={t.tier}
                             type="button"
                             disabled={tierLocked}
-                            onClick={() =>
-                              setSelectedTierByRaid((prev) => ({ ...prev, [raid.id]: t.tier }))
-                            }
+                            onClick={() => handleSelectTier(raid.id, t.tier)}
                             className={`py-1 px-0.5 rounded-lg border text-[8.5px] font-black flex items-center justify-center gap-0.5 transition tabular-nums ${
                               isSel
                                 ? t.tier === 5
@@ -670,7 +683,7 @@ export function RaidsTab({
                         +{raid.rewardCoins}金 · +{raid.rewardStardust}星尘
                         {raid.rewardSupremeGems > 0 && ` · +${raid.rewardSupremeGems}💠`}
                       </div>
-                      <div className="flex items-center gap-1 shrink-0 ml-auto">
+                      <div className="flex items-center gap-1 flex-wrap justify-end shrink-0 ml-auto">
                         <button
                           type="button"
                           disabled={!canFight}
@@ -702,24 +715,47 @@ export function RaidsTab({
                               ⏹ 停刷
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={!canFight}
-                              onClick={() =>
-                                onSetFarmLoopRaid({
-                                  kind: 'raid_legendary',
-                                  raidId: raid.id,
-                                  tier: selectedTier,
-                                })
-                              }
-                              className={`px-2 py-1.5 rounded-xl border text-[10px] font-black shrink-0 active:scale-95 ${
-                                canFight
-                                  ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
-                                  : 'bg-white/5 border-white/10 text-slate-500'
-                              }`}
-                            >
-                              🔁 连刷
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={!canFight}
+                                onClick={() =>
+                                  onSetFarmLoopRaid({
+                                    kind: 'raid_legendary',
+                                    raidId: raid.id,
+                                    tier: selectedTier,
+                                  })
+                                }
+                                className={`px-2 py-1.5 rounded-xl border text-[10px] font-black shrink-0 active:scale-95 ${
+                                  canFight
+                                    ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
+                                    : 'bg-white/5 border-white/10 text-slate-500'
+                                }`}
+                              >
+                                🔁 连刷
+                              </button>
+                              {cleared < 5 && (
+                                <button
+                                  type="button"
+                                  disabled={!canFight}
+                                  onClick={() =>
+                                    onSetFarmLoopRaid({
+                                      kind: 'raid_legendary',
+                                      raidId: raid.id,
+                                      tier: selectedTier,
+                                      autoClimbTier: true,
+                                    })
+                                  }
+                                  className={`px-2 py-1.5 rounded-xl border text-[9.5px] font-black shrink-0 active:scale-95 ${
+                                    canFight
+                                      ? 'bg-purple-500/24 border-purple-400/60 text-purple-100'
+                                      : 'bg-white/5 border-white/10 text-slate-500'
+                                  }`}
+                                >
+                                  ⬆ 升阶连刷
+                                </button>
+                              )}
+                            </>
                           ))}
                       </div>
                     </div>
