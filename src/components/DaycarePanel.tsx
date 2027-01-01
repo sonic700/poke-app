@@ -4,6 +4,7 @@ import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   DAYCARE_EGG_BATTLES,
+  DAYCARE_MAX_QUEUE,
   DAYCARE_MAX_SLOTS,
   DAYCARE_MYTHICAL_HELPER_IDS,
   DAYCARE_SLOT_UNLOCK_COSTS,
@@ -29,6 +30,15 @@ interface DaycarePanelProps {
   onClaimManaphyQuest?: () => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
+  onAutoFillDaycare?: () => void;
+  onToggleDaycareAutoHatch?: () => void;
+  onToggleDaycareAutoFill?: () => void;
+  onCycleDaycareRotateMode?: () => void;
+  onToggleDaycareQueue?: (uid: string) => void;
+  onMoveDaycareQueueItem?: (uid: string, dir: -1 | 1) => void;
+  onSmartFillDaycareQueue?: () => void;
+  onClearDaycareQueue?: () => void;
+  onHatchAllReadyEggs?: () => void;
 }
 
 function formatCandyRate(intervalMs: number): string {
@@ -156,10 +166,20 @@ export function DaycarePanel({
   onClaimManaphyQuest,
   onBuyEgg,
   onHatchEgg,
+  onAutoFillDaycare,
+  onToggleDaycareAutoHatch,
+  onToggleDaycareAutoFill,
+  onCycleDaycareRotateMode,
+  onToggleDaycareQueue,
+  onMoveDaycareQueueItem,
+  onSmartFillDaycareQueue,
+  onClearDaycareQueue,
+  onHatchAllReadyEggs,
 }: DaycarePanelProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dittoPickerOpen, setDittoPickerOpen] = useState(false);
   const [helperPickerOpen, setHelperPickerOpen] = useState(false);
+  const [queuePickerOpen, setQueuePickerOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'level' | 'dex'>('level');
   const [lastHatched, setLastHatched] = useState<HatchResult | null>(null);
 
@@ -167,6 +187,10 @@ export function DaycarePanel({
     slotUids: [],
     dittoUid: null,
     helperUids: [],
+    queueUids: [],
+    autoFillSlots: false,
+    autoHatchEggs: false,
+    rotateMode: 'none' as const,
     eggProgressBattles: 0,
     eggs: [],
     totalHatched: 0,
@@ -176,6 +200,17 @@ export function DaycarePanel({
   const slotSet = useMemo(() => new Set(daycare.slotUids), [daycare.slotUids]);
   const helperUids = useMemo(() => daycare.helperUids ?? [], [daycare.helperUids]);
   const helperSet = useMemo(() => new Set(helperUids), [helperUids]);
+  const queueUids = useMemo(() => daycare.queueUids ?? [], [daycare.queueUids]);
+  const queueSet = useMemo(() => new Set(queueUids), [queueUids]);
+  const autoHatchEggs = Boolean(daycare.autoHatchEggs);
+  const autoFillSlots = Boolean(daycare.autoFillSlots);
+  const rotateMode = daycare.rotateMode ?? 'none';
+  const rotateLabel =
+    rotateMode === 'on_cap_or_max_star'
+      ? '满级满星'
+      : rotateMode === 'every_3_eggs'
+        ? '每3蛋'
+        : '关';
   const mythicalIdSet = useMemo(
     () => new Set<number>(DAYCARE_MYTHICAL_HELPER_IDS),
     []
@@ -184,6 +219,40 @@ export function DaycarePanel({
   const monByUid = useMemo(
     () => new Map(state.collection.map((p) => [p.uid, p])),
     [state.collection]
+  );
+
+  const queuedMons = useMemo(
+    () =>
+      queueUids
+        .map((id) => monByUid.get(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+    [queueUids, monByUid]
+  );
+
+  const eligibleQueueMons = useMemo(
+    () =>
+      state.collection
+        .filter(
+          (p) =>
+            !partySet.has(p.uid) &&
+            !slotSet.has(p.uid) &&
+            p.uid !== daycare.dittoUid &&
+            !helperSet.has(p.uid) &&
+            !p.megaId
+        )
+        .sort((a, b) => {
+          const qDiff = Number(queueSet.has(b.uid)) - Number(queueSet.has(a.uid));
+          if (qDiff !== 0) return qDiff;
+          const shinyDiff = Number(Boolean(b.shiny)) - Number(Boolean(a.shiny));
+          if (shinyDiff !== 0) return shinyDiff;
+          return b.level - a.level || a.speciesId - b.speciesId;
+        }),
+    [state.collection, partySet, slotSet, daycare.dittoUid, helperSet, queueSet]
+  );
+
+  const readyEggsCount = useMemo(
+    () => daycare.eggs.filter((e) => e.steps >= e.stepsRequired).length,
+    [daycare.eggs]
   );
 
   const slottedMons = useMemo(
@@ -323,6 +392,227 @@ export function DaycarePanel({
             <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/18 border border-amber-400/45 text-[9px] font-black text-amber-200">
               <Sparkles className="w-2.5 h-2.5" />
               闪光亲代加成：普通蛋闪率提升至 1/12
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 1.2 Auto-Management & Breeding Queue Card */}
+      <section className="rounded-2xl p-2.5 border border-amber-400/45 bg-gradient-to-br from-amber-950/35 via-slate-900/95 to-emerald-950/30 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[11px] font-black text-amber-200 truncate">
+            ⚡ 自动托管与培育队列
+          </div>
+          <span className="text-[9px] font-bold text-slate-400 tabular-nums shrink-0">
+            队列 {queueUids.length}/{DAYCARE_MAX_QUEUE}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            disabled={!onToggleDaycareAutoHatch}
+            onClick={() => onToggleDaycareAutoHatch?.()}
+            className={`py-1.5 px-1 rounded-xl border text-[9.5px] font-black transition active:scale-95 disabled:opacity-45 truncate ${
+              autoHatchEggs
+                ? 'bg-emerald-500/22 border-emerald-400/60 text-emerald-100'
+                : 'bg-black/35 border-white/12 text-slate-300'
+            }`}
+          >
+            {`🥚 自动孵化:${autoHatchEggs ? '开' : '关'}`}
+          </button>
+          <button
+            type="button"
+            disabled={!onToggleDaycareAutoFill}
+            onClick={() => onToggleDaycareAutoFill?.()}
+            className={`py-1.5 px-1 rounded-xl border text-[9.5px] font-black transition active:scale-95 disabled:opacity-45 truncate ${
+              autoFillSlots
+                ? 'bg-sky-500/22 border-sky-400/60 text-sky-100'
+                : 'bg-black/35 border-white/12 text-slate-300'
+            }`}
+          >
+            {`🔄 自动补位:${autoFillSlots ? '开' : '关'}`}
+          </button>
+          <button
+            type="button"
+            disabled={!onCycleDaycareRotateMode}
+            onClick={() => onCycleDaycareRotateMode?.()}
+            className={`py-1.5 px-1 rounded-xl border text-[9.5px] font-black transition active:scale-95 disabled:opacity-45 truncate ${
+              rotateMode !== 'none'
+                ? 'bg-purple-500/22 border-purple-400/60 text-purple-100'
+                : 'bg-black/35 border-white/12 text-slate-300'
+            }`}
+          >
+            {`🔁 轮换:${rotateLabel}`}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          disabled={!onAutoFillDaycare}
+          onClick={() => onAutoFillDaycare?.()}
+          className="w-full py-2 px-2 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-300 disabled:opacity-45 text-slate-950 text-[10.5px] font-black active:scale-[0.98] transition shadow-[0_0_14px_rgba(251,191,36,0.28)]"
+        >
+          ⚡ 一键自动填满全部槽位（培育+百变怪+幻兽）
+        </button>
+
+        <div className="pt-1.5 border-t border-white/10 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <span className="text-[10px] font-black text-slate-200 tabular-nums shrink-0">
+              {`📋 培育队列 (${queueUids.length}/${DAYCARE_MAX_QUEUE})`}
+            </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                disabled={!onSmartFillDaycareQueue}
+                onClick={() => onSmartFillDaycareQueue?.()}
+                className="px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-40 text-[9px] font-black text-amber-100 active:scale-95"
+              >
+                ✨ 智能排队列
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueuePickerOpen((v) => !v)}
+                className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[9px] font-black text-sky-100 active:scale-95"
+              >
+                {queuePickerOpen ? '收起选择' : '+ 选宠入队'}
+              </button>
+              {queueUids.length > 0 && (
+                <button
+                  type="button"
+                  disabled={!onClearDaycareQueue}
+                  onClick={() => onClearDaycareQueue?.()}
+                  className="px-2 py-0.5 rounded-lg bg-rose-500/18 border border-rose-400/45 disabled:opacity-40 text-[9px] font-black text-rose-200 active:scale-95"
+                >
+                  清空
+                </button>
+              )}
+            </div>
+          </div>
+
+          {queuedMons.length > 0 ? (
+            <div className="flex gap-1.5 overflow-x-auto poke-scroll pb-1">
+              {queuedMons.map((mon, idx) => {
+                const spName =
+                  (mon.formId && SPECIAL_FORMS[mon.formId]?.name) ||
+                  (mon.megaId && MEGA_FORMS[mon.megaId]?.name) ||
+                  POKEDEX[mon.speciesId]?.name ||
+                  `#${mon.speciesId}`;
+                return (
+                  <div
+                    key={mon.uid}
+                    className={`relative shrink-0 w-[86px] p-1.5 rounded-xl border flex flex-col items-center ${
+                      mon.shiny
+                        ? 'bg-amber-400/12 border-amber-300/55'
+                        : 'bg-black/35 border-white/12'
+                    }`}
+                  >
+                    <span className="absolute top-1 left-1 px-1 rounded bg-white/12 text-[7.5px] font-black text-amber-200 tabular-nums leading-tight">
+                      {`#${idx + 1}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!onToggleDaycareQueue}
+                      onClick={() => onToggleDaycareQueue?.(mon.uid)}
+                      aria-label={`移出队列 ${spName}`}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-500/25 border border-rose-400/50 text-[9px] font-black text-rose-200 flex items-center justify-center leading-none active:scale-95 disabled:opacity-40"
+                    >
+                      ×
+                    </button>
+                    <PokemonSprite
+                      speciesId={mon.speciesId}
+                      megaId={mon.megaId}
+                      formId={mon.formId}
+                      shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                      size={36}
+                    />
+                    <span className="text-[9px] font-bold text-white truncate max-w-full leading-tight">
+                      {mon.shiny ? '✨' : ''}
+                      {spName}
+                    </span>
+                    <span className="text-[8px] text-slate-300 tabular-nums leading-tight">
+                      Lv.{mon.level} ★{mon.stars}
+                    </span>
+                    <div className="mt-1 grid grid-cols-2 gap-1 w-full">
+                      <button
+                        type="button"
+                        disabled={!onMoveDaycareQueueItem || idx === 0}
+                        onClick={() => onMoveDaycareQueueItem?.(mon.uid, -1)}
+                        aria-label="前移"
+                        className="py-0.5 rounded bg-slate-800/85 border border-white/12 disabled:opacity-30 text-[9px] font-black text-slate-200 active:scale-95 leading-none"
+                      >
+                        ⬅
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!onMoveDaycareQueueItem || idx === queuedMons.length - 1}
+                        onClick={() => onMoveDaycareQueueItem?.(mon.uid, 1)}
+                        aria-label="后移"
+                        className="py-0.5 rounded bg-slate-800/85 border border-white/12 disabled:opacity-30 text-[9px] font-black text-slate-200 active:scale-95 leading-none"
+                      >
+                        ➡
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-2 text-center text-[9px] text-slate-400 rounded-xl bg-black/25 border border-dashed border-white/10">
+              队列为空 · 点「智能排队列」或「+ 选宠入队」自动替补轮换
+            </div>
+          )}
+
+          {queuePickerOpen && (
+            <div className="pt-1.5 border-t border-white/10">
+              {eligibleQueueMons.length === 0 ? (
+                <div className="py-2 text-center text-[9.5px] text-slate-400">
+                  暂无符合条件的闲置宝可梦（需不在队伍/寄养/百变怪/幻兽位且未Mega）
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-1.5 max-h-[168px] overflow-y-auto poke-scroll">
+                  {eligibleQueueMons.map((mon) => {
+                    const isQueued = queueSet.has(mon.uid);
+                    const disabled = !isQueued && queueUids.length >= DAYCARE_MAX_QUEUE;
+                    const spName =
+                      (mon.formId && SPECIAL_FORMS[mon.formId]?.name) ||
+                      POKEDEX[mon.speciesId]?.name ||
+                      `#${mon.speciesId}`;
+                    return (
+                      <button
+                        key={mon.uid}
+                        type="button"
+                        disabled={disabled || !onToggleDaycareQueue}
+                        onClick={() => onToggleDaycareQueue?.(mon.uid)}
+                        className={`relative p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 disabled:opacity-40 ${
+                          isQueued
+                            ? 'bg-amber-400/20 border-amber-300'
+                            : 'bg-black/35 border-white/10'
+                        }`}
+                      >
+                        {isQueued && (
+                          <span className="absolute top-0.5 left-0.5 px-1 rounded bg-amber-400 text-slate-950 text-[7px] font-black leading-tight tabular-nums">
+                            {`#${queueUids.indexOf(mon.uid) + 1}`}
+                          </span>
+                        )}
+                        <PokemonSprite
+                          speciesId={mon.speciesId}
+                          formId={mon.formId}
+                          shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                          size={34}
+                        />
+                        <span className="text-[8.5px] font-bold text-slate-100 truncate max-w-full leading-tight">
+                          {mon.shiny ? '✨' : ''}
+                          {spName}
+                        </span>
+                        <span className="text-[7.5px] text-slate-400 tabular-nums">
+                          {isQueued ? '已入队' : `Lv.${mon.level} ★${mon.stars}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -955,9 +1245,19 @@ export function DaycarePanel({
           <div className="text-xs font-black text-white">
             孵蛋培养槽 ({daycare.eggs.length}/{HATCHERY_MAX_EGGS})
           </div>
-          <span className="text-[9.5px] text-slate-400">
-            战斗胜利自动积步
-          </span>
+          {readyEggsCount > 0 && onHatchAllReadyEggs ? (
+            <button
+              type="button"
+              onClick={() => onHatchAllReadyEggs()}
+              className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-300 text-slate-950 text-[9.5px] font-black active:scale-95 shadow-[0_0_12px_rgba(251,191,36,0.35)] shrink-0 tabular-nums"
+            >
+              {`⚡ 一键孵化全部 (${readyEggsCount})`}
+            </button>
+          ) : (
+            <span className="text-[9.5px] text-slate-400">
+              战斗胜利自动积步
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2">

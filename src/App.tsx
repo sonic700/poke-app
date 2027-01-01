@@ -79,12 +79,21 @@ import {
   summonCelebrityAssist,
 } from './engine/celebrities';
 import {
+  autoFillDaycareSlots,
   buyHatcheryEgg,
   claimManaphyQuestReward,
+  clearDaycareQueue,
+  cycleDaycareRotateMode,
+  hatchAllReadyEggs,
   hatchEgg,
+  moveDaycareQueueItem,
   petDaycarePokemon,
   setDaycareDitto,
+  smartFillDaycareQueue,
+  toggleDaycareAutoFill,
+  toggleDaycareAutoHatch,
   toggleDaycareHelper,
+  toggleDaycareQueue,
   toggleDaycareSlot,
   unlockDaycareSlot,
 } from './engine/daycare';
@@ -1023,6 +1032,46 @@ export default function App() {
               onClaimManaphyQuest={() => setState((prev) => claimManaphyQuestReward(prev))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
               onHatchEgg={handleHatchEgg}
+              onAutoFillDaycare={() => {
+                const cur = stateRef.current;
+                const next = autoFillDaycareSlots(cur);
+                stateRef.current = next;
+                setState(next);
+                const slotsCount = next.daycare?.slotUids.length ?? 0;
+                const helperCount = next.daycare?.helperUids?.length ?? 0;
+                const hasDitto = Boolean(next.daycare?.dittoUid);
+                const changed =
+                  next.daycare?.slotUids.join(',') !== cur.daycare?.slotUids.join(',') ||
+                  (next.daycare?.dittoUid ?? null) !== (cur.daycare?.dittoUid ?? null) ||
+                  (next.daycare?.helperUids ?? []).join(',') !==
+                    (cur.daycare?.helperUids ?? []).join(',');
+                showFloatingToast(
+                  changed
+                    ? `⚡ 已自动填满培育屋：寄养 ${slotsCount} · ${hasDitto ? '百变怪已入驻' : '无闲置百变怪'} · 幻兽 ${helperCount}/2`
+                    : '⚡ 培育屋已满或暂无闲置可填入的宝可梦'
+                );
+              }}
+              onToggleDaycareAutoHatch={() => setState((prev) => toggleDaycareAutoHatch(prev))}
+              onToggleDaycareAutoFill={() => setState((prev) => toggleDaycareAutoFill(prev))}
+              onCycleDaycareRotateMode={() => setState((prev) => cycleDaycareRotateMode(prev))}
+              onToggleDaycareQueue={(uid) => setState((prev) => toggleDaycareQueue(prev, uid))}
+              onMoveDaycareQueueItem={(uid, dir) =>
+                setState((prev) => moveDaycareQueueItem(prev, uid, dir))
+              }
+              onSmartFillDaycareQueue={() => setState((prev) => smartFillDaycareQueue(prev))}
+              onClearDaycareQueue={() => setState((prev) => clearDaycareQueue(prev))}
+              onHatchAllReadyEggs={() => {
+                const res = hatchAllReadyEggs(stateRef.current);
+                if (res.count > 0) {
+                  stateRef.current = res.state;
+                  setState(res.state);
+                  showFloatingToast(
+                    res.shinies > 0
+                      ? `⚡ 一键孵化完成：${res.count} 枚蛋破壳（✨${res.shinies} 闪光！）`
+                      : `⚡ 一键孵化完成：${res.count} 枚蛋已破壳`
+                  );
+                }
+              }}
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
               onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}

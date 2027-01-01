@@ -56,6 +56,15 @@ interface TeamTabProps {
   onClaimManaphyQuest?: () => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
+  onAutoFillDaycare?: () => void;
+  onToggleDaycareAutoHatch?: () => void;
+  onToggleDaycareAutoFill?: () => void;
+  onCycleDaycareRotateMode?: () => void;
+  onToggleDaycareQueue?: (uid: string) => void;
+  onMoveDaycareQueueItem?: (uid: string, dir: -1 | 1) => void;
+  onSmartFillDaycareQueue?: () => void;
+  onClearDaycareQueue?: () => void;
+  onHatchAllReadyEggs?: () => void;
   onEquipHeldItem?: (uid: string, itemId: HeldItemId | null) => void;
   onUseMint: (uid: string, nature: NatureId) => void;
   onUseBottleCap: (uid: string) => void;
@@ -105,6 +114,15 @@ export function TeamTab({
   onClaimManaphyQuest,
   onBuyEgg,
   onHatchEgg,
+  onAutoFillDaycare,
+  onToggleDaycareAutoHatch,
+  onToggleDaycareAutoFill,
+  onCycleDaycareRotateMode,
+  onToggleDaycareQueue,
+  onMoveDaycareQueueItem,
+  onSmartFillDaycareQueue,
+  onClearDaycareQueue,
+  onHatchAllReadyEggs,
   onUseMint,
   onUseBottleCap,
   onUseVitamin,
@@ -287,6 +305,15 @@ export function TeamTab({
           onClaimManaphyQuest={onClaimManaphyQuest}
           onBuyEgg={onBuyEgg}
           onHatchEgg={onHatchEgg}
+          onAutoFillDaycare={onAutoFillDaycare}
+          onToggleDaycareAutoHatch={onToggleDaycareAutoHatch}
+          onToggleDaycareAutoFill={onToggleDaycareAutoFill}
+          onCycleDaycareRotateMode={onCycleDaycareRotateMode}
+          onToggleDaycareQueue={onToggleDaycareQueue}
+          onMoveDaycareQueueItem={onMoveDaycareQueueItem}
+          onSmartFillDaycareQueue={onSmartFillDaycareQueue}
+          onClearDaycareQueue={onClearDaycareQueue}
+          onHatchAllReadyEggs={onHatchAllReadyEggs}
         />
       ) : (
         <>

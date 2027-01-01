@@ -160,18 +160,27 @@ import {
 } from './candyFactory';
 import {
   advanceDaycareProgress,
+  autoFillDaycareSlots,
   buyHatcheryEgg,
   claimManaphyQuestReward,
+  clearDaycareQueue,
+  cycleDaycareRotateMode,
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
   getDaycareCandyIntervalMs,
   getDaycareHelperBonuses,
   getUnlockedDaycareSlots,
+  hatchAllReadyEggs,
   hatchEgg,
+  moveDaycareQueueItem,
   petDaycarePokemon,
   setDaycareDitto,
+  smartFillDaycareQueue,
   tickDaycareCandies,
+  toggleDaycareAutoFill,
+  toggleDaycareAutoHatch,
   toggleDaycareHelper,
+  toggleDaycareQueue,
   toggleDaycareSlot,
   unlockDaycareSlot,
 } from './daycare';
@@ -520,7 +529,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
   it('supports Daycare & Hatchery egg generation, guaranteed shiny eggs, and hatching', () => {
     let s = createInitialGameState(1000);
-    s = { ...s, stardust: 1000, coins: 2000 };
+    s = { ...s, stardust: 1000, coins: 2000, daycare: { ...s.daycare, autoHatchEggs: false } };
     s = toggleDaycareSlot(s, s.partyUids[0]);
     expect(s.daycare.slotUids).toHaveLength(1);
 
@@ -2480,5 +2489,56 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     }
     expect((bh.bossHistory?.length ?? 0)).toBeGreaterThanOrEqual(1);
     expect(bh.bossHistory?.[0].won).toBe(true);
+  });
+
+  it('supports v4.2.1 Daycare auto-fill, ordered queue, auto-rotation, and auto-hatch', () => {
+    let s = createInitialGameState(1000);
+    const extras = [
+      { uid: 'q_ditto', speciesId: 132, level: 20, exp: 0, shiny: true, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      { uid: 'q_mew', speciesId: 151, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      { uid: 'q_1', speciesId: 1, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      { uid: 'q_2', speciesId: 7, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      { uid: 'q_3', speciesId: 16, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      { uid: 'q_4', speciesId: 19, level: 10, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+    ];
+    s = { ...s, collection: [...s.collection, ...extras] };
+
+    // Queue management: add, reorder, clear
+    s = toggleDaycareQueue(s, 'q_1', 1000);
+    s = toggleDaycareQueue(s, 'q_2', 1000);
+    s = moveDaycareQueueItem(s, 'q_2', -1);
+    expect(s.daycare.queueUids).toEqual(['q_2', 'q_1']);
+    s = clearDaycareQueue(s);
+    expect(s.daycare.queueUids).toEqual([]);
+
+    // One-tap autoFill assigns Ditto + Mythical helper + breeding slots from idle Box
+    s = autoFillDaycareSlots(s, 1000);
+    expect(s.daycare.dittoUid).toBe('q_ditto');
+    expect(s.daycare.helperUids).toContain('q_mew');
+    expect(s.daycare.slotUids.length).toBe(2);
+
+    // Queue remaining idle Pokémon & rotate every 3 eggs
+    s = smartFillDaycareQueue(s, 1000);
+    expect((s.daycare.queueUids?.length ?? 0)).toBeGreaterThanOrEqual(1);
+    const beforeSlots = [...s.daycare.slotUids];
+    s = cycleDaycareRotateMode(s); // on_cap_or_max_star -> every_3_eggs
+    expect(s.daycare.rotateMode).toBe('every_3_eggs');
+    s = advanceDaycareProgress(s, DAYCARE_EGG_BATTLES * 3, () => 0.4, 2000);
+    expect(s.daycare.slotUids).not.toEqual(beforeSlots);
+    // Advance one more batch so laid eggs complete stepsRequired and auto-hatch!
+    s = advanceDaycareProgress(s, DAYCARE_EGG_BATTLES, () => 0.4, 2100);
+    expect(s.daycare.totalHatched).toBeGreaterThanOrEqual(1);
+
+    // Manual toggle & hatchAllReadyEggs check
+    s = toggleDaycareAutoFill(s);
+    expect(s.daycare.autoFillSlots).toBe(false);
+    s = toggleDaycareAutoHatch(s);
+    expect(s.daycare.autoHatchEggs).toBe(false);
+    s = { ...s, stardust: 2000 };
+    s = buyHatcheryEgg(s, 'shiny', () => 0.5, 2500);
+    const readyEggs = s.daycare.eggs.map((e) => ({ ...e, steps: e.stepsRequired }));
+    const resAll = hatchAllReadyEggs({ ...s, daycare: { ...s.daycare, eggs: readyEggs } }, () => 0.5, 2600);
+    expect(resAll.count).toBeGreaterThanOrEqual(1);
+    expect(resAll.state.daycare.eggs.length).toBe(0);
   });
 });

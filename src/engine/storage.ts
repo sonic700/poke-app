@@ -181,6 +181,11 @@ export function createInitialGameState(now = Date.now()): GameState {
       slotUids: [],
       dittoUid: null,
       helperUids: [],
+      queueUids: [],
+      autoFillSlots: true,
+      autoHatchEggs: true,
+      rotateMode: 'on_cap_or_max_star',
+      eggsLaidByUid: {},
       interactions: 0,
       manaphyClaimedTier: 0,
       eggProgressBattles: 0,
@@ -417,6 +422,31 @@ export function loadGameState(): GameState {
         helperUids: Array.isArray(parsed.daycare?.helperUids)
           ? parsed.daycare.helperUids.filter((u): u is string => typeof u === 'string').slice(0, 2)
           : [],
+        queueUids: Array.isArray(parsed.daycare?.queueUids)
+          ? Array.from(
+              new Set(
+                parsed.daycare.queueUids.filter((u): u is string => typeof u === 'string')
+              )
+            ).slice(0, 24)
+          : [],
+        autoFillSlots:
+          typeof parsed.daycare?.autoFillSlots === 'boolean'
+            ? parsed.daycare.autoFillSlots
+            : true,
+        autoHatchEggs:
+          typeof parsed.daycare?.autoHatchEggs === 'boolean'
+            ? parsed.daycare.autoHatchEggs
+            : true,
+        rotateMode:
+          parsed.daycare?.rotateMode === 'none' ||
+          parsed.daycare?.rotateMode === 'on_cap_or_max_star' ||
+          parsed.daycare?.rotateMode === 'every_3_eggs'
+            ? parsed.daycare.rotateMode
+            : 'on_cap_or_max_star',
+        eggsLaidByUid:
+          parsed.daycare?.eggsLaidByUid && typeof parsed.daycare.eggsLaidByUid === 'object'
+            ? { ...parsed.daycare.eggsLaidByUid }
+            : {},
         eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
       },
       safari: {
@@ -648,6 +678,31 @@ export function importSaveCode(code: string): GameState | null {
         helperUids: Array.isArray(parsed.daycare?.helperUids)
           ? parsed.daycare.helperUids.filter((u): u is string => typeof u === 'string').slice(0, 2)
           : [],
+        queueUids: Array.isArray(parsed.daycare?.queueUids)
+          ? Array.from(
+              new Set(
+                parsed.daycare.queueUids.filter((u): u is string => typeof u === 'string')
+              )
+            ).slice(0, 24)
+          : [],
+        autoFillSlots:
+          typeof parsed.daycare?.autoFillSlots === 'boolean'
+            ? parsed.daycare.autoFillSlots
+            : true,
+        autoHatchEggs:
+          typeof parsed.daycare?.autoHatchEggs === 'boolean'
+            ? parsed.daycare.autoHatchEggs
+            : true,
+        rotateMode:
+          parsed.daycare?.rotateMode === 'none' ||
+          parsed.daycare?.rotateMode === 'on_cap_or_max_star' ||
+          parsed.daycare?.rotateMode === 'every_3_eggs'
+            ? parsed.daycare.rotateMode
+            : 'on_cap_or_max_star',
+        eggsLaidByUid:
+          parsed.daycare?.eggsLaidByUid && typeof parsed.daycare.eggsLaidByUid === 'object'
+            ? { ...parsed.daycare.eggsLaidByUid }
+            : {},
         eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
       },
       safari: {

@@ -1,6 +1,7 @@
 import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
 import { ROUTE_MAP } from '../data/regions';
 import type {
+  DaycareRotateMode,
   DaycareState,
   EggItem,
   EggKind,
@@ -13,6 +14,7 @@ import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { expForLevel, getCurrentLevelCap } from './stats';
 
 export const DAYCARE_MAX_SLOTS = 4;
+export const DAYCARE_MAX_QUEUE = 24;
 export const DAYCARE_SLOT_UNLOCK_COSTS: Record<3 | 4, number> = {
   3: 500_000,
   4: 2_500_000,
@@ -122,6 +124,24 @@ function sanitizeCandyTimers(raw?: Record<string, number>): Record<string, numbe
   return out;
 }
 
+function sanitizeEggsLaid(raw?: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [uid, val] of Object.entries(raw)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      out[uid] = Math.floor(val);
+    }
+  }
+  return out;
+}
+
+function sanitizeRotateMode(raw?: unknown): DaycareRotateMode {
+  if (raw === 'none' || raw === 'on_cap_or_max_star' || raw === 'every_3_eggs') {
+    return raw;
+  }
+  return 'on_cap_or_max_star';
+}
+
 function ensureDaycare(daycare?: DaycareState): DaycareState {
   const unlockedRaw = daycare?.unlockedSlots;
   const unlockedSlots =
@@ -140,6 +160,14 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
       if (helperUids.length >= 2) break;
     }
   }
+  const rawQueue = Array.isArray(daycare?.queueUids) ? daycare.queueUids : [];
+  const queueUids: string[] = [];
+  for (const id of rawQueue) {
+    if (typeof id === 'string' && id.length > 0 && !queueUids.includes(id)) {
+      queueUids.push(id);
+      if (queueUids.length >= DAYCARE_MAX_QUEUE) break;
+    }
+  }
   return {
     slotUids: Array.isArray(daycare?.slotUids)
       ? daycare.slotUids.slice(0, DAYCARE_MAX_SLOTS)
@@ -147,6 +175,11 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
     unlockedSlots,
     dittoUid,
     helperUids,
+    queueUids,
+    autoFillSlots: typeof daycare?.autoFillSlots === 'boolean' ? daycare.autoFillSlots : true,
+    autoHatchEggs: typeof daycare?.autoHatchEggs === 'boolean' ? daycare.autoHatchEggs : true,
+    rotateMode: sanitizeRotateMode(daycare?.rotateMode),
+    eggsLaidByUid: sanitizeEggsLaid(daycare?.eggsLaidByUid),
     candyTimersMs: sanitizeCandyTimers(daycare?.candyTimersMs),
     eggProgressBattles:
       typeof daycare?.eggProgressBattles === 'number' && Number.isFinite(daycare.eggProgressBattles)
@@ -166,6 +199,477 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
         ? Math.max(0, Math.min(3, Math.floor(daycare.manaphyClaimedTier)))
         : 0,
   };
+}
+
+function pruneQueueUids(
+  state: GameState,
+  daycare: DaycareState,
+  slotUids: string[] = daycare.slotUids
+): string[] {
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const partySet = new Set(state.partyUids);
+  const slotSet = new Set(slotUids);
+  const helperSet = new Set(daycare.helperUids ?? []);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const uid of daycare.queueUids ?? []) {
+    if (seen.has(uid)) continue;
+    const mon = byUid.get(uid);
+    if (!mon || mon.megaId) continue;
+    if (partySet.has(uid) || slotSet.has(uid) || daycare.dittoUid === uid || helperSet.has(uid)) {
+      continue;
+    }
+    seen.add(uid);
+    out.push(uid);
+    if (out.length >= DAYCARE_MAX_QUEUE) break;
+  }
+  return out;
+}
+
+function pullFromQueueIntoEmptySlots(
+  state: GameState,
+  daycare: DaycareState,
+  _now = Date.now()
+): { daycare: DaycareState; pulledUids: string[] } {
+  const unlockedSlots = daycare.unlockedSlots ?? 2;
+  const nextSlotUids = [...daycare.slotUids];
+  const nextQueue = pruneQueueUids(state, daycare, nextSlotUids);
+  const nextEggsLaid = { ...(daycare.eggsLaidByUid ?? {}) };
+  const pulledUids: string[] = [];
+
+  while (nextSlotUids.length < unlockedSlots && nextQueue.length > 0) {
+    const uid = nextQueue.shift()!;
+    if (nextSlotUids.includes(uid)) continue;
+    nextSlotUids.push(uid);
+    nextEggsLaid[uid] = 0;
+    pulledUids.push(uid);
+  }
+
+  return {
+    daycare: {
+      ...daycare,
+      slotUids: nextSlotUids,
+      queueUids: nextQueue,
+      eggsLaidByUid: nextEggsLaid,
+    },
+    pulledUids,
+  };
+}
+
+function pickBestAutoBreedCandidates(
+  state: GameState,
+  excludeSet: Set<string>,
+  count: number
+): OwnedPokemon[] {
+  if (count <= 0) return [];
+  const daycare = ensureDaycare(state.daycare);
+  const partySet = new Set(state.partyUids);
+  const slotSet = new Set(daycare.slotUids);
+  const helperSet = new Set(daycare.helperUids ?? []);
+
+  const candidates = state.collection.filter((p) => {
+    if (excludeSet.has(p.uid)) return false;
+    if (p.megaId) return false;
+    if (partySet.has(p.uid)) return false;
+    if (daycare.dittoUid === p.uid) return false;
+    if (helperSet.has(p.uid)) return false;
+    if (slotSet.has(p.uid)) return false;
+    return true;
+  });
+
+  candidates.sort((a, b) => {
+    const aMaxed = a.stars >= 10 ? 1 : 0;
+    const bMaxed = b.stars >= 10 ? 1 : 0;
+    if (aMaxed !== bMaxed) return aMaxed - bMaxed;
+    if (a.stars !== b.stars) return a.stars - b.stars;
+    const aUnshiny = state.pokedex[a.speciesId]?.shinyCaught ? 1 : 0;
+    const bUnshiny = state.pokedex[b.speciesId]?.shinyCaught ? 1 : 0;
+    if (aUnshiny !== bUnshiny) return aUnshiny - bUnshiny;
+    if (a.level !== b.level) return a.level - b.level;
+    return a.speciesId - b.speciesId;
+  });
+
+  return candidates.slice(0, count);
+}
+
+export function autoFillDaycareSlots(state: GameState, now = Date.now()): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const partySet = new Set(state.partyUids);
+  const slotSet = new Set(daycare.slotUids);
+  const unlockedSlots = daycare.unlockedSlots ?? 2;
+
+  let nextDittoUid = daycare.dittoUid ?? null;
+  let nextHelperUids = [...(daycare.helperUids ?? [])];
+  let nextTimers = { ...(daycare.candyTimersMs ?? {}) };
+  let changed = false;
+
+  // Validate existing Ditto
+  if (nextDittoUid) {
+    const cur = byUid.get(nextDittoUid);
+    if (
+      !cur ||
+      cur.speciesId !== 132 ||
+      cur.megaId ||
+      partySet.has(nextDittoUid) ||
+      slotSet.has(nextDittoUid) ||
+      nextHelperUids.includes(nextDittoUid)
+    ) {
+      delete nextTimers[nextDittoUid];
+      nextDittoUid = null;
+      changed = true;
+    }
+  }
+
+  // Pick best idle #132 Ditto if missing
+  if (!nextDittoUid) {
+    const helperSet = new Set(nextHelperUids);
+    const dittoCandidates = state.collection
+      .filter(
+        (p) =>
+          p.speciesId === 132 &&
+          !p.megaId &&
+          !partySet.has(p.uid) &&
+          !slotSet.has(p.uid) &&
+          !helperSet.has(p.uid)
+      )
+      .sort((a, b) => {
+        if (a.shiny !== b.shiny) return a.shiny ? -1 : 1;
+        if ((a.supremeRank ?? 0) !== (b.supremeRank ?? 0)) {
+          return (b.supremeRank ?? 0) - (a.supremeRank ?? 0);
+        }
+        if (a.stars !== b.stars) return b.stars - a.stars;
+        return b.level - a.level;
+      });
+    if (dittoCandidates.length > 0) {
+      nextDittoUid = dittoCandidates[0].uid;
+      changed = true;
+    }
+  }
+
+  // Validate existing helpers
+  nextHelperUids = nextHelperUids.filter((id) => {
+    const cur = byUid.get(id);
+    if (
+      !cur ||
+      !DAYCARE_MYTHICAL_HELPER_IDS.includes(cur.speciesId) ||
+      cur.megaId ||
+      partySet.has(id) ||
+      slotSet.has(id) ||
+      id === nextDittoUid
+    ) {
+      delete nextTimers[id];
+      changed = true;
+      return false;
+    }
+    return true;
+  });
+
+  // Fill up to 2 mythical helpers (preferring unique species first)
+  if (nextHelperUids.length < 2) {
+    const helperSet = new Set(nextHelperUids);
+    const ownedHelperSpecies = new Set(
+      nextHelperUids.map((id) => byUid.get(id)?.speciesId).filter((s): s is number => typeof s === 'number')
+    );
+    const mythicalCandidates = state.collection
+      .filter(
+        (p) =>
+          DAYCARE_MYTHICAL_HELPER_IDS.includes(p.speciesId) &&
+          !p.megaId &&
+          !partySet.has(p.uid) &&
+          !slotSet.has(p.uid) &&
+          p.uid !== nextDittoUid &&
+          !helperSet.has(p.uid)
+      )
+      .sort((a, b) => {
+        const aDup = ownedHelperSpecies.has(a.speciesId) ? 1 : 0;
+        const bDup = ownedHelperSpecies.has(b.speciesId) ? 1 : 0;
+        if (aDup !== bDup) return aDup - bDup;
+        if (a.shiny !== b.shiny) return a.shiny ? -1 : 1;
+        if ((a.supremeRank ?? 0) !== (b.supremeRank ?? 0)) {
+          return (b.supremeRank ?? 0) - (a.supremeRank ?? 0);
+        }
+        if (a.stars !== b.stars) return b.stars - a.stars;
+        return b.level - a.level;
+      });
+
+    for (const candidate of mythicalCandidates) {
+      if (nextHelperUids.length >= 2) break;
+      if (ownedHelperSpecies.has(candidate.speciesId) && mythicalCandidates.some((c) => !ownedHelperSpecies.has(c.speciesId) && !nextHelperUids.includes(c.uid))) {
+        continue;
+      }
+      nextHelperUids.push(candidate.uid);
+      ownedHelperSpecies.add(candidate.speciesId);
+      changed = true;
+    }
+    // Second pass in case only duplicate species remain
+    if (nextHelperUids.length < 2) {
+      for (const candidate of mythicalCandidates) {
+        if (nextHelperUids.length >= 2) break;
+        if (nextHelperUids.includes(candidate.uid)) continue;
+        nextHelperUids.push(candidate.uid);
+        changed = true;
+      }
+    }
+  }
+
+  let workingDaycare: DaycareState = {
+    ...daycare,
+    dittoUid: nextDittoUid,
+    helperUids: nextHelperUids,
+    candyTimersMs: nextTimers,
+  };
+
+  // Pull from queue into empty slots
+  const pulled = pullFromQueueIntoEmptySlots(state, workingDaycare, now);
+  workingDaycare = pulled.daycare;
+  if (pulled.pulledUids.length > 0) changed = true;
+
+  // Fill remaining empty slots from idle Box Pokémon
+  const remaining = unlockedSlots - workingDaycare.slotUids.length;
+  if (remaining > 0) {
+    const excludeSet = new Set<string>([
+      ...workingDaycare.slotUids,
+      ...(workingDaycare.dittoUid ? [workingDaycare.dittoUid] : []),
+      ...(workingDaycare.helperUids ?? []),
+      ...(workingDaycare.queueUids ?? []),
+    ]);
+    const tempState: GameState = { ...state, daycare: workingDaycare };
+    const picked = pickBestAutoBreedCandidates(tempState, excludeSet, remaining);
+    if (picked.length > 0) {
+      const nextEggsLaid = { ...(workingDaycare.eggsLaidByUid ?? {}) };
+      const nextSlotUids = [...workingDaycare.slotUids];
+      for (const mon of picked) {
+        nextSlotUids.push(mon.uid);
+        nextEggsLaid[mon.uid] = 0;
+      }
+      workingDaycare = {
+        ...workingDaycare,
+        slotUids: nextSlotUids,
+        eggsLaidByUid: nextEggsLaid,
+      };
+      changed = true;
+    }
+  }
+
+  if (!changed) return state;
+
+  const finalSlots = workingDaycare.slotUids.length;
+  const finalDitto = workingDaycare.dittoUid;
+  const finalHelpers = workingDaycare.helperUids ?? [];
+
+  return {
+    ...state,
+    daycare: workingDaycare,
+    logs: appendLog(
+      state.logs,
+      'system',
+      `⚡ 已自动填满培育屋（培育 ${finalSlots}/${unlockedSlots}${finalDitto ? ' · 百变怪✓' : ''}${finalHelpers.length > 0 ? ' · 幻兽' + finalHelpers.length + '/2' : ''}）！`,
+      now
+    ),
+  };
+}
+
+export function toggleDaycareQueue(
+  state: GameState,
+  uid: string,
+  now = Date.now()
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const currentQueue = daycare.queueUids ?? [];
+  const mon = state.collection.find((p) => p.uid === uid);
+  const name = mon ? POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}` : uid;
+
+  if (currentQueue.includes(uid)) {
+    const nextQueue = currentQueue.filter((id) => id !== uid);
+    return {
+      ...state,
+      daycare: {
+        ...daycare,
+        queueUids: nextQueue,
+      },
+      logs: appendLog(
+        state.logs,
+        'system',
+        `📋 已将【${mon?.shiny ? '✨' : ''}${name}】移出培育队列。`,
+        now
+      ),
+    };
+  }
+
+  if (!mon || mon.megaId) return state;
+  if (
+    state.partyUids.includes(uid) ||
+    daycare.slotUids.includes(uid) ||
+    daycare.dittoUid === uid ||
+    (daycare.helperUids ?? []).includes(uid)
+  ) {
+    return state;
+  }
+  if (currentQueue.length >= DAYCARE_MAX_QUEUE) {
+    return {
+      ...state,
+      logs: appendLog(
+        state.logs,
+        'system',
+        `⚠️ 培育队列已满（${DAYCARE_MAX_QUEUE}/${DAYCARE_MAX_QUEUE}）！`,
+        now
+      ),
+    };
+  }
+
+  const nextQueue = [...currentQueue, uid];
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      queueUids: nextQueue,
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `📋 已将【${mon.shiny ? '✨' : ''}${name}】加入培育队列（${nextQueue.length}/${DAYCARE_MAX_QUEUE}）。`,
+      now
+    ),
+  };
+}
+
+export function moveDaycareQueueItem(
+  state: GameState,
+  uid: string,
+  dir: -1 | 1
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const queue = [...(daycare.queueUids ?? [])];
+  const idx = queue.indexOf(uid);
+  if (idx < 0) return state;
+  const targetIdx = idx + dir;
+  if (targetIdx < 0 || targetIdx >= queue.length) return state;
+
+  const tmp = queue[idx];
+  queue[idx] = queue[targetIdx];
+  queue[targetIdx] = tmp;
+
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      queueUids: queue,
+    },
+  };
+}
+
+export function smartFillDaycareQueue(state: GameState, now = Date.now()): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const currentQueue = pruneQueueUids(state, daycare, daycare.slotUids);
+  const room = Math.max(0, DAYCARE_MAX_QUEUE - currentQueue.length);
+  const pickCount = Math.min(12, room);
+  const excludeSet = new Set<string>(currentQueue);
+  const picked = pickBestAutoBreedCandidates(state, excludeSet, pickCount);
+
+  const combinedQueue = [...currentQueue, ...picked.map((p) => p.uid)].slice(0, DAYCARE_MAX_QUEUE);
+  const workingDaycare: DaycareState = {
+    ...daycare,
+    queueUids: combinedQueue,
+  };
+  const pulled = pullFromQueueIntoEmptySlots(state, workingDaycare, now);
+
+  if (picked.length === 0 && pulled.pulledUids.length === 0) return state;
+
+  const parts: string[] = [];
+  if (picked.length > 0) parts.push(`新增排队 ${picked.length} 只`);
+  if (pulled.pulledUids.length > 0) parts.push(`直接补位 ${pulled.pulledUids.length} 只`);
+
+  return {
+    ...state,
+    daycare: pulled.daycare,
+    logs: appendLog(
+      state.logs,
+      'system',
+      `⚡ 智能填充培育队列（${parts.join(' · ')} · 队列 ${pulled.daycare.queueUids?.length ?? 0}/${DAYCARE_MAX_QUEUE}）！`,
+      now
+    ),
+  };
+}
+
+export function clearDaycareQueue(state: GameState): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  if ((daycare.queueUids ?? []).length === 0) return state;
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      queueUids: [],
+    },
+  };
+}
+
+export function toggleDaycareAutoHatch(state: GameState): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      autoHatchEggs: !(daycare.autoHatchEggs ?? true),
+    },
+  };
+}
+
+export function toggleDaycareAutoFill(state: GameState): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      autoFillSlots: !(daycare.autoFillSlots ?? true),
+    },
+  };
+}
+
+export function cycleDaycareRotateMode(state: GameState): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const cur = daycare.rotateMode ?? 'on_cap_or_max_star';
+  const next: DaycareRotateMode =
+    cur === 'on_cap_or_max_star'
+      ? 'every_3_eggs'
+      : cur === 'every_3_eggs'
+        ? 'none'
+        : 'on_cap_or_max_star';
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      rotateMode: next,
+    },
+  };
+}
+
+export function hatchAllReadyEggs(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; count: number; shinies: number } {
+  const daycare = ensureDaycare(state.daycare);
+  const readyIds = daycare.eggs
+    .filter((egg) => egg.steps >= egg.stepsRequired)
+    .map((egg) => egg.id);
+  if (readyIds.length === 0) {
+    return { state, count: 0, shinies: 0 };
+  }
+
+  let current = state;
+  let count = 0;
+  let shinies = 0;
+
+  for (const id of readyIds) {
+    const res = hatchEgg(current, id, rng, now);
+    if (!res) continue;
+    current = res.state;
+    count += 1;
+    if (res.shiny) shinies += 1;
+  }
+
+  return { state: current, count, shinies };
 }
 
 export function getDaycareHelperBonuses(state: GameState): DaycareHelperBonuses {
@@ -522,21 +1026,42 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
     const nextSlotUids = daycare.slotUids.filter((id) => id !== uid);
     const nextTimers = { ...(daycare.candyTimersMs ?? {}) };
     delete nextTimers[uid];
+    const nextEggsLaid = { ...(daycare.eggsLaidByUid ?? {}) };
+    delete nextEggsLaid[uid];
     const mon = state.collection.find((p) => p.uid === uid);
     const monName = mon ? POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}` : uid;
+    let workingDaycare: DaycareState = {
+      ...daycare,
+      slotUids: nextSlotUids,
+      candyTimersMs: nextTimers,
+      eggsLaidByUid: nextEggsLaid,
+    };
+    let nextLogs = appendLog(
+      state.logs,
+      'system',
+      `🥚 已将【${monName}】从培育屋接回。`,
+      now
+    );
+
+    if ((workingDaycare.autoFillSlots ?? true) && (workingDaycare.queueUids?.length ?? 0) > 0) {
+      const pulled = pullFromQueueIntoEmptySlots(state, workingDaycare, now);
+      workingDaycare = pulled.daycare;
+      for (const pulledUid of pulled.pulledUids) {
+        const pulledMon = state.collection.find((p) => p.uid === pulledUid);
+        const pulledName = pulledMon ? POKEDEX[pulledMon.speciesId]?.name ?? `#${pulledMon.speciesId}` : pulledUid;
+        nextLogs = appendLog(
+          nextLogs,
+          'system',
+          `📋 排队自动补位：【${pulledMon?.shiny ? '✨' : ''}${pulledName}】已进入培育屋！`,
+          now
+        );
+      }
+    }
+
     return {
       ...state,
-      daycare: {
-        ...daycare,
-        slotUids: nextSlotUids,
-        candyTimersMs: nextTimers,
-      },
-      logs: appendLog(
-        state.logs,
-        'system',
-        `🥚 已将【${monName}】从培育屋接回。`,
-        now
-      ),
+      daycare: workingDaycare,
+      logs: nextLogs,
     };
   }
 
@@ -573,6 +1098,8 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
   const nextPinnedPartyUids = (state.pinnedPartyUids ?? []).filter((id) => id !== uid);
   const nextBuddyUid =
     state.buddyUid === uid ? (nextPartyUids[0] ?? null) : state.buddyUid;
+  const nextQueueUids = (daycare.queueUids ?? []).filter((id) => id !== uid);
+  const nextEggsLaid = { ...(daycare.eggsLaidByUid ?? {}), [uid]: 0 };
 
   return {
     ...state,
@@ -582,6 +1109,8 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
     daycare: {
       ...daycare,
       slotUids: [...daycare.slotUids, uid],
+      queueUids: nextQueueUids,
+      eggsLaidByUid: nextEggsLaid,
     },
     logs: appendLog(
       state.logs,
@@ -698,10 +1227,57 @@ export function advanceDaycareProgress(
 ): GameState {
   if (battlesWon <= 0) return state;
 
-  const daycare = ensureDaycare(state.daycare);
-  const helperBonuses = getDaycareHelperBonuses(state);
-  const slotSet = new Set(daycare.slotUids);
-  const slottedMons = getSlottedPokemon(state, daycare);
+  let workingDaycare = ensureDaycare(state.daycare);
+  let nextLogs = state.logs;
+
+  // 0. Auto-fill empty breeding slots before awarding EXP and egg progress.
+  if (workingDaycare.autoFillSlots ?? true) {
+    const pulled = pullFromQueueIntoEmptySlots(state, workingDaycare, now);
+    workingDaycare = pulled.daycare;
+    if (pulled.pulledUids.length > 0) {
+      nextLogs = appendLog(
+        nextLogs,
+        'system',
+        `📋 培育队列已自动补位 ${pulled.pulledUids.length} 只宝可梦进入培育屋！`,
+        now
+      );
+    }
+
+    if (
+      workingDaycare.slotUids.length === 0 &&
+      (workingDaycare.queueUids?.length ?? 0) === 0
+    ) {
+      const unlockedSlots = workingDaycare.unlockedSlots ?? 2;
+      const picked = pickBestAutoBreedCandidates(
+        { ...state, daycare: workingDaycare },
+        new Set<string>(),
+        unlockedSlots
+      );
+      if (picked.length > 0) {
+        const nextEggsLaid = { ...(workingDaycare.eggsLaidByUid ?? {}) };
+        const nextSlotUids: string[] = [];
+        for (const mon of picked) {
+          nextSlotUids.push(mon.uid);
+          nextEggsLaid[mon.uid] = 0;
+        }
+        workingDaycare = {
+          ...workingDaycare,
+          slotUids: nextSlotUids,
+          eggsLaidByUid: nextEggsLaid,
+        };
+        nextLogs = appendLog(
+          nextLogs,
+          'system',
+          `⚡ 培育屋空置，已自动派驻 ${picked.length} 只空闲宝可梦开始培育！`,
+          now
+        );
+      }
+    }
+  }
+
+  const helperBonuses = getDaycareHelperBonuses({ ...state, daycare: workingDaycare });
+  const slotSet = new Set(workingDaycare.slotUids);
+  const slottedMons = getSlottedPokemon(state, workingDaycare);
   const levelCap = getCurrentLevelCap(state);
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
@@ -711,7 +1287,6 @@ export function advanceDaycareProgress(
   // 1. Award bonus EXP to slotted Pokémon up to current level cap (and auto-evolve when enabled).
   let nextCollection = state.collection;
   let nextPokedex = state.pokedex;
-  let nextLogs = state.logs;
   if (slottedMons.length > 0 && (expGain > 0 || state.autoCatch.autoEvolve)) {
     const pokedexDraft = { ...state.pokedex };
     let pokedexChanged = false;
@@ -771,13 +1346,15 @@ export function advanceDaycareProgress(
   }
 
   // 2. Increment steps on all eggs (capped at stepsRequired).
-  const nextEggs = daycare.eggs.map((egg) => ({
+  const nextEggs = workingDaycare.eggs.map((egg) => ({
     ...egg,
     steps: Math.min(egg.stepsRequired, egg.steps + battlesWon),
   }));
 
   // 3. Advance egg breeding counter when at least 1 Pokémon is in daycare.
-  let nextEggProgress = daycare.eggProgressBattles;
+  let nextEggProgress = workingDaycare.eggProgressBattles;
+  const nextEggsLaid = { ...(workingDaycare.eggsLaidByUid ?? {}) };
+  let newEggsLaid = 0;
 
   if (slottedMons.length >= 1) {
     const eggStepGain = helperBonuses.hasDitto
@@ -794,6 +1371,7 @@ export function advanceDaycareProgress(
       nextEggProgress -= DAYCARE_EGG_BATTLES;
       const speciesId = pickWeightedSpecies(parentBasePool, state.pokedex, rng);
       nextEggs.push(createEggItem('normal', speciesId, now));
+      newEggsLaid += 1;
       nextLogs = appendLog(
         nextLogs,
         'system',
@@ -801,19 +1379,82 @@ export function advanceDaycareProgress(
         now
       );
     }
+
+    if (newEggsLaid > 0) {
+      for (const uid of workingDaycare.slotUids) {
+        nextEggsLaid[uid] = (nextEggsLaid[uid] ?? 0) + newEggsLaid;
+      }
+    }
   }
 
-  return {
+  // 4. Auto-rotate finished slotted Pokémon with next valid queued Pokémon.
+  const rotateMode = workingDaycare.rotateMode ?? 'on_cap_or_max_star';
+  let nextSlotUids = [...workingDaycare.slotUids];
+  let nextQueueUids = pruneQueueUids(
+    { ...state, collection: nextCollection },
+    workingDaycare,
+    nextSlotUids
+  );
+  let nextTimers = { ...(workingDaycare.candyTimersMs ?? {}) };
+
+  if (rotateMode !== 'none' && nextQueueUids.length > 0) {
+    const byUid = new Map(nextCollection.map((p) => [p.uid, p]));
+    for (let i = 0; i < nextSlotUids.length && nextQueueUids.length > 0; i += 1) {
+      const uid = nextSlotUids[i];
+      const mon = byUid.get(uid);
+      if (!mon) continue;
+      const laid = nextEggsLaid[uid] ?? 0;
+      const shouldRotate =
+        rotateMode === 'every_3_eggs'
+          ? laid >= 3
+          : mon.level >= levelCap && mon.stars >= 5;
+      if (!shouldRotate) continue;
+
+      const replacementUid = nextQueueUids.shift()!;
+      const replacement = byUid.get(replacementUid);
+      if (!replacement) continue;
+
+      nextSlotUids[i] = replacementUid;
+      delete nextTimers[uid];
+      delete nextEggsLaid[uid];
+      nextEggsLaid[replacementUid] = 0;
+
+      const oldName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+      const newName = POKEDEX[replacement.speciesId]?.name ?? `#${replacement.speciesId}`;
+      nextLogs = appendLog(
+        nextLogs,
+        'system',
+        `🔄 培育轮换！【${mon.shiny ? '✨' : ''}${oldName}】已达标出屋，【${replacement.shiny ? '✨' : ''}${newName}】自动接棒培育！`,
+        now
+      );
+    }
+  }
+
+  let nextState: GameState = {
     ...state,
     collection: nextCollection,
     pokedex: nextPokedex,
     daycare: {
-      ...daycare,
+      ...workingDaycare,
+      slotUids: nextSlotUids,
+      queueUids: nextQueueUids,
+      eggsLaidByUid: nextEggsLaid,
+      candyTimersMs: nextTimers,
       eggProgressBattles: nextEggProgress,
       eggs: nextEggs,
     },
     logs: nextLogs,
   };
+
+  // 5. Auto-hatch any ready eggs when enabled.
+  if (
+    (workingDaycare.autoHatchEggs ?? true) &&
+    nextEggs.some((egg) => egg.steps >= egg.stepsRequired)
+  ) {
+    nextState = hatchAllReadyEggs(nextState, rng, now).state;
+  }
+
+  return nextState;
 }
 
 export function hatchEgg(

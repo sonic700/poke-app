@@ -295,11 +295,18 @@ export interface EggItem {
   guaranteedShiny: boolean;
 }
 
+export type DaycareRotateMode = 'none' | 'on_cap_or_max_star' | 'every_3_eggs';
+
 export interface DaycareState {
   slotUids: string[];
   unlockedSlots?: number;
   dittoUid?: string | null;
   helperUids?: string[];
+  queueUids?: string[];
+  autoFillSlots?: boolean;
+  autoHatchEggs?: boolean;
+  rotateMode?: DaycareRotateMode;
+  eggsLaidByUid?: Record<string, number>;
   interactions?: number;
   manaphyClaimedTier?: number;
   candyTimersMs?: Record<string, number>;
