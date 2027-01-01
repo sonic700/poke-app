@@ -179,6 +179,42 @@ export function nextUid(prefix = 'pk'): string {
   return `${prefix}_${Date.now().toString(36)}_${uidSeq}`;
 }
 
+function recordBossBattleHistory(
+  state: GameState,
+  battle: ActiveBattle,
+  won: boolean,
+  now: number
+): GameState {
+  if (battle.kind === 'wild') return state;
+  const party = getPartyPokemon(state);
+  const damageByUid = state.telemetry?.damageByUid ?? {};
+  let mvpMon: OwnedPokemon | undefined = party[0];
+  let mvpDamage = mvpMon ? (damageByUid[mvpMon.uid] ?? 0) : 0;
+  for (const mon of party) {
+    const dmg = damageByUid[mon.uid] ?? 0;
+    if (dmg > mvpDamage) {
+      mvpMon = mon;
+      mvpDamage = dmg;
+    }
+  }
+  const mvpName = mvpMon ? (POKEDEX[mvpMon.speciesId]?.name ?? `#${mvpMon.speciesId}`) : undefined;
+  const record = {
+    id: nextUid('bh'),
+    ts: now,
+    kind: battle.kind,
+    title: battle.title,
+    won,
+    durationMs: Math.max(0, Math.round(battle.elapsedMs)),
+    mvpName,
+    mvpSpeciesId: mvpMon?.speciesId,
+    mvpDamage,
+  };
+  return {
+    ...state,
+    bossHistory: [record, ...(state.bossHistory ?? [])].slice(0, 12),
+  };
+}
+
 export function pushLog(
   logs: LogEntry[],
   kind: LogEntry['kind'],
@@ -1590,6 +1626,7 @@ export function stepGameState(
         now
       );
     }
+    state = recordBossBattleHistory(state, battle, false, now);
     state.battle = spawnWildBattle(state, rng, now);
     return state;
   }
@@ -1861,6 +1898,7 @@ export function stepGameState(
           nextGymId: nextGym?.id ?? null,
         };
       }
+      state = recordBossBattleHistory(state, battle, true, now);
       if (state.farmLoopGymId && battle.gymId && state.farmLoopGymId === battle.gymId) {
         const loopGym = GYM_MAP[battle.gymId];
         const partyCheck = validateBossParty(state);
@@ -1898,6 +1936,7 @@ export function stepGameState(
           state.telemetry = nextTelemetry;
         }
       }
+      state = recordBossBattleHistory(state, battle, true, now);
       battle.victoryPhase = {
         title: '👑 终局精英通关！',
         subtitle: battle.title,
@@ -1941,6 +1980,7 @@ export function stepGameState(
         };
         state = awardPartyExp(state, raidExpGain, now);
       }
+      state = recordBossBattleHistory(state, battle, true, now);
       return tryContinueRaidLoop({ ...state, battle }, 'raid_mega', rng, now);
     }
 
@@ -1971,6 +2011,7 @@ export function stepGameState(
         };
         state = awardPartyExp(state, raidExpGain, now);
         state = consumeBerryCharge(state, now);
+        state = recordBossBattleHistory(state, battle, true, now);
 
         let chosenBall: BallId;
         let chancePct: number;
@@ -2020,6 +2061,7 @@ export function stepGameState(
         state.battle = battle;
         return state;
       }
+      state = recordBossBattleHistory(state, battle, true, now);
       return tryContinueRaidLoop({ ...state, battle }, 'raid_shiny', rng, now);
     }
 
@@ -2074,6 +2116,7 @@ export function stepGameState(
         };
         state = awardPartyExp(state, raidExpGain, now);
         state = consumeBerryCharge(state, now);
+        state = recordBossBattleHistory(state, battle, true, now);
 
         let chosenBall: BallId;
         let chancePct: number;
@@ -2123,6 +2166,7 @@ export function stepGameState(
         state.battle = battle;
         return state;
       }
+      state = recordBossBattleHistory(state, battle, true, now);
       return tryContinueRaidLoop({ ...state, battle }, 'raid_legendary', rng, now);
     }
   }

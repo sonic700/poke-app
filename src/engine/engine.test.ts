@@ -138,6 +138,8 @@ import {
 } from './battleTower';
 import {
   chatCelebrity,
+  claimAllCelebrityDailyGifts,
+  countClaimableCelebrityDailyGifts,
   getCelebrityActivePortrait,
   getCelebrityBonuses,
   getCelebrityProgress,
@@ -159,12 +161,14 @@ import {
 import {
   advanceDaycareProgress,
   buyHatcheryEgg,
+  claimManaphyQuestReward,
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
   getDaycareCandyIntervalMs,
   getDaycareHelperBonuses,
   getUnlockedDaycareSlots,
   hatchEgg,
+  petDaycarePokemon,
   setDaycareDitto,
   tickDaycareCandies,
   toggleDaycareHelper,
@@ -193,10 +197,16 @@ import {
   advanceUndergroundExpeditions,
   advanceUndergroundLayer,
   claimUndergroundExpedition,
+  craftRareCandyFromShards,
+  craftSupremeGemFromLegendary,
   digUndergroundTile,
   ensureUndergroundGrid,
+  getUndergroundTheme,
   reviveFossil,
+  shatterLegendaryGem,
   startUndergroundExpedition,
+  UNDERGROUND_MAX_LAYER,
+  UNDERGROUND_THEMES,
 } from './underground';
 import {
   canWonderTradePokemon,
@@ -2392,5 +2402,83 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     gs = dismissVictoryPhase(gs, () => 0.5, gt + 100);
     expect(gs.battle?.kind).toBe('wild');
     expect(gs.battle?.victoryPhase).toBeFalsy();
+  });
+
+  it('supports v4.2.0 Underground 2.0 (12 themes/1000F/Gem Workshop), Manaphy 100-egg quest, Pet, Celeb daily gifts, borders & Boss History', () => {
+    // 1. Underground 2.0: 12 themes, 1000F cap & Gem Workshop
+    expect(UNDERGROUND_MAX_LAYER).toBe(1000);
+    expect(UNDERGROUND_THEMES.length).toBe(12);
+    expect(getUndergroundTheme(1).id).not.toBe(getUndergroundTheme(11).id);
+
+    let ug = createInitialGameState(1000);
+    ug = {
+      ...ug,
+      underground: { ...ug.underground, legendaryGems: 4, gemShards: 40, layer: 1000 },
+    };
+    const ugMax = advanceUndergroundLayer(ug);
+    expect(ugMax.underground.layer).toBe(1000);
+    ug = craftSupremeGemFromLegendary(ug, 1000);
+    expect(ug.supremeGems).toBe(1);
+    expect(ug.underground.legendaryGems).toBe(1);
+    ug = shatterLegendaryGem(ug, 1000);
+    expect(ug.underground.legendaryGems).toBe(0);
+    expect(ug.underground.gemShards).toBe(90);
+    const candyBefore = ug.candyFactory.rareCandies;
+    ug = craftRareCandyFromShards(ug, 1000);
+    expect(ug.candyFactory.rareCandies).toBe(candyBefore + 2);
+    expect(ug.underground.gemShards).toBe(50);
+
+    // 2. Daycare Manaphy 100-egg quest & Pet (happy_park border at 50)
+    let dc = createInitialGameState(1000);
+    for (let i = 0; i < 50; i++) {
+      dc = petDaycarePokemon(dc, 1000 + i);
+    }
+    expect(dc.daycare.interactions).toBe(50);
+    expect(getUnlockedBorderIds(dc)).toContain('happy_park');
+    dc = {
+      ...dc,
+      daycare: { ...dc.daycare, totalHatched: 100, manaphyClaimedTier: 0, eggs: [] },
+    };
+    dc = claimManaphyQuestReward(dc, 2000);
+    expect(dc.daycare.manaphyClaimedTier).toBe(1);
+    expect(dc.collection.some((p) => p.speciesId === 489)).toBe(true);
+    dc = claimManaphyQuestReward(dc, 2100);
+    expect(dc.daycare.manaphyClaimedTier).toBe(2);
+    expect(dc.collection.some((p) => p.speciesId === 490)).toBe(true);
+    dc = claimManaphyQuestReward(dc, 2200);
+    expect(dc.daycare.manaphyClaimedTier).toBe(3);
+    expect(dc.daycare.eggs.some((e) => e.speciesId === 490 && e.guaranteedShiny)).toBe(true);
+
+    // 3. god_of_gods border & Celebrity 1-tap daily gifts
+    let cs = createInitialGameState(1000);
+    const wb0 = getWorldBossState(cs, 1000);
+    cs = {
+      ...cs,
+      worldBoss: { ...wb0, arceusEliteCleared: 5 },
+      celebrities: {
+        ...cs.celebrities!,
+        progress: {
+          kanto_g1: { affinityExp: 100, level: 3, giftedToday: 0, lastDateKey: '' },
+          kanto_g2: { affinityExp: 200, level: 5, giftedToday: 0, lastDateKey: '' },
+        },
+      },
+    };
+    expect(getUnlockedBorderIds(cs)).toContain('god_of_gods');
+    expect(countClaimableCelebrityDailyGifts(cs, Date.UTC(2027, 0, 1))).toBe(2);
+    const giftRes = claimAllCelebrityDailyGifts(cs, () => 0.99, Date.UTC(2027, 0, 1));
+    expect(giftRes).not.toBeNull();
+    expect(countClaimableCelebrityDailyGifts(giftRes!.state, Date.UTC(2027, 0, 1))).toBe(0);
+
+    // 4. Boss Battle History recording
+    let bh = createInitialGameState(1000);
+    bh = { ...bh, collection: bh.collection.map((p) => ({ ...p, level: 100, stars: 10 })) };
+    bh = startGymBattle(bh, 'kanto_g1');
+    let bt = 2000;
+    for (let i = 0; i < 60 && !bh.battle?.victoryPhase; i++) {
+      bh = stepGameState(bh, 500, () => 0.5, bt);
+      bt += 500;
+    }
+    expect((bh.bossHistory?.length ?? 0)).toBeGreaterThanOrEqual(1);
+    expect(bh.bossHistory?.[0].won).toBe(true);
   });
 });

@@ -1,13 +1,21 @@
 import { Check, CloudLightning, Flame, Gem, Lock } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { WEATHER_META } from '../data/items';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGION_MAP } from '../data/regions';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
+import {
+  listAdvisorTargets,
+  scaleAdvisorTargetForTier,
+  simulateMatchupWinRate,
+  type AdvisorTarget,
+} from '../engine/advisor';
+import { getShinyDexBonus } from '../engine/candyFactory';
 import { getDailyFeaturedRaids } from '../engine/missions';
 import { getDailyShinyRaids } from '../engine/shinyRaids';
+import { getPartyPokemon } from '../engine/simulation';
 import {
   computeCaptureChancePct,
   getRegionBadges,
@@ -44,6 +52,13 @@ interface RaidsTabProps {
   onAttackWorldBoss?: (teamUids: string[]) => void;
   onThrowWorldBossBall?: () => void;
   onChallengeArceusElite?: (tier: 1 | 2 | 3 | 4 | 5) => void;
+  onQuickOptimizeForRaid?: (targetId: string, tier?: number) => void;
+}
+
+function getWinRateBadgeCls(pct: number): string {
+  if (pct >= 75) return 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200';
+  if (pct >= 45) return 'bg-amber-500/20 border-amber-400/55 text-amber-200';
+  return 'bg-rose-500/20 border-rose-400/55 text-rose-200';
 }
 
 const PRIMAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
@@ -92,6 +107,7 @@ export function RaidsTab({
   onAttackWorldBoss,
   onThrowWorldBossBall,
   onChallengeArceusElite,
+  onQuickOptimizeForRaid,
 }: RaidsTabProps) {
   const [tab, setTab] = useState<'legendary' | 'mega' | 'world_boss' | 'tower' | 'elite'>('legendary');
   const [legFilter, setLegFilter] = useState<'leg_mega' | 'special_form' | 'all' | RegionId>('all');
@@ -182,6 +198,57 @@ export function RaidsTab({
 
   const activeLoop = state.farmLoopRaid ?? null;
   const kalosCleared = state.clearedRegions.includes('kalos');
+  const party = getPartyPokemon(state);
+  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const raidPowerLv = state.upgrades.raid_power ?? 0;
+  const partySignature = party
+    .map(
+      (m) =>
+        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.heldItem ?? ''}:${m.shiny ? 1 : 0}`
+    )
+    .join('|');
+  const weatherSig = Object.entries(state.weatherByRegion)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}:${v}`)
+    .join(',');
+  const targetMapKey = `${state.clearedRegions.join(',')}|${state.defeatedGymIds.length}|${state.ownedMegaStones.length}`;
+  const simKey = `${partySignature}::e${eliteTier}::s${shinyDexMult}::r${raidPowerLv}::w${weatherSig}`;
+
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+
+  const advisorTargetMap = useMemo(() => {
+    const map = new Map<string, AdvisorTarget>();
+    for (const t of listAdvisorTargets(latestStateRef.current)) {
+      map.set(t.id, t);
+    }
+    return map;
+  }, [targetMapKey]);
+
+  const winRateCacheRef = useRef<{ simKey: string; values: Map<string, number> }>({
+    simKey: '',
+    values: new Map(),
+  });
+
+  const getCachedWinRate = (target: AdvisorTarget, tier?: number): number => {
+    if (winRateCacheRef.current.simKey !== simKey) {
+      winRateCacheRef.current = { simKey, values: new Map() };
+    }
+    const cacheKey = tier !== undefined ? `${target.id}::t${tier}` : target.id;
+    const hit = winRateCacheRef.current.values.get(cacheKey);
+    if (hit !== undefined) return hit;
+    const scaled =
+      tier !== undefined ? scaleAdvisorTargetForTier(target, tier) : target;
+    const curState = latestStateRef.current;
+    const curParty = getPartyPokemon(curState);
+    const pct =
+      curParty.length === 0
+        ? 0
+        : simulateMatchupWinRate(curState, curParty, scaled, 8).winRatePct;
+    winRateCacheRef.current.values.set(cacheKey, pct);
+    return pct;
+  };
   const dailyFeatured = getDailyFeaturedRaids();
   const dailyShinyRaids = getDailyShinyRaids();
   const rewardBoostRaid = LEGENDARY_RAIDS.find((r) => r.id === dailyFeatured.legendaryRaidId);
@@ -555,6 +622,8 @@ export function RaidsTab({
               : raid.formId
                 ? (SPECIAL_FORMS[raid.formId]?.name ?? sp.name)
                 : sp.name;
+            const advisorTarget = unlocked ? advisorTargetMap.get(`raid:${raid.id}`) : undefined;
+            const winRatePct = advisorTarget ? getCachedWinRate(advisorTarget, selectedTier) : null;
 
             return (
               <div
@@ -640,6 +709,13 @@ export function RaidsTab({
                       <span className="text-[9px] text-purple-300 font-semibold tabular-nums ml-auto">
                         预估捕获 {estCatch}%
                       </span>
+                      {winRatePct !== null && (
+                        <span
+                          className={`px-1.5 py-[0.5px] rounded-full border text-[8.5px] font-black tabular-nums shrink-0 ${getWinRateBadgeCls(winRatePct)}`}
+                        >
+                          {`胜率 ${winRatePct}%`}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-1 text-[9.5px] text-slate-300 leading-snug">
@@ -691,6 +767,15 @@ export function RaidsTab({
                         {raid.rewardSupremeGems > 0 && ` · +${raid.rewardSupremeGems}💠`}
                       </div>
                       <div className="flex items-center gap-1 flex-wrap justify-end shrink-0 ml-auto">
+                        {unlocked && (
+                          <button
+                            type="button"
+                            onClick={() => onQuickOptimizeForRaid?.(`raid:${raid.id}`, selectedTier)}
+                            className="px-2 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/55 text-[9.5px] font-black text-sky-200 shrink-0 active:scale-95"
+                          >
+                            ⚡ 优化队
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={!canFight}
@@ -817,6 +902,8 @@ export function RaidsTab({
             const canFight = partyRule.ok && regUnlocked && weatherMatches;
             const isLoopingThis =
               activeLoop?.kind === 'raid_mega' && activeLoop.raidId === raid.id;
+            const advisorTarget = advisorTargetMap.get(`mega_raid:${raid.id}`);
+            const winRatePct = advisorTarget ? getCachedWinRate(advisorTarget) : null;
 
             return (
               <div
@@ -848,9 +935,18 @@ export function RaidsTab({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[9.5px] text-purple-200 font-bold flex items-center gap-1">
-                      <Gem className="w-3 h-3" />
-                      掉落：{mega.stoneName}
+                    <div className="mt-0.5 text-[9.5px] text-purple-200 font-bold flex items-center gap-1.5 flex-wrap">
+                      <span className="flex items-center gap-1">
+                        <Gem className="w-3 h-3" />
+                        掉落：{mega.stoneName}
+                      </span>
+                      {winRatePct !== null && (
+                        <span
+                          className={`px-1.5 py-[0.5px] rounded-full border text-[8.5px] font-black tabular-nums shrink-0 ${getWinRateBadgeCls(winRatePct)}`}
+                        >
+                          {`胜率 ${winRatePct}%`}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
                       <span className="text-[9.5px]" style={{ color: reqMeta.color }}>
@@ -858,6 +954,15 @@ export function RaidsTab({
                         {weatherMatches ? ' ✓已就绪' : `（当前${WEATHER_META[curWeather].name}）`}
                       </span>
                       <div className="flex items-center gap-1 flex-wrap justify-end shrink-0 ml-auto">
+                        {advisorTarget && (
+                          <button
+                            type="button"
+                            onClick={() => onQuickOptimizeForRaid?.(`mega:${raid.id}`)}
+                            className="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/55 text-[9px] font-black text-sky-200 active:scale-95"
+                          >
+                            ⚡ 优化队
+                          </button>
+                        )}
                         {regUnlocked && !weatherMatches && (
                           <button
                             type="button"

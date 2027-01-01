@@ -15,6 +15,7 @@ import {
   countTotalDex,
   getPokedexMilestoneBonus,
 } from '../engine/stats';
+import { countClaimableCelebrityDailyGifts } from '../engine/celebrities';
 import { playVolumePreviewSfx, setMasterVolume } from '../engine/soundFx';
 import { exportSaveCode } from '../engine/storage';
 import {
@@ -77,6 +78,10 @@ interface ShopDexTabProps {
   onSetShowcaseCelebrity?: (celebId: string | null) => void;
   onSummonCelebrityAssist?: (celebId: string) => void;
   onSelectCelebrityOutfit?: (celebId: string, outfitId: string) => void;
+  onClaimAllCelebrityGifts?: () => void;
+  onCraftSupremeGem?: () => void;
+  onShatterGem?: () => void;
+  onCraftShardsCandy?: () => void;
 }
 
 export function ShopDexTab({
@@ -112,6 +117,7 @@ export function ShopDexTab({
   onSetShowcaseCelebrity,
   onSummonCelebrityAssist,
   onSelectCelebrityOutfit,
+  onClaimAllCelebrityGifts,
 }: ShopDexTabProps) {
   const [internalSub, setInternalSub] = useState<ShopSubTab>('shop');
   const sub = subTab ?? internalSub;
@@ -133,6 +139,7 @@ export function ShopDexTab({
   }, [state.trainerName]);
 
   const totalDex = countTotalDex(state);
+  const claimableCelebGifts = countClaimableCelebrityDailyGifts(state);
   const dexMilestone = getPokedexMilestoneBonus(state);
   const dexMilestonePct =
     dexMilestone.nextThreshold && dexMilestone.nextThreshold > 0
@@ -190,7 +197,7 @@ export function ShopDexTab({
           <button
             type="button"
             onClick={() => setSub('celebrity')}
-            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+            className={`relative py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
               sub === 'celebrity'
                 ? 'bg-gradient-to-r from-rose-500/30 to-amber-400/25 border border-rose-300/65 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.22)]'
                 : 'text-slate-400'
@@ -198,6 +205,12 @@ export function ShopDexTab({
           >
             <Star className="w-2.5 h-2.5 shrink-0 text-amber-300" />
             名人
+            {claimableCelebGifts > 0 && (
+              <span
+                className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_rgba(251,191,36,0.9)]"
+                aria-label={`${claimableCelebGifts}位名人回礼可领`}
+              />
+            )}
           </button>
           <button
             type="button"
@@ -221,6 +234,7 @@ export function ShopDexTab({
           onSetShowcase={(celebId) => onSetShowcaseCelebrity?.(celebId)}
           onSummonAssist={(celebId) => onSummonCelebrityAssist?.(celebId)}
           onSelectOutfit={onSelectCelebrityOutfit}
+          onClaimAllCelebrityGifts={onClaimAllCelebrityGifts}
         />
       )}
 

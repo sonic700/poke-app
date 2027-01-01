@@ -12,6 +12,7 @@ import { REGION_MAP, REGIONS } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import {
   CELEBRITY_LEVEL_THRESHOLDS,
+  countClaimableCelebrityDailyGifts,
   getCelebrityActivePortrait,
   getCelebrityBonuses,
   getCelebrityOutfits,
@@ -30,6 +31,7 @@ interface CelebrityDexPanelProps {
   onSetShowcase: (celebId: string | null) => void;
   onSummonAssist: (celebId: string) => void;
   onSelectOutfit?: (celebId: string, outfitId: string) => void;
+  onClaimAllCelebrityGifts?: () => void;
 }
 
 type CelebFilter = 'female' | 'outfit' | 'champion' | 'all' | RegionId;
@@ -102,6 +104,7 @@ export function CelebrityDexPanel({
   onSetShowcase,
   onSummonAssist,
   onSelectOutfit,
+  onClaimAllCelebrityGifts,
 }: CelebrityDexPanelProps) {
   const [filter, setFilter] = useState<CelebFilter>('female');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -113,6 +116,8 @@ export function CelebrityDexPanel({
   const [todayKey] = useState(() => getTodayDateKey());
 
   const bonuses = getCelebrityBonuses(state);
+  const claimableDailyGifts = countClaimableCelebrityDailyGifts(state);
+  const dailyGiftsClaimedToday = state.celebrities?.dailyGiftsClaimedDateKey === todayKey;
   const showcaseId = state.celebrities?.showcaseId ?? null;
   const activeAssist = state.celebrities?.activeAssist ?? null;
 
@@ -267,6 +272,38 @@ export function CelebrityDexPanel({
 
   return (
     <div className="flex flex-col gap-2.5">
+      {/* Daily Celebrity Gifts Card */}
+      <section className="rounded-2xl p-2.5 border border-amber-300/40 bg-gradient-to-r from-amber-950/45 via-[#221933] to-rose-950/40 shadow-[0_6px_20px_rgba(0,0,0,0.4)]">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+            <span>🎁 羁绊名人每日回礼</span>
+          </div>
+          {claimableDailyGifts > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/65 text-[9px] font-black text-amber-100 tabular-nums animate-pulse">
+              {claimableDailyGifts} 位可领
+            </span>
+          )}
+        </div>
+        {claimableDailyGifts > 0 ? (
+          <button
+            type="button"
+            disabled={!onClaimAllCelebrityGifts}
+            onClick={() => onClaimAllCelebrityGifts?.()}
+            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-rose-300 disabled:opacity-45 text-slate-950 text-[11px] font-black shadow-[0_0_16px_rgba(251,191,36,0.35)] active:scale-[0.98] transition"
+          >
+            {`🎁 一键收齐 ${claimableDailyGifts} 位名人回礼（挚友5%出✨闪蛋）`}
+          </button>
+        ) : dailyGiftsClaimedToday ? (
+          <div className="py-1.5 px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-center text-[10.5px] font-black text-emerald-200">
+            ✓ 今日名人回礼已全部收齐
+          </div>
+        ) : (
+          <div className="py-1.5 px-2.5 rounded-xl bg-black/35 border border-white/10 text-center text-[10px] font-bold text-slate-300">
+            提升任意名人至 Lv.2 羁绊即可每日领礼
+          </div>
+        )}
+      </section>
+
       {/* Top Aura Summary Card */}
       <section className="rounded-2xl p-3 border border-rose-300/35 bg-gradient-to-br from-[#231630] via-[#151b30] to-[#0f1322] shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
         <div className="flex items-center justify-between gap-2 mb-2">

@@ -13,10 +13,13 @@ import {
   UNDERGROUND_FREE_ADVANCE_TILES,
   UNDERGROUND_GRID_SIZE,
   UNDERGROUND_MAX_ENERGY,
+  UNDERGROUND_MAX_LAYER,
   UNDERGROUND_REGEN_MS,
   countPreferredTypeMatches,
   getDigPatternIndices,
   getExpeditionBusyUids,
+  getUndergroundDepthMult,
+  getUndergroundTheme,
   pickIdleExpeditionTeam,
 } from '../engine/underground';
 import type { GameState, OwnedPokemon, UndergroundTile } from '../types/game';
@@ -31,6 +34,9 @@ export interface UndergroundPanelProps {
   ) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onClaimExpedition?: (runId: string) => void;
+  onCraftSupremeGem?: () => void;
+  onShatterGem?: () => void;
+  onCraftShardsCandy?: () => void;
 }
 
 interface ReviveBannerState {
@@ -79,8 +85,8 @@ function getTileVisual(tile: UndergroundTile): {
       };
     case 'item':
       return {
-        icon: '🎒',
-        label: '道具',
+        icon: '✨',
+        label: '碎片',
         className:
           'border-violet-400/70 bg-gradient-to-br from-violet-500/30 via-indigo-950/70 to-slate-900/85 text-violet-100 shadow-[inset_0_0_12px_rgba(167,139,250,0.3)]',
       };
@@ -123,6 +129,9 @@ export function UndergroundPanel({
   onReviveFossil,
   onStartExpedition,
   onClaimExpedition,
+  onCraftSupremeGem,
+  onShatterGem,
+  onCraftShardsCandy,
 }: UndergroundPanelProps) {
   const [subTab, setSubTab] = useState<UndergroundSubTab>('mine');
   const [tool, setTool] = useState<'pickaxe' | 'hammer'>('pickaxe');
@@ -168,6 +177,10 @@ export function UndergroundPanel({
   const energy = Math.max(0, Math.min(UNDERGROUND_MAX_ENERGY, ug?.energy ?? UNDERGROUND_MAX_ENERGY));
   const cooldownMs = Math.max(0, Math.min(UNDERGROUND_REGEN_MS, ug?.energyCooldownMs ?? UNDERGROUND_REGEN_MS));
   const layer = Math.max(1, ug?.layer ?? 1);
+  const theme = getUndergroundTheme(layer);
+  const depthMult = getUndergroundDepthMult(layer);
+  const gemShards = Math.max(0, ug?.gemShards ?? 0);
+  const legendaryGems = Math.max(0, ug?.legendaryGems ?? 0);
   const grid =
     ug && Array.isArray(ug.grid) && ug.grid.length === UNDERGROUND_GRID_SIZE
       ? ug.grid
@@ -221,7 +234,7 @@ export function UndergroundPanel({
   );
 
   const latestMineLog = state.logs.find(
-    (l) => l.text.startsWith('⛏️') || l.text.startsWith('🧬')
+    (l) => l.text.startsWith('⛏️') || l.text.startsWith('🧬') || l.text.startsWith('💎')
   );
 
   const handleTileClick = (index: number) => {
@@ -325,12 +338,27 @@ export function UndergroundPanel({
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-sm font-black text-amber-100 flex items-center gap-1.5">
-                  <span>⛏️ 地下大洞窟 · 第 {layer} 层</span>
+                <div className="text-sm font-black text-amber-100 flex items-center gap-1.5 flex-wrap">
+                  <span>⛏️ 第 {layer} / {UNDERGROUND_MAX_LAYER} 层</span>
+                  <span
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-black border"
+                    style={{
+                      color: theme.accent,
+                      borderColor: `${theme.accent}66`,
+                      backgroundColor: `${theme.accent}1f`,
+                    }}
+                    title={theme.bonusDesc}
+                  >
+                    <span>{theme.icon}</span>
+                    <span>{theme.name}</span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/40 text-[9px] font-black text-emerald-200 tabular-nums">
+                    深层×{depthMult.toFixed(2)}
+                  </span>
                 </div>
                 <div className="mt-1 text-[10px] text-amber-200/80 tabular-nums">
-                  累计挖掘 <span className="font-black text-white">{totalDigs}</span> 次 · 已复活化石{' '}
-                  <span className="font-black text-white">{totalRevived}</span> 只
+                  {theme.bonusDesc} · 挖掘 <span className="font-black text-white">{totalDigs}</span> · 复活{' '}
+                  <span className="font-black text-white">{totalRevived}</span>
                 </div>
               </div>
 
@@ -417,11 +445,62 @@ export function UndergroundPanel({
               {hasLiveGrid && (
                 <div className="flex items-center gap-1.5 shrink-0 text-[9px] font-bold text-amber-200 tabular-nums">
                   <span>🦴{unrevealedFossils}</span>
-                  <span>🎒{unrevealedItems}</span>
+                  <span>✨{unrevealedItems}</span>
                   <span>🍬{unrevealedCandies}</span>
                   {unrevealedGems > 0 && <span className="text-cyan-200">💎{unrevealedGems}</span>}
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* Compact Gem Workshop Strip */}
+          <section className="rounded-2xl px-2.5 py-2 border border-cyan-500/35 bg-gradient-to-r from-slate-950/90 via-indigo-950/65 to-slate-950/90 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-cyan-100 flex items-center gap-1">
+                <span>💎 宝石工坊</span>
+              </span>
+              <div className="flex items-center gap-2 text-[10px] font-black tabular-nums">
+                <span className="text-fuchsia-200">传说宝石 ×{legendaryGems}</span>
+                <span className="text-cyan-200">宝石碎片 ×{gemShards}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={!onCraftSupremeGem || legendaryGems < 3}
+                onClick={onCraftSupremeGem}
+                className={`py-1.5 px-1 rounded-xl text-[9.5px] font-black leading-tight border transition active:scale-95 ${
+                  onCraftSupremeGem && legendaryGems >= 3
+                    ? 'bg-gradient-to-r from-fuchsia-500 to-cyan-400 text-slate-950 border-white/25 shadow'
+                    : 'bg-slate-900/80 border-white/10 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                3宝石→1💠至尊
+              </button>
+              <button
+                type="button"
+                disabled={!onShatterGem || legendaryGems < 1}
+                onClick={onShatterGem}
+                className={`py-1.5 px-1 rounded-xl text-[9.5px] font-black leading-tight border transition active:scale-95 ${
+                  onShatterGem && legendaryGems >= 1
+                    ? 'bg-gradient-to-r from-violet-500 to-sky-400 text-slate-950 border-white/25 shadow'
+                    : 'bg-slate-900/80 border-white/10 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                1宝石→50碎片+120尘
+              </button>
+              <button
+                type="button"
+                disabled={!onCraftShardsCandy || gemShards < 40}
+                onClick={onCraftShardsCandy}
+                className={`py-1.5 px-1 rounded-xl text-[9.5px] font-black leading-tight border transition active:scale-95 ${
+                  onCraftShardsCandy && gemShards >= 40
+                    ? 'bg-gradient-to-r from-pink-400 to-amber-300 text-slate-950 border-white/25 shadow'
+                    : 'bg-slate-900/80 border-white/10 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                40碎片→2神奇糖果
+              </button>
             </div>
           </section>
 

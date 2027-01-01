@@ -23,6 +23,18 @@ export const HATCHERY_MAX_EGGS = 6;
 export const DAYCARE_EGG_BATTLES = 12;
 export const DAYCARE_MYTHICAL_HELPER_IDS: readonly number[] = [151, 251, 492, 494, 719];
 
+export const MANAPHY_QUEST_TIERS: readonly {
+  tier: 1 | 2 | 3;
+  eggs: number;
+  label: string;
+  speciesId: number;
+  shiny: boolean;
+}[] = [
+  { tier: 1, eggs: 30, label: '霏欧纳 (#489)', speciesId: 489, shiny: false },
+  { tier: 2, eggs: 60, label: '玛纳霏 (#490)', speciesId: 490, shiny: false },
+  { tier: 3, eggs: 100, label: '✨ 必闪玛纳霏蛋', speciesId: 490, shiny: true },
+];
+
 export interface DaycareHelperBonuses {
   offlineCapHours: number;
   berryChargeMult: number;
@@ -144,6 +156,14 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
     totalHatched:
       typeof daycare?.totalHatched === 'number' && Number.isFinite(daycare.totalHatched)
         ? Math.max(0, Math.floor(daycare.totalHatched))
+        : 0,
+    interactions:
+      typeof daycare?.interactions === 'number' && Number.isFinite(daycare.interactions)
+        ? Math.max(0, Math.floor(daycare.interactions))
+        : 0,
+    manaphyClaimedTier:
+      typeof daycare?.manaphyClaimedTier === 'number' && Number.isFinite(daycare.manaphyClaimedTier)
+        ? Math.max(0, Math.min(3, Math.floor(daycare.manaphyClaimedTier)))
         : 0,
   };
 }
@@ -905,5 +925,164 @@ export function hatchEgg(
     shiny: hatchedShiny,
     wasNewDex,
     wasFusion,
+  };
+}
+
+export function petDaycarePokemon(state: GameState, now = Date.now()): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const interactions = (daycare.interactions ?? 0) + 1;
+  const hasResident = daycare.slotUids.length > 0 || Boolean(daycare.dittoUid);
+  const nextEggProgress = hasResident
+    ? daycare.eggProgressBattles + 1
+    : daycare.eggProgressBattles;
+  const logs =
+    interactions === 50
+      ? appendLog(
+          state.logs,
+          'system',
+          '🎉 培育屋互动满 50 次！解锁限定头像框【开心果】！',
+          now
+        )
+      : state.logs;
+
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      interactions,
+      eggProgressBattles: nextEggProgress,
+    },
+    logs,
+  };
+}
+
+export function claimManaphyQuestReward(state: GameState, now = Date.now()): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const claimedTier = daycare.manaphyClaimedTier ?? 0;
+  const nextTier = MANAPHY_QUEST_TIERS.find((t) => t.tier === claimedTier + 1);
+  if (!nextTier || daycare.totalHatched < nextTier.eggs) {
+    return state;
+  }
+
+  const sp = POKEDEX[nextTier.speciesId] ?? POKEDEX[490];
+  if (nextTier.tier === 3) {
+    if (daycare.eggs.length < HATCHERY_MAX_EGGS) {
+      const shinyEgg: EggItem = {
+        id: localUid('egg', now),
+        kind: 'shiny',
+        speciesId: nextTier.speciesId,
+        steps: 0,
+        stepsRequired: 12,
+        createdAt: now,
+        guaranteedShiny: true,
+      };
+      const nextEggs = [...daycare.eggs, shinyEgg];
+      return {
+        ...state,
+        daycare: {
+          ...daycare,
+          eggs: nextEggs,
+          manaphyClaimedTier: 3,
+        },
+        logs: appendLog(
+          state.logs,
+          'shiny',
+          `👑 孵蛋里程碑达成（${nextTier.eggs} 颗）！领取了【${nextTier.label}】（${nextEggs.length}/${HATCHERY_MAX_EGGS}，12 场破壳）！`,
+          now
+        ),
+      };
+    }
+
+    const mon: OwnedPokemon = {
+      uid: localUid('qstpk', now),
+      speciesId: nextTier.speciesId,
+      level: 20,
+      exp: 0,
+      shiny: true,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      caughtAt: now,
+      caughtRegion: genToRegion(sp.gen),
+      locked: true,
+      nature: rollNature(),
+      ivs: rollIvs(3),
+      evs: [0, 0, 0, 0, 0, 0],
+    };
+    const prevDex = state.pokedex[nextTier.speciesId];
+    return {
+      ...state,
+      collection: [...state.collection, mon],
+      pokedex: {
+        ...state.pokedex,
+        [nextTier.speciesId]: {
+          seen: true,
+          caught: true,
+          shinyCaught: true,
+          count: (prevDex?.count ?? 0) + 1,
+        },
+      },
+      daycare: {
+        ...daycare,
+        manaphyClaimedTier: 3,
+      },
+      stats: {
+        ...state.stats,
+        totalCaught: state.stats.totalCaught + 1,
+        totalShinies: state.stats.totalShinies + 1,
+      },
+      logs: appendLog(
+        state.logs,
+        'shiny',
+        `👑 孵蛋里程碑达成（${nextTier.eggs} 颗）！孵蛋槽已满，直接获赠【✨闪光 ${sp.name}】Lv.20（保底 3V）！`,
+        now
+      ),
+    };
+  }
+
+  const mon: OwnedPokemon = {
+    uid: localUid('qstpk', now),
+    speciesId: nextTier.speciesId,
+    level: 20,
+    exp: 0,
+    shiny: nextTier.shiny,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    caughtAt: now,
+    caughtRegion: genToRegion(sp.gen),
+    locked: true,
+    nature: rollNature(),
+    ivs: rollIvs(3),
+    evs: [0, 0, 0, 0, 0, 0],
+  };
+  const prevDex = state.pokedex[nextTier.speciesId];
+  return {
+    ...state,
+    collection: [...state.collection, mon],
+    pokedex: {
+      ...state.pokedex,
+      [nextTier.speciesId]: {
+        seen: true,
+        caught: true,
+        shinyCaught: Boolean(prevDex?.shinyCaught || nextTier.shiny),
+        count: (prevDex?.count ?? 0) + 1,
+      },
+    },
+    daycare: {
+      ...daycare,
+      manaphyClaimedTier: nextTier.tier,
+    },
+    stats: {
+      ...state.stats,
+      totalCaught: state.stats.totalCaught + 1,
+      totalShinies: state.stats.totalShinies + (nextTier.shiny ? 1 : 0),
+    },
+    logs: appendLog(
+      state.logs,
+      'catch',
+      `🎁 孵蛋里程碑达成（${nextTier.eggs} 颗）！领取了【${nextTier.label}】Lv.20（保底 3V）！`,
+      now
+    ),
   };
 }

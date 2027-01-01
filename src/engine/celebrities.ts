@@ -1,5 +1,6 @@
 import { CELEBRITIES, CELEBRITY_MAP, type CelebrityDef, type CelebrityOutfit } from '../data/celebrities';
-import { BERRIES } from '../data/items';
+import { BERRIES, BERRY_ORDER } from '../data/items';
+import { grantEggToHatchery, HATCHERY_MAX_EGGS } from './daycare';
 import type {
   BerryId,
   CelebrityGiftKind,
@@ -157,6 +158,9 @@ function getBaseCelebrityState(state: GameState) {
     progress: { ...(state.celebrities?.progress ?? {}) },
     showcaseId: state.celebrities?.showcaseId ?? null,
     selectedOutfits: { ...(state.celebrities?.selectedOutfits ?? {}) },
+    ...(state.celebrities?.dailyGiftsClaimedDateKey
+      ? { dailyGiftsClaimedDateKey: state.celebrities.dailyGiftsClaimedDateKey }
+      : {}),
     activeAssist: state.celebrities?.activeAssist ?? null,
   };
 }
@@ -465,4 +469,117 @@ export function grantPassiveShowcaseAffinity(
     celebrities: nextCelebs,
     logs,
   };
+}
+
+export function countClaimableCelebrityDailyGifts(
+  state: GameState,
+  now = Date.now()
+): number {
+  const today = getTodayDateKey(now);
+  if (state.celebrities?.dailyGiftsClaimedDateKey === today) {
+    return 0;
+  }
+  return CELEBRITIES.filter(
+    (c) => (state.celebrities?.progress?.[c.id]?.level ?? 0) >= 2
+  ).length;
+}
+
+export function claimAllCelebrityDailyGifts(
+  state: GameState,
+  rng = Math.random,
+  now = Date.now()
+): { state: GameState; summary: string } | null {
+  const today = getTodayDateKey(now);
+  if (state.celebrities?.dailyGiftsClaimedDateKey === today) {
+    return null;
+  }
+  const eligible = CELEBRITIES.filter(
+    (c) => (state.celebrities?.progress?.[c.id]?.level ?? 0) >= 2
+  );
+  if (eligible.length === 0) {
+    return null;
+  }
+
+  let coinsGain = 0;
+  let stardustGain = 0;
+  let lv4Count = 0;
+  let lv5Count = 0;
+  for (const celeb of eligible) {
+    const level = state.celebrities?.progress?.[celeb.id]?.level ?? 0;
+    coinsGain += 1500 * level;
+    stardustGain += 15 * level;
+    if (level >= 4) lv4Count += 1;
+    if (level >= 5) lv5Count += 1;
+  }
+
+  const berryDrops = Math.floor(eligible.length / 2);
+  const nextBerries = { ...state.berries };
+  const berryGainedCounts: Partial<Record<BerryId, number>> = {};
+  for (let i = 0; i < berryDrops; i += 1) {
+    const pick = BERRY_ORDER[Math.floor(rng() * BERRY_ORDER.length)] ?? BERRY_ORDER[0];
+    nextBerries[pick] = (nextBerries[pick] ?? 0) + 1;
+    berryGainedCounts[pick] = (berryGainedCounts[pick] ?? 0) + 1;
+  }
+
+  const rareCandiesGain = Math.floor(lv4Count / 3);
+  const prevFactory = state.candyFactory;
+  const nextCandyFactory =
+    rareCandiesGain > 0
+      ? {
+          speedLevel: prevFactory?.speedLevel ?? 0,
+          storageLevel: prevFactory?.storageLevel ?? 0,
+          rareCandies: (prevFactory?.rareCandies ?? 0) + rareCandiesGain,
+          expCandies: prevFactory?.expCandies ?? 0,
+          progressMs: prevFactory?.progressMs ?? 0,
+          totalProduced: prevFactory?.totalProduced ?? 0,
+        }
+      : prevFactory;
+
+  const nextCelebs = getBaseCelebrityState(state);
+  nextCelebs.dailyGiftsClaimedDateKey = today;
+
+  let nextState: GameState = {
+    ...state,
+    coins: state.coins + coinsGain,
+    stardust: state.stardust + stardustGain,
+    berries: nextBerries,
+    ...(rareCandiesGain > 0 ? { candyFactory: nextCandyFactory } : {}),
+    celebrities: nextCelebs,
+  };
+
+  let gotShinyEgg = false;
+  if (lv5Count > 0 && (nextState.daycare?.eggs?.length ?? 0) < HATCHERY_MAX_EGGS) {
+    for (let i = 0; i < lv5Count; i += 1) {
+      if (rng() < 0.05) {
+        nextState = grantEggToHatchery(nextState, 'shiny', rng, now);
+        gotShinyEgg = true;
+        break;
+      }
+    }
+  }
+
+  const parts = [
+    `+${coinsGain.toLocaleString()}金币`,
+    `+${stardustGain}星尘`,
+  ];
+  if (berryDrops > 0) {
+    const detail = (Object.entries(berryGainedCounts) as [BerryId, number][])
+      .map(([bid, cnt]) => `${BERRIES[bid].icon}×${cnt}`)
+      .join(' ');
+    parts.push(`树果 ${detail}`);
+  }
+  if (rareCandiesGain > 0) {
+    parts.push(`神奇糖果×${rareCandiesGain}`);
+  }
+  if (gotShinyEgg) {
+    parts.push('✨必闪奇迹蛋×1');
+  }
+
+  const summary = `🎁 领取了 ${eligible.length} 位名人的每日贺礼：${parts.join(' · ')}`;
+  nextState = {
+    ...nextState,
+    logs: appendCelebLog(nextState.logs, gotShinyEgg ? 'shiny' : 'system', summary, now),
+  };
+
+  return { state: nextState, summary };
 }

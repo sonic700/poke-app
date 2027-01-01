@@ -52,6 +52,8 @@ interface TeamTabProps {
   onToggleDaycareSlot: (uid: string) => void;
   onSetDaycareDitto?: (uid: string | null) => void;
   onToggleDaycareHelper?: (uid: string) => void;
+  onPetDaycare?: () => void;
+  onClaimManaphyQuest?: () => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onEquipHeldItem?: (uid: string, itemId: HeldItemId | null) => void;
@@ -99,6 +101,8 @@ export function TeamTab({
   onToggleDaycareSlot,
   onSetDaycareDitto,
   onToggleDaycareHelper,
+  onPetDaycare,
+  onClaimManaphyQuest,
   onBuyEgg,
   onHatchEgg,
   onUseMint,
@@ -279,6 +283,8 @@ export function TeamTab({
           onUnlockDaycareSlot={onUnlockDaycareSlot}
           onSetDaycareDitto={onSetDaycareDitto}
           onToggleDaycareHelper={onToggleDaycareHelper}
+          onPetDaycare={onPetDaycare}
+          onClaimManaphyQuest={onClaimManaphyQuest}
           onBuyEgg={onBuyEgg}
           onHatchEgg={onHatchEgg}
         />

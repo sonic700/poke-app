@@ -41,6 +41,9 @@ interface MapTabProps {
   onRedeemPrize: (prizeId: string) => void;
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onClaimExpedition?: (runId: string) => void;
+  onCraftSupremeGem?: () => void;
+  onShatterGem?: () => void;
+  onCraftShardsCandy?: () => void;
 }
 
 export function MapTab({
@@ -64,6 +67,9 @@ export function MapTab({
   onRedeemPrize,
   onStartExpedition,
   onClaimExpedition,
+  onCraftSupremeGem,
+  onShatterGem,
+  onCraftShardsCandy,
 }: MapTabProps) {
   const [subTab, setSubTab] = useState<'routes' | 'safari' | 'underground' | 'casino'>('routes');
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
@@ -176,6 +182,9 @@ export function MapTab({
           onReviveFossil={onReviveFossil}
           onStartExpedition={onStartExpedition}
           onClaimExpedition={onClaimExpedition}
+          onCraftSupremeGem={onCraftSupremeGem}
+          onShatterGem={onShatterGem}
+          onCraftShardsCandy={onCraftShardsCandy}
         />
       ) : subTab === 'casino' ? (
         <GameCornerPanel

@@ -1,5 +1,6 @@
-import { Award, BookOpen, Check, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, Zap } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Award, BookOpen, Check, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { listAdvisorTargets, simulateMatchupWinRate } from '../engine/advisor';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
@@ -67,6 +68,7 @@ interface AdventureTabProps {
   onSwitchLegendaryRaidTier?: (raidId: string, tier: number) => void;
   onToggleAutoClimbRaid?: () => void;
   onOpenLastOfflineReport?: () => void;
+  onOpenBatterySaver?: () => void;
   onOpenEndgameTarget?: (target: 'legendary' | 'elite' | 'world_boss' | 'tower' | 'dex' | 'team') => void;
   onTapBattleAssist?: () => void;
 }
@@ -220,6 +222,7 @@ export function AdventureTab({
   onSwitchLegendaryRaidTier,
   onToggleAutoClimbRaid,
   onOpenLastOfflineReport,
+  onOpenBatterySaver,
   onOpenEndgameTarget,
   onTapBattleAssist,
 }: AdventureTabProps) {
@@ -228,6 +231,7 @@ export function AdventureTab({
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const [logsExpanded, setLogsExpanded] = useState(false);
+  const [bossHistoryOpen, setBossHistoryOpen] = useState(false);
   const [showcaseTapIdx, setShowcaseTapIdx] = useState(0);
   const [failedShowcaseSrc, setFailedShowcaseSrc] = useState<string | null>(null);
   const [failedLeaderSrc, setFailedLeaderSrc] = useState<string | null>(null);
@@ -277,6 +281,29 @@ export function AdventureTab({
   const weatherMinLeft = Math.max(1, Math.ceil((state.weatherTimerMs ?? 1_800_000) / 60_000));
   const levelCap = getCurrentLevelCap(state);
   const nextGym = getNextUndefeatedGym(state);
+  const nextGymPartyKey = party
+    .map(
+      (m) =>
+        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.heldItem ?? ''}:${m.shiny ? 1 : 0}`
+    )
+    .join('|');
+  const nextGymWeather = nextGym ? (state.weatherByRegion[nextGym.regionId] ?? 'clear') : 'clear';
+  const nextGymSimKey = nextGym
+    ? `${nextGym.id}::${nextGymPartyKey}::e${eliteTier}::s${shinyAura.statMult}::w${nextGymWeather}`
+    : '';
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const nextGymWinRate = useMemo<number | null>(() => {
+    if (!nextGymSimKey) return null;
+    const curState = latestStateRef.current;
+    const curGym = getNextUndefeatedGym(curState);
+    if (!curGym) return null;
+    const curParty = getPartyPokemon(curState);
+    if (curParty.length === 0) return 0;
+    const target = listAdvisorTargets(curState).find((t) => t.id === `gym:${curGym.id}`);
+    if (!target) return null;
+    return simulateMatchupWinRate(curState, curParty, target, 12).winRatePct;
+  }, [nextGymSimKey]);
   const berryLabel = getActiveBerryLabel(state);
   const moon = getMoonPhaseState();
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
@@ -607,6 +634,24 @@ export function AdventureTab({
               className="px-2 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-black active:scale-95"
             >
               📜 离线
+            </button>
+          )}
+          {onOpenBatterySaver && (
+            <button
+              type="button"
+              onClick={onOpenBatterySaver}
+              className="px-2 py-0.5 rounded-lg bg-slate-800/90 border border-slate-500/45 text-slate-200 font-black active:scale-95"
+            >
+              🌙 省电
+            </button>
+          )}
+          {(state.bossHistory?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => setBossHistoryOpen(true)}
+              className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black active:scale-95"
+            >
+              📊 战报
             </button>
           )}
         </div>
@@ -1299,12 +1344,25 @@ export function AdventureTab({
         <section className="poke-card-active rounded-2xl p-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-black text-amber-200">
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-200 flex-wrap">
                 <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span className="truncate">
                   {nextGym.isLeague ? '👑 地区联盟：' : '🏛 下一道馆：'}
                   {nextGym.leaderName}（{nextGym.badgeName}）
                 </span>
+                {nextGymWinRate !== null && (
+                  <span
+                    className={`px-1.5 py-[0.5px] rounded-full border text-[9px] font-black tabular-nums shrink-0 whitespace-nowrap ${
+                      nextGymWinRate >= 75
+                        ? 'bg-emerald-500/22 border-emerald-400/55 text-emerald-200'
+                        : nextGymWinRate >= 45
+                          ? 'bg-amber-500/22 border-amber-400/55 text-amber-200'
+                          : 'bg-rose-500/22 border-rose-400/55 text-rose-200'
+                    }`}
+                  >
+                    {`胜率 ${nextGymWinRate}%`}
+                  </span>
+                )}
               </div>
               <div className="mt-0.5 text-[10px] text-slate-300 flex items-center gap-1.5 flex-wrap">
                 <span>
@@ -1903,6 +1961,75 @@ export function AdventureTab({
           </div>
         )}
       </section>
+
+      {/* Boss Battle History Modal */}
+      {bossHistoryOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3"
+          onClick={() => setBossHistoryOpen(false)}
+        >
+          <div
+            className="w-full max-w-[380px] max-h-[80vh] rounded-2xl bg-[#101828] border border-fuchsia-400/45 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 bg-gradient-to-r from-fuchsia-950/60 via-slate-900 to-indigo-950/50">
+              <div className="text-xs font-black text-fuchsia-100">
+                📊 Boss 战报历史（最近 12 场）
+              </div>
+              <button
+                type="button"
+                onClick={() => setBossHistoryOpen(false)}
+                className="p-1 rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 active:scale-95"
+                aria-label="关闭战报"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-2.5 overflow-y-auto poke-scroll flex flex-col gap-1.5">
+              {(state.bossHistory ?? []).slice(0, 12).map((rec) => (
+                <div
+                  key={rec.id}
+                  className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 ${
+                    rec.won
+                      ? 'bg-emerald-950/35 border-emerald-400/30'
+                      : 'bg-rose-950/35 border-rose-400/30'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span
+                      className={`w-6 h-6 rounded-lg text-[10px] font-black flex items-center justify-center shrink-0 border ${
+                        rec.won
+                          ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                          : 'bg-rose-500/25 border-rose-400/60 text-rose-200'
+                      }`}
+                    >
+                      {rec.won ? '胜' : '败'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-extrabold text-slate-100 truncate">
+                        {rec.title}
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 tabular-nums flex items-center gap-1.5">
+                        <span>{`${(rec.durationMs / 1000).toFixed(1)}s`}</span>
+                        {rec.mvpName && (
+                          <span className="text-amber-200/90 truncate">
+                            {`MVP · ${rec.mvpName}`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {rec.mvpSpeciesId && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <PokemonSprite speciesId={rec.mvpSpeciesId} size={28} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

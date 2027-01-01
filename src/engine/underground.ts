@@ -86,6 +86,41 @@ export const UNDERGROUND_GRID_SIZE = 20;
 export const UNDERGROUND_COLS = 5;
 export const UNDERGROUND_ROWS = 4;
 export const UNDERGROUND_FREE_ADVANCE_TILES = 8;
+export const UNDERGROUND_MAX_LAYER = 1000;
+
+export interface UndergroundThemeDef {
+  id: string;
+  name: string;
+  icon: string;
+  accent: string;
+  bonusDesc: string;
+}
+
+export const UNDERGROUND_THEMES: readonly UndergroundThemeDef[] = [
+  { id: 'lush', name: '繁茂', icon: '🌿', accent: '#4ade80', bonusDesc: '草虫矿脉 · 富含生机碎片' },
+  { id: 'industrial', name: '工业', icon: '⚙️', accent: '#94a3b8', bonusDesc: '钢铁矿脉 · 齿轮与合金岩层' },
+  { id: 'frozen', name: '冰封', icon: '🧊', accent: '#38bdf8', bonusDesc: '寒冰晶层 · 封存远古遗骸' },
+  { id: 'bone', name: '骸骨', icon: '🦴', accent: '#fde68a', bonusDesc: '化石墓层 · 远古骨殖密集' },
+  { id: 'nest', name: '巢穴', icon: '🕸️', accent: '#c084fc', bonusDesc: '幽暗蛛网 · 虫毒洞穴宝藏' },
+  { id: 'meteor', name: '陨石', icon: '☄️', accent: '#fb923c', bonusDesc: '星陨矿床 · 天外能量结晶' },
+  { id: 'cavern', name: '溶洞', icon: '💧', accent: '#22d3ee', bonusDesc: '钟乳水窟 · 晶莹滴水矿脉' },
+  { id: 'magma', name: '熔岩', icon: '🌋', accent: '#f87171', bonusDesc: '地热火山 · 炙热红莲岩芯' },
+  { id: 'abyss_sea', name: '深海', icon: '🌊', accent: '#60a5fa', bonusDesc: '海沟暗流 · 沉没珍珠矿层' },
+  { id: 'thunder_mine', name: '雷矿', icon: '⚡', accent: '#facc15', bonusDesc: '磁暴雷脉 · 高能电气水晶' },
+  { id: 'ancient_ruin', name: '古代遗迹', icon: '🏛️', accent: '#d6bc8b', bonusDesc: '石碑殿堂 · 失落文明遗宝' },
+  { id: 'astral', name: '星界', icon: '🌌', accent: '#e879f9', bonusDesc: '虚空星渊 · 传说神石汇集' },
+];
+
+export function getUndergroundTheme(layer: number): UndergroundThemeDef {
+  const safeLayer = Math.max(1, Math.floor(layer || 1));
+  const idx = Math.floor((safeLayer - 1) / 10) % UNDERGROUND_THEMES.length;
+  return UNDERGROUND_THEMES[idx];
+}
+
+export function getUndergroundDepthMult(layer: number): number {
+  const safeLayer = Math.max(1, Math.floor(layer || 1));
+  return 1 + Math.min(2.0, Math.floor((safeLayer - 1) / 25) * 0.08);
+}
 
 const MAX_LOGS = 60;
 const FOSSIL_SHINY_CHANCE = 0.05; // 1/20
@@ -167,6 +202,14 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
       : 1;
   const grid = Array.isArray(raw?.grid) ? raw.grid : [];
   const fossils = { ...(raw?.fossils ?? {}) };
+  const gemShards =
+    typeof raw?.gemShards === 'number' && Number.isFinite(raw.gemShards)
+      ? Math.max(0, Math.floor(raw.gemShards))
+      : 0;
+  const legendaryGems =
+    typeof raw?.legendaryGems === 'number' && Number.isFinite(raw.legendaryGems)
+      ? Math.max(0, Math.floor(raw.legendaryGems))
+      : 0;
   const totalDigs =
     typeof raw?.totalDigs === 'number' && Number.isFinite(raw.totalDigs)
       ? Math.max(0, Math.floor(raw.totalDigs))
@@ -182,6 +225,8 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
     layer,
     grid,
     fossils,
+    gemShards,
+    legendaryGems,
     totalDigs,
     totalRevived,
     expeditions: Array.isArray(raw?.expeditions) ? raw.expeditions : [],
@@ -341,12 +386,15 @@ export function digUndergroundTile(
   const nextFossils: Record<string, number> = { ...ug.fossils };
   const baseCandy = normalizeCandyFactoryState(baseState.candyFactory);
   const diancieMult = 1 + getDaycareHelperBonuses(baseState).undergroundBonus;
+  const depthMult = getUndergroundDepthMult(ug.layer);
 
   let coinsGained = 0;
   let stardustGained = 0;
   let candiesGained = 0;
   let expCandiesGained = 0;
   let gemsGained = 0;
+  let legendaryGemsGained = 0;
+  let gemShardsGained = 0;
   const fossilsFound: string[] = [];
 
   for (const idx of unrevealedTargets) {
@@ -378,10 +426,13 @@ export function digUndergroundTile(
       case 'item': {
         stardustGained += 45;
         expCandiesGained += 2;
+        gemShardsGained += Math.round(15 * depthMult * diancieMult);
         break;
       }
       case 'gem':
         gemsGained += 1;
+        legendaryGemsGained += 1;
+        gemShardsGained += Math.round(12 * depthMult * diancieMult);
         break;
       case 'empty':
       default:
@@ -410,6 +461,12 @@ export function digUndergroundTile(
   if (gemsGained > 0) {
     rewardParts.push(`至尊宝石 ×${gemsGained}`);
   }
+  if (legendaryGemsGained > 0) {
+    rewardParts.push(`传说宝石 ×${legendaryGemsGained}`);
+  }
+  if (gemShardsGained > 0) {
+    rewardParts.push(`宝石碎片 +${gemShardsGained}`);
+  }
   if (candiesGained > 0) {
     rewardParts.push(`神奇糖果 ×${candiesGained}`);
   }
@@ -424,7 +481,8 @@ export function digUndergroundTile(
   }
 
   const diancieTag =
-    diancieMult > 1 && (stardustGained > 0 || candiesGained > 0 || expCandiesGained > 0)
+    diancieMult > 1 &&
+    (stardustGained > 0 || candiesGained > 0 || expCandiesGained > 0 || gemShardsGained > 0)
       ? `（蒂安希+${Math.round((diancieMult - 1) * 100)}%）`
       : '';
   const toolLabel = tool === 'hammer' ? '大锤' : '镐子';
@@ -452,6 +510,8 @@ export function digUndergroundTile(
       energyCooldownMs: nextCooldownMs,
       grid: nextGrid,
       fossils: nextFossils,
+      gemShards: (ug.gemShards ?? 0) + gemShardsGained,
+      legendaryGems: (ug.legendaryGems ?? 0) + legendaryGemsGained,
       totalDigs: ug.totalDigs + 1,
     },
     logs: pushLog(baseState.logs, 'system', summary, now),
@@ -471,16 +531,22 @@ export function advanceUndergroundLayer(
     return state;
   }
 
-  const nextLayer = ug.layer + 1;
+  const nextLayer = Math.min(UNDERGROUND_MAX_LAYER, ug.layer + 1);
   const nextEnergy = ug.energy - cost;
   const nextCooldownMs =
     cost > 0 && ug.energy >= UNDERGROUND_MAX_ENERGY
       ? UNDERGROUND_REGEN_MS
       : ug.energyCooldownMs;
 
-  const logText = `⛏️ 下潜至地下大洞窟第 ${nextLayer} 层！${
-    isFree ? `（已凿开 ${revealedCount} 格·免费）` : '（消耗 1 体力）'
-  }新的矿脉已展开！`;
+  const theme = getUndergroundTheme(nextLayer);
+  const atMax = ug.layer >= UNDERGROUND_MAX_LAYER;
+  const logText = atMax
+    ? `⛏️ 已达地下大洞窟最深处（第 ${UNDERGROUND_MAX_LAYER} 层·${theme.icon}${theme.name}）！${
+        isFree ? `（已凿开 ${revealedCount} 格·免费）` : '（消耗 1 体力）'
+      }新的矿脉已展开！`
+    : `⛏️ 下潜至地下大洞窟第 ${nextLayer} 层（${theme.icon}${theme.name}）！${
+        isFree ? `（已凿开 ${revealedCount} 格·免费）` : '（消耗 1 体力）'
+      }新的矿脉已展开！`;
 
   return {
     ...state,
@@ -492,6 +558,86 @@ export function advanceUndergroundLayer(
       grid: generateUndergroundGrid(nextLayer, rng),
     },
     logs: pushLog(state.logs, 'system', logText, Date.now()),
+  };
+}
+
+export function craftSupremeGemFromLegendary(
+  state: GameState,
+  now: number = Date.now()
+): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  const legendaryGems = ug.legendaryGems ?? 0;
+  if (legendaryGems < 3) {
+    return state;
+  }
+  return {
+    ...state,
+    supremeGems: (state.supremeGems ?? 0) + 1,
+    underground: {
+      ...ug,
+      legendaryGems: legendaryGems - 3,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      '💎 宝石工坊：消耗 3 传说宝石，合成了 1 💠 至尊宝石！',
+      now
+    ),
+  };
+}
+
+export function shatterLegendaryGem(
+  state: GameState,
+  now: number = Date.now()
+): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  const legendaryGems = ug.legendaryGems ?? 0;
+  if (legendaryGems < 1) {
+    return state;
+  }
+  return {
+    ...state,
+    stardust: (state.stardust ?? 0) + 120,
+    underground: {
+      ...ug,
+      legendaryGems: legendaryGems - 1,
+      gemShards: (ug.gemShards ?? 0) + 50,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      '💎 宝石工坊：粉碎 1 传说宝石，获得 +50 宝石碎片、+120 星尘！',
+      now
+    ),
+  };
+}
+
+export function craftRareCandyFromShards(
+  state: GameState,
+  now: number = Date.now()
+): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  const gemShards = ug.gemShards ?? 0;
+  if (gemShards < 40) {
+    return state;
+  }
+  const baseCandy = normalizeCandyFactoryState(state.candyFactory);
+  return {
+    ...state,
+    candyFactory: {
+      ...baseCandy,
+      rareCandies: baseCandy.rareCandies + 2,
+    },
+    underground: {
+      ...ug,
+      gemShards: gemShards - 40,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      '💎 宝石工坊：消耗 40 宝石碎片，炼成了 2 🍬 神奇糖果！',
+      now
+    ),
   };
 }
 

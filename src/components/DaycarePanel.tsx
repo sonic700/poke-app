@@ -9,6 +9,7 @@ import {
   DAYCARE_SLOT_UNLOCK_COSTS,
   EGG_SHOP_COSTS,
   HATCHERY_MAX_EGGS,
+  MANAPHY_QUEST_TIERS,
   getDaycareCandyIntervalMs,
   getDaycareHelperBonuses,
   getUnlockedDaycareSlots,
@@ -24,6 +25,8 @@ interface DaycarePanelProps {
   onUnlockDaycareSlot?: () => void;
   onSetDaycareDitto?: (uid: string | null) => void;
   onToggleDaycareHelper?: (uid: string) => void;
+  onPetDaycare?: () => void;
+  onClaimManaphyQuest?: () => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
 }
@@ -149,6 +152,8 @@ export function DaycarePanel({
   onUnlockDaycareSlot,
   onSetDaycareDitto,
   onToggleDaycareHelper,
+  onPetDaycare,
+  onClaimManaphyQuest,
   onBuyEgg,
   onHatchEgg,
 }: DaycarePanelProps) {
@@ -263,6 +268,17 @@ export function DaycarePanel({
 
   const hatchedSp = lastHatched ? POKEDEX[lastHatched.speciesId] : null;
   const eggGenPct = Math.min(100, (daycare.eggProgressBattles / DAYCARE_EGG_BATTLES) * 100);
+  const interactions = daycare.interactions ?? 0;
+  const manaphyClaimedTier = daycare.manaphyClaimedTier ?? 0;
+  const nextManaphyTier =
+    MANAPHY_QUEST_TIERS.find((t) => t.tier === manaphyClaimedTier + 1) ?? null;
+  const manaphyAllDone = manaphyClaimedTier >= 3;
+  const manaphyPct = nextManaphyTier
+    ? Math.min(100, Math.round((daycare.totalHatched / nextManaphyTier.eggs) * 100))
+    : 100;
+  const canClaimManaphy = Boolean(
+    nextManaphyTier && daycare.totalHatched >= nextManaphyTier.eggs
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -309,6 +325,98 @@ export function DaycarePanel({
               闪光亲代加成：普通蛋闪率提升至 1/12
             </div>
           )}
+        </div>
+      </section>
+
+      {/* 1.5 Compact Park Interaction & Manaphy 100-Egg Legend Quest Card */}
+      <section className="rounded-2xl p-2.5 border border-cyan-400/40 bg-gradient-to-br from-sky-950/55 via-slate-900/90 to-rose-950/35 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[11px] font-black text-cyan-200 truncate">
+            💕 公园互动 & 🌊 玛纳霏 100 蛋传说任务
+          </div>
+          {manaphyAllDone && (
+            <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[8.5px] font-black text-emerald-200 shrink-0">
+              ✓ 全部完成
+            </span>
+          )}
+        </div>
+
+        <div className="p-2 rounded-xl bg-black/35 border border-rose-300/25 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[10px] font-black text-rose-100 tabular-nums">
+              {`互动 ${interactions}/50`}
+            </div>
+            <div className="text-[8.5px] text-slate-300 font-bold truncate">
+              {interactions >= 50 ? '✓ 已解锁【开心果头像框】' : '满 50 次解锁【开心果头像框】'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!onPetDaycare}
+            onClick={() => onPetDaycare?.()}
+            className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-400 to-pink-400 disabled:opacity-40 text-slate-950 text-[10px] font-black shrink-0 active:scale-95 transition"
+          >
+            💕 抚摸互动
+          </button>
+        </div>
+
+        <div className="p-2 rounded-xl bg-black/35 border border-cyan-300/25 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2 text-[9.5px]">
+            <span className="font-bold text-cyan-100 tabular-nums">
+              {`已孵蛋 ${daycare.totalHatched} 枚`}
+              {nextManaphyTier ? ` · 下一档 ${nextManaphyTier.eggs} 枚` : ''}
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              {MANAPHY_QUEST_TIERS.map((t) => {
+                const claimed = manaphyClaimedTier >= t.tier;
+                const ready = !claimed && daycare.totalHatched >= t.eggs;
+                return (
+                  <span
+                    key={t.tier}
+                    title={t.label}
+                    className={`px-1.5 py-[1px] rounded text-[8px] font-black tabular-nums border ${
+                      claimed
+                        ? 'bg-emerald-500/25 border-emerald-400/55 text-emerald-200'
+                        : ready
+                          ? 'bg-amber-400/30 border-amber-300 text-amber-100 animate-pulse'
+                          : 'bg-black/40 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    {claimed ? `✓${t.eggs}` : t.eggs}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="h-1.5 rounded-full bg-black/55 overflow-hidden border border-white/10">
+            <div
+              className={`h-full transition-all ${
+                manaphyAllDone
+                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-300'
+                  : 'bg-gradient-to-r from-cyan-400 via-sky-300 to-amber-300'
+              }`}
+              style={{ width: `${manaphyPct}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[9px] font-bold text-slate-300 truncate">
+              {manaphyAllDone
+                ? '✓ 全部完成（霏欧纳 · 玛纳霏 · 必闪玛纳霏蛋）'
+                : `目标：${nextManaphyTier?.label ?? ''}`}
+            </span>
+            {canClaimManaphy && (
+              <button
+                type="button"
+                disabled={!onClaimManaphyQuest}
+                onClick={() => onClaimManaphyQuest?.()}
+                className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-200 to-cyan-300 disabled:opacity-40 text-slate-950 text-[9.5px] font-black shrink-0 active:scale-95 shadow-[0_0_12px_rgba(251,191,36,0.35)]"
+              >
+                🎁 领取奖励
+              </button>
+            )}
+          </div>
         </div>
       </section>
 

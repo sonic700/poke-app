@@ -11,6 +11,7 @@ import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
 import { TeamTab, type BoxFilter } from './components/TeamTab';
 import { TrainerCardModal } from './components/TrainerCardModal';
 import { ALL_MISSIONS } from './data/missions';
+import { REGION_MAP, ROUTE_MAP } from './data/regions';
 import {
   activateBerry,
   applyTeamPreset,
@@ -55,7 +56,10 @@ import {
 import {
   applyOptimalParty,
   autoEquipBestHeldItems,
+  findOptimalPartyForTarget,
   focusTrainPokemon,
+  listAdvisorTargets,
+  scaleAdvisorTargetForTier,
   type AdvisorTarget,
 } from './engine/advisor';
 import {
@@ -68,6 +72,7 @@ import {
 import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import {
   chatCelebrity,
+  claimAllCelebrityDailyGifts,
   giftCelebrity,
   selectCelebrityOutfit,
   setShowcaseCelebrity,
@@ -75,7 +80,9 @@ import {
 } from './engine/celebrities';
 import {
   buyHatcheryEgg,
+  claimManaphyQuestReward,
   hatchEgg,
+  petDaycarePokemon,
   setDaycareDitto,
   toggleDaycareHelper,
   toggleDaycareSlot,
@@ -103,8 +110,11 @@ import { enterSafariZone, safariAction } from './engine/safari';
 import {
   advanceUndergroundLayer,
   claimUndergroundExpedition,
+  craftRareCandyFromShards,
+  craftSupremeGemFromLegendary,
   digUndergroundTile,
   reviveFossil,
+  shatterLegendaryGem,
   startUndergroundExpedition,
 } from './engine/underground';
 import {
@@ -176,7 +186,36 @@ export default function App() {
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [raidJumpTarget, setRaidJumpTarget] = useState<RaidJumpTarget | null>(null);
   const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
-  const [jirachiToast, setJirachiToast] = useState<string | null>(null);
+  const [floatingToast, setFloatingToast] = useState<string | null>(null);
+  const [batterySaverOpen, setBatterySaverOpen] = useState(false);
+  const [saverNow, setSaverNow] = useState(() => Date.now());
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showFloatingToast = (message: string, durationMs = 3500) => {
+    setFloatingToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setFloatingToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!batterySaverOpen) return;
+    setSaverNow(Date.now());
+    const id = window.setInterval(() => setSaverNow(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [batterySaverOpen]);
 
   const openRaidsWithTarget = (target?: RaidJumpTarget) => {
     setRaidJumpTarget(target ?? null);
@@ -567,6 +606,31 @@ export default function App() {
     return { quote: res.quote, leveledUp: res.leveledUp };
   };
 
+  const handleClaimAllCelebrityGifts = () => {
+    const res = claimAllCelebrityDailyGifts(stateRef.current);
+    if (!res) return;
+    stateRef.current = res.state;
+    setState(res.state);
+    showFloatingToast(`🎁 ${res.summary}`);
+  };
+
+  const handleQuickOptimizeForRaid = (targetId: string, tier?: number) => {
+    const cur = stateRef.current;
+    const normalizedId = targetId.startsWith('mega:')
+      ? `mega_raid:${targetId.slice('mega:'.length)}`
+      : targetId;
+    const targets = listAdvisorTargets(cur);
+    const matched = targets.find((t) => t.id === normalizedId || t.id === targetId);
+    if (!matched) return;
+    const scaled =
+      typeof tier === 'number' ? scaleAdvisorTargetForTier(matched, tier) : matched;
+    const report = findOptimalPartyForTarget(cur, scaled);
+    const next = applyOptimalParty(cur, report.optimalPartyUids);
+    stateRef.current = next;
+    setState(next);
+    showFloatingToast(`⚡ 已为【${scaled.label}】一键优化出战阵容`);
+  };
+
   const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
     if (target.kind === 'tower') {
       setState((prev) => startBattleTowerRun(prev));
@@ -609,9 +673,9 @@ export default function App() {
     <div className="h-[100dvh] w-full flex justify-center bg-[#05070c] overflow-hidden">
       {/* Xiaomi 14 400x890 Portrait Frame */}
       <div className="relative w-full max-w-[412px] h-full flex flex-col bg-[#0b101b] border-x border-white/8 shadow-2xl overflow-hidden">
-        {jirachiToast && (
+        {floatingToast && (
           <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-[360px] w-[calc(100%-24px)] px-3.5 py-2 rounded-2xl border border-amber-300/80 bg-gradient-to-r from-indigo-950/95 via-amber-900/95 to-fuchsia-950/95 text-center text-[11.5px] font-black text-amber-100 shadow-[0_10px_30px_rgba(251,191,36,0.35)]">
-            🌠 基拉祈许愿达成：{jirachiToast}
+            {floatingToast}
           </div>
         )}
         {/* Top Trainer HUD */}
@@ -840,10 +904,10 @@ export default function App() {
                 if (res) {
                   stateRef.current = res.state;
                   setState(res.state);
-                  setJirachiToast(res.rewardText);
-                  window.setTimeout(() => setJirachiToast(null), 3500);
+                  showFloatingToast(`🌠 基拉祈许愿达成：${res.rewardText}`);
                 }
               }}
+              onOpenBatterySaver={() => setBatterySaverOpen(true)}
               onToggleSpeed={() =>
                 setState((prev) => ({ ...prev, gameSpeed: prev.gameSpeed === 1 ? 2 : 1 }))
               }
@@ -909,6 +973,9 @@ export default function App() {
                   return res ? res.state : prev;
                 })
               }
+              onCraftSupremeGem={() => setState((prev) => craftSupremeGemFromLegendary(prev))}
+              onShatterGem={() => setState((prev) => shatterLegendaryGem(prev))}
+              onCraftShardsCandy={() => setState((prev) => craftRareCandyFromShards(prev))}
               onToggleRegionLock={() =>
                 setState((prev) => ({
                   ...prev,
@@ -952,6 +1019,8 @@ export default function App() {
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onSetDaycareDitto={(uid) => setState((prev) => setDaycareDitto(prev, uid))}
               onToggleDaycareHelper={(uid) => setState((prev) => toggleDaycareHelper(prev, uid))}
+              onPetDaycare={() => setState((prev) => petDaycarePokemon(prev))}
+              onClaimManaphyQuest={() => setState((prev) => claimManaphyQuestReward(prev))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
               onHatchEgg={handleHatchEgg}
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
@@ -1020,6 +1089,7 @@ export default function App() {
               onChallengeArceusElite={(tier) =>
                 setState((prev) => challengeArceusElite(prev, tier).state)
               }
+              onQuickOptimizeForRaid={handleQuickOptimizeForRaid}
             />
           )}
 
@@ -1088,6 +1158,10 @@ export default function App() {
               onSelectCelebrityOutfit={(celebId, outfitId) =>
                 setState((prev) => selectCelebrityOutfit(prev, celebId, outfitId))
               }
+              onClaimAllCelebrityGifts={handleClaimAllCelebrityGifts}
+              onCraftSupremeGem={() => setState((prev) => craftSupremeGemFromLegendary(prev))}
+              onShatterGem={() => setState((prev) => shatterLegendaryGem(prev))}
+              onCraftShardsCandy={() => setState((prev) => craftRareCandyFromShards(prev))}
             />
           )}
         </main>
@@ -1120,6 +1194,83 @@ export default function App() {
             );
           })}
         </nav>
+
+        {/* OLED Battery Saver Black-Screen Overlay */}
+        {batterySaverOpen && (() => {
+          const d = new Date(saverNow);
+          const timeText = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+          const routeName = ROUTE_MAP[state.activeRouteId]?.name ?? state.activeRouteId;
+          const regionName = REGION_MAP[state.activeRegionId]?.name ?? '';
+          const loopLabel = state.farmLoopRaid
+            ? `连刷团战 · ${state.farmLoopRaid.raidId}`
+            : state.farmLoopGymId
+              ? `连刷道馆 · ${state.farmLoopGymId}`
+              : `${regionName} · ${routeName}`;
+          const tel = state.telemetry;
+          const catches = tel?.catches ?? 0;
+          const shinies = tel?.shinies ?? 0;
+          const coinsEarned = tel?.coinsEarned ?? 0;
+          const expEarned = tel?.expEarned ?? 0;
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="OLED 省电挂机黑屏模式"
+              onDoubleClick={() => setBatterySaverOpen(false)}
+              className="fixed inset-0 z-[60] bg-[#000000] select-none flex flex-col items-center justify-between px-6 py-12 text-center"
+            >
+              <div className="flex flex-col items-center gap-2 mt-6">
+                <div className="text-5xl font-light tracking-widest text-neutral-500 tabular-nums">
+                  {timeText}
+                </div>
+                <div className="text-xs font-medium text-neutral-600 truncate max-w-[320px]">
+                  {loopLabel}
+                </div>
+              </div>
+
+              <div className="w-full max-w-[290px] grid grid-cols-2 gap-3 text-neutral-500 tabular-nums">
+                <div className="rounded-xl border border-neutral-900 bg-neutral-950/60 py-3 px-2">
+                  <div className="text-[10px] text-neutral-600">本次捕获</div>
+                  <div className="text-base font-bold text-neutral-400 mt-0.5">
+                    {catches.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-neutral-900 bg-neutral-950/60 py-3 px-2">
+                  <div className="text-[10px] text-neutral-600">✨ 闪光</div>
+                  <div className="text-base font-bold text-amber-700/80 mt-0.5">
+                    {shinies.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-neutral-900 bg-neutral-950/60 py-3 px-2">
+                  <div className="text-[10px] text-neutral-600">金币收益</div>
+                  <div className="text-base font-bold text-neutral-400 mt-0.5">
+                    +{coinsEarned.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-neutral-900 bg-neutral-950/60 py-3 px-2">
+                  <div className="text-[10px] text-neutral-600">经验收益</div>
+                  <div className="text-base font-bold text-neutral-400 mt-0.5">
+                    +{expEarned.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center gap-3 mb-2">
+                <div className="text-[11px] text-neutral-600 tracking-wide">
+                  双击屏幕退出省电挂机
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBatterySaverOpen(false)}
+                  className="px-5 py-2 rounded-full border border-neutral-800 text-[11px] font-medium text-neutral-500 active:scale-95 active:text-neutral-300 transition"
+                >
+                  解锁屏幕
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Professor Oak Starter Selection Modal */}
         {state.starterChosen === false && (

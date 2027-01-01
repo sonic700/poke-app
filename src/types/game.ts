@@ -300,6 +300,8 @@ export interface DaycareState {
   unlockedSlots?: number;
   dittoUid?: string | null;
   helperUids?: string[];
+  interactions?: number;
+  manaphyClaimedTier?: number;
   candyTimersMs?: Record<string, number>;
   eggProgressBattles: number;
   eggs: EggItem[];
@@ -396,6 +398,8 @@ export interface UndergroundState {
   layer: number;
   grid: UndergroundTile[];
   fossils: Record<string, number>;
+  gemShards?: number;
+  legendaryGems?: number;
   totalDigs: number;
   totalRevived: number;
   expeditions?: UndergroundExpeditionRun[];
@@ -478,10 +482,23 @@ export interface CelebrityProgress {
   assistUsedDateKey?: string;
 }
 
+export interface BossBattleRecord {
+  id: string;
+  ts: number;
+  kind: BattleKind;
+  title: string;
+  won: boolean;
+  durationMs: number;
+  mvpName?: string;
+  mvpSpeciesId?: number;
+  mvpDamage?: number;
+}
+
 export interface CelebrityState {
   progress: Record<string, CelebrityProgress>;
   showcaseId: string | null;
   selectedOutfits?: Record<string, string>;
+  dailyGiftsClaimedDateKey?: string;
   activeAssist?: {
     celebrityId: string;
     remainingBattles: number;
@@ -578,6 +595,7 @@ export interface GameState {
   claimedMissions?: string[];
 
   logs: LogEntry[];
+  bossHistory?: BossBattleRecord[];
   pendingOfflineReport: OfflineReport | null;
   lastOfflineReport?: OfflineReport | null;
   autoRefillBerry?: boolean;

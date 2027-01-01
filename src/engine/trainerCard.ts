@@ -111,6 +111,24 @@ export const TRAINER_BORDERS: TrainerBorderDef[] = [
     title: '👑图鉴大师',
     checkUnlocked: (state) => countTotalDex(state).caught >= 300,
   },
+  {
+    id: 'happy_park',
+    name: '开心果',
+    desc: '培育屋抚摸互动满 50 次',
+    borderClass: 'border-lime-400/85',
+    glowClass: 'shadow-[0_0_28px_rgba(163,230,53,0.4)]',
+    title: '公园开心果',
+    checkUnlocked: (s) => (s.daycare?.interactions ?? 0) >= 50,
+  },
+  {
+    id: 'god_of_gods',
+    name: '众神之神',
+    desc: '通关阿尔宙斯精英模式 E-V✨',
+    borderClass: 'border-amber-200/95',
+    glowClass: 'shadow-[0_0_38px_rgba(253,230,138,0.58)]',
+    title: '众神之神',
+    checkUnlocked: (s) => (s.worldBoss?.arceusEliteCleared ?? 0) >= 5,
+  },
 ];
 
 export const TRAINER_BORDER_MAP: Record<string, TrainerBorderDef> = Object.fromEntries(
