@@ -218,8 +218,16 @@ import {
   UNDERGROUND_THEMES,
 } from './underground';
 import {
+  cancelTradeMarketOrder,
   canWonderTradePokemon,
+  claimTradeMarketOrder,
+  createTradeMarketOrder,
+  getMarketOfferCost,
+  getTradeMarketMood,
   performWonderTrade,
+  tickTradeMarketOrders,
+  toggleTradeWishlist,
+  TRADE_MARKET_MAX_ORDERS,
   WONDER_TRADE_MAX_CHARGES,
   WONDER_TRADE_PITY_TARGET,
   WONDER_TRADE_REGEN_MS,
@@ -462,13 +470,18 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
     s = togglePokemonLock(s, 'box_locked');
-    // Unlocked ★1 Box Pokémon is eligible with ZERO star loss!
+    // Without overflow tradeCopies, Wonder Trade Mystery Box is blocked (no free gifts!)
+    expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(false);
+
+    // Grant overflow tradeCopies for Caterpie (#10) & Pidgey (#16)
+    s = { ...s, tradeCopies: { 10: 2, 16: 1 } };
     expect(canWonderTradePokemon(s, 'box_locked').ok).toBe(true);
 
-    // Standard Wonder Trade consumes 1 charge, NEVER deducts stars, keeps sent mon intact, records history & updates dex
+    // Standard Wonder Trade consumes 1 charge & 1 overflow copy, NEVER deducts main stars!
     const wt1 = performWonderTrade(s, 'box_locked', 'normal', () => 0.4, 2000)!;
     expect(wt1).not.toBeNull();
     expect(wt1.state.wonderTradeCharges).toBe(WONDER_TRADE_MAX_CHARGES - 1);
+    expect(wt1.state.tradeCopies?.[10]).toBe(1);
     const retainedMon = wt1.state.collection.find((p) => p.uid === 'box_locked');
     expect(retainedMon).toBeDefined();
     expect(retainedMon?.stars).toBe(1);
@@ -2534,5 +2547,56 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const resAll = hatchAllReadyEggs({ ...s, daycare: { ...s.daycare, eggs: readyEggs } }, () => 0.5, 2600);
     expect(resAll.count).toBeGreaterThanOrEqual(1);
     expect(resAll.state.daycare.eggs.length).toBe(0);
+  });
+
+  it('supports v4.3.0 Global Trainer Market with overflow copy banking, shiny pool, wishlist & offline ticking', () => {
+    let s = createInitialGameState(1000);
+    // 1. Overflow banking on duplicate capture at ★10 and duplicate shiny
+    s = {
+      ...s,
+      collection: [
+        { uid: 'max_pidgey', speciesId: 16, level: 50, exp: 0, shiny: true, stars: 10, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+      partyUids: ['max_pidgey'],
+    };
+    const enemy16 = buildEnemyUnit(16, 12, '野生', { shiny: true });
+    const capRes = registerCapture(s, enemy16, 1200);
+    s = capRes.state;
+    expect(s.tradeCopies?.[16]).toBe(1);
+    expect(s.tradeShinyCopies?.[16]).toBe(1);
+
+    // 2. Market mood & rarity-tier cost
+    expect(getTradeMarketMood(Date.UTC(2027, 0, 1, 12)).speedMult).toBeGreaterThan(0);
+    expect(getMarketOfferCost(10, 147, 'normal')).toBe(3); // common -> pseudo-legendary costs 3 overflow copies
+    expect(getMarketOfferCost(16, 147, 'shiny')).toBe(1); // shiny pool is always 1:1
+
+    // 3. Wishlist & order creation / cancel refund / completion / claim
+    s = toggleTradeWishlist(s, 147);
+    expect(s.tradeWishlist).toContain(147);
+    s = { ...s, tradeCopies: { 16: 5 }, tradeShinyCopies: { 16: 2 } };
+    s = createTradeMarketOrder(s, 'normal', 16, 147, () => 0.2, 2000);
+    expect(s.tradeMarketOrders?.length).toBe(1);
+    const order1 = s.tradeMarketOrders![0];
+    expect(s.tradeCopies?.[16]).toBe(5 - order1.offerQty);
+
+    // Cancel refunds offerQty
+    s = cancelTradeMarketOrder(s, order1.id, 2100);
+    expect(s.tradeMarketOrders?.length).toBe(0);
+    expect(s.tradeCopies?.[16]).toBe(5);
+
+    // Shiny order + ticking to completion + claim grants guaranteed Shiny!
+    s = createTradeMarketOrder(s, 'shiny', 16, 147, () => 0.2, 2200);
+    expect(s.tradeMarketOrders?.length).toBe(1);
+    expect(s.tradeShinyCopies?.[16]).toBe(1);
+    expect(TRADE_MARKET_MAX_ORDERS).toBe(3);
+    const shinyOrder = s.tradeMarketOrders![0];
+    s = tickTradeMarketOrders(s, shinyOrder.durationMs + 1000, 3000);
+    expect(s.tradeMarketOrders?.[0].completed).toBe(true);
+    const claim = claimTradeMarketOrder(s, shinyOrder.id, () => 0.5, 3100)!;
+    expect(claim).not.toBeNull();
+    expect(claim.speciesId).toBe(147);
+    expect(claim.shiny).toBe(true);
+    expect(claim.state.pokedex[147]?.shinyCaught).toBe(true);
+    expect(claim.state.tradeMarketOrders?.length).toBe(0);
   });
 });

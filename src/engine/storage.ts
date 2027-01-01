@@ -1,9 +1,43 @@
 import { HELD_ITEMS } from '../data/heldItems';
-import type { GameState, HeldItemId } from '../types/game';
+import { POKEDEX } from '../data/pokedex';
+import type { GameState, HeldItemId, TradeMarketOrder } from '../types/game';
 import { createEmptyDailyProgress } from './missions';
 import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
+
+function sanitizeTradeCopyMap(raw: unknown): Record<number, number> {
+  const out: Record<number, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const sid = Number(k);
+    const qty = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+    if (Number.isInteger(sid) && sid > 0 && qty > 0) out[sid] = qty;
+  }
+  return out;
+}
+
+function backfillTradeCopiesIfNeeded(state: GameState, hadTradeCopies: boolean): GameState {
+  if (hadTradeCopies) return state;
+  const nextCopies: Record<number, number> = { ...(state.tradeCopies ?? {}) };
+  const nextShinyCopies: Record<number, number> = { ...(state.tradeShinyCopies ?? {}) };
+  for (const [rawSid, entry] of Object.entries(state.pokedex ?? {})) {
+    const sid = Number(rawSid);
+    const sp = POKEDEX[sid];
+    if (!sp || sp.isLegendary || sp.isMythical) continue;
+    if ((entry?.count ?? 0) > 10) {
+      nextCopies[sid] = Math.min(50, Math.max(nextCopies[sid] ?? 0, entry.count - 10));
+    }
+    if (entry?.shinyCaught && (entry?.count ?? 0) > 25) {
+      nextShinyCopies[sid] = Math.max(nextShinyCopies[sid] ?? 0, 1);
+    }
+  }
+  return {
+    ...state,
+    tradeCopies: nextCopies,
+    tradeShinyCopies: nextShinyCopies,
+  };
+}
 
 function migrateLegacyHeldItems(state: GameState): GameState {
   let refund = 0;
@@ -176,6 +210,10 @@ export function createInitialGameState(now = Date.now()): GameState {
     wonderTradeCooldownMs: 120_000,
     wonderTradePity: 0,
     wonderTradeHistory: [],
+    tradeCopies: {},
+    tradeShinyCopies: {},
+    tradeMarketOrders: [],
+    tradeWishlist: [],
 
     daycare: {
       slotUids: [],
@@ -414,6 +452,20 @@ export function loadGameState(): GameState {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
+      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies),
+      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies),
+      tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
+        ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
+        : [],
+      tradeWishlist: Array.isArray(parsed.tradeWishlist)
+        ? Array.from(
+            new Set(
+              parsed.tradeWishlist.filter(
+                (id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0
+              )
+            )
+          ).slice(0, 6)
+        : [],
       daycare: {
         ...fresh.daycare,
         ...(parsed.daycare ?? {}),
@@ -523,7 +575,10 @@ export function loadGameState(): GameState {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = migrateLegacyHeldItems(merged);
+    const migrated = backfillTradeCopiesIfNeeded(
+      migrateLegacyHeldItems(merged),
+      parsed.tradeCopies !== undefined
+    );
     if (!migrated.battle) migrated.battle = spawnWildBattle(migrated);
     return migrated;
   } catch {
@@ -670,6 +725,20 @@ export function importSaveCode(code: string): GameState | null {
       wonderTradeHistory: Array.isArray(parsed.wonderTradeHistory)
         ? parsed.wonderTradeHistory.slice(0, 15)
         : [],
+      tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies),
+      tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies),
+      tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
+        ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
+        : [],
+      tradeWishlist: Array.isArray(parsed.tradeWishlist)
+        ? Array.from(
+            new Set(
+              parsed.tradeWishlist.filter(
+                (id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0
+              )
+            )
+          ).slice(0, 6)
+        : [],
       daycare: {
         ...fresh.daycare,
         ...(parsed.daycare ?? {}),
@@ -779,7 +848,10 @@ export function importSaveCode(code: string): GameState | null {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = migrateLegacyHeldItems(merged);
+    const migrated = backfillTradeCopiesIfNeeded(
+      migrateLegacyHeldItems(merged),
+      parsed.tradeCopies !== undefined
+    );
     migrated.battle = spawnWildBattle(migrated);
     return migrated;
   } catch {

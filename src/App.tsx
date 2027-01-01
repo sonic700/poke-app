@@ -11,6 +11,7 @@ import { TacticalAdvisorModal } from './components/TacticalAdvisorModal';
 import { TeamTab, type BoxFilter } from './components/TeamTab';
 import { TrainerCardModal } from './components/TrainerCardModal';
 import { ALL_MISSIONS } from './data/missions';
+import { POKEDEX } from './data/pokedex';
 import { REGION_MAP, ROUTE_MAP } from './data/regions';
 import {
   activateBerry,
@@ -168,7 +169,13 @@ import {
   triggerDownloadAndInstall,
   type UpdateCheckResult,
 } from './engine/updater';
-import { performWonderTrade } from './engine/wonderTrade';
+import {
+  cancelTradeMarketOrder,
+  claimTradeMarketOrder,
+  createTradeMarketOrder,
+  performWonderTrade,
+  toggleTradeWishlist,
+} from './engine/wonderTrade';
 import { attackWorldBoss, challengeArceusElite, throwWorldBossBall } from './engine/worldBoss';
 import type { GameState, RaidJumpTarget, WonderTradeRecord } from './types/game';
 
@@ -528,6 +535,58 @@ export default function App() {
     stateRef.current = res.state;
     setState(res.state);
     return res.record;
+  };
+
+  const handleCreateMarketOrder = (
+    pool: 'normal' | 'shiny',
+    offerSpeciesId: number,
+    wantSpeciesId: number
+  ) => {
+    const cur = stateRef.current;
+    const next = createTradeMarketOrder(cur, pool, offerSpeciesId, wantSpeciesId);
+    if (next === cur) return;
+    stateRef.current = next;
+    setState(next);
+    const offerName = POKEDEX[offerSpeciesId]?.name ?? `#${offerSpeciesId}`;
+    const wantName = POKEDEX[wantSpeciesId]?.name ?? `#${wantSpeciesId}`;
+    showFloatingToast(
+      `📤 已挂单上架：${pool === 'shiny' ? '✨' : ''}${offerName} → ${pool === 'shiny' ? '✨' : ''}${wantName}`
+    );
+  };
+
+  const handleCancelMarketOrder = (orderId: string) => {
+    const cur = stateRef.current;
+    const next = cancelTradeMarketOrder(cur, orderId);
+    if (next === cur) return;
+    stateRef.current = next;
+    setState(next);
+    showFloatingToast('↩ 已撤单并退回多余体');
+  };
+
+  const handleClaimMarketOrder = (
+    orderId: string
+  ): { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null => {
+    const res = claimTradeMarketOrder(stateRef.current, orderId);
+    if (!res) return null;
+    stateRef.current = res.state;
+    setState(res.state);
+    const name = POKEDEX[res.speciesId]?.name ?? `#${res.speciesId}`;
+    const tag = res.wasNewDex ? '（📖 新图鉴！）' : res.wasFusion ? '（★融合升星！）' : '';
+    showFloatingToast(`🎁 成交领取：${res.shiny ? '✨' : ''}${name}${tag}`);
+    return {
+      speciesId: res.speciesId,
+      shiny: res.shiny,
+      wasNewDex: res.wasNewDex,
+      wasFusion: res.wasFusion,
+    };
+  };
+
+  const handleToggleWishlist = (speciesId: number) => {
+    const cur = stateRef.current;
+    const next = toggleTradeWishlist(cur, speciesId);
+    if (next === cur) return;
+    stateRef.current = next;
+    setState(next);
   };
 
   const handleHatchEgg = (
@@ -1025,6 +1084,10 @@ export default function App() {
               onEvolveAllReady={() => setState((prev) => evolveAllReadyPokemon(prev))}
               onConsolidateDuplicates={() => setState((prev) => consolidateDuplicatePokemon(prev))}
               onWonderTrade={handleWonderTrade}
+              onCreateMarketOrder={handleCreateMarketOrder}
+              onCancelMarketOrder={handleCancelMarketOrder}
+              onClaimMarketOrder={handleClaimMarketOrder}
+              onToggleWishlist={handleToggleWishlist}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onSetDaycareDitto={(uid) => setState((prev) => setDaycareDitto(prev, uid))}
               onToggleDaycareHelper={(uid) => setState((prev) => toggleDaycareHelper(prev, uid))}

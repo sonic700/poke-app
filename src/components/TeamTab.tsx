@@ -49,6 +49,19 @@ interface TeamTabProps {
   onEvolveAllReady?: () => void;
   onConsolidateDuplicates?: () => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
+  onCreateMarketOrder?: (
+    pool: 'normal' | 'shiny',
+    offerSpeciesId: number,
+    wantSpeciesId: number
+  ) => void;
+  onCancelMarketOrder?: (orderId: string) => void;
+  onClaimMarketOrder?: (orderId: string) => {
+    speciesId: number;
+    shiny: boolean;
+    wasNewDex: boolean;
+    wasFusion: boolean;
+  } | null;
+  onToggleWishlist?: (speciesId: number) => void;
   onToggleDaycareSlot: (uid: string) => void;
   onSetDaycareDitto?: (uid: string | null) => void;
   onToggleDaycareHelper?: (uid: string) => void;
@@ -107,6 +120,10 @@ export function TeamTab({
   onEvolveAllReady,
   onConsolidateDuplicates,
   onWonderTrade,
+  onCreateMarketOrder,
+  onCancelMarketOrder,
+  onClaimMarketOrder,
+  onToggleWishlist,
   onToggleDaycareSlot,
   onSetDaycareDitto,
   onToggleDaycareHelper,
@@ -269,7 +286,7 @@ export function TeamTab({
           <button
             type="button"
             onClick={() => onChangeSubTab('trade')}
-            className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+            className={`relative py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
               subTab === 'trade'
                 ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
                 : 'text-slate-400'
@@ -280,12 +297,25 @@ export function TeamTab({
             <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
               {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
             </span>
+            {(state.tradeMarketOrders ?? []).some((o) => o.completed) && (
+              <span
+                className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                title="有已成交订单待领取"
+              />
+            )}
           </button>
         </div>
       </div>
 
       {subTab === 'trade' ? (
-        <WonderTradePanel state={state} onWonderTrade={onWonderTrade} />
+        <WonderTradePanel
+          state={state}
+          onWonderTrade={onWonderTrade}
+          onCreateMarketOrder={onCreateMarketOrder}
+          onCancelMarketOrder={onCancelMarketOrder}
+          onClaimMarketOrder={onClaimMarketOrder}
+          onToggleWishlist={onToggleWishlist}
+        />
       ) : subTab === 'mega' ? (
         <MegaStudioPanel
           state={state}

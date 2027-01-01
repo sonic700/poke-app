@@ -19,7 +19,11 @@ import {
   UNDERGROUND_MAX_ENERGY,
   UNDERGROUND_REGEN_MS,
 } from './underground';
-import { WONDER_TRADE_MAX_CHARGES, WONDER_TRADE_REGEN_MS } from './wonderTrade';
+import {
+  tickTradeMarketOrders,
+  WONDER_TRADE_MAX_CHARGES,
+  WONDER_TRADE_REGEN_MS,
+} from './wonderTrade';
 import type {
   ActiveBattle,
   BallId,
@@ -566,6 +570,8 @@ export function registerCapture(
   );
   let nextCollection = [...state.collection];
   let nextParty = [...state.partyUids];
+  const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
+  const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
   let wasFusion = false;
   let bonusStardust = enemy.shiny ? 25 : enemy.isLegendary ? 40 : 4;
   let nextLogs = state.logs;
@@ -583,6 +589,14 @@ export function registerCapture(
     const old = nextCollection[existingIdx];
     const upgradedShiny = !old.shiny && enemy.shiny;
     const nextStars = Math.min(10, old.stars + 1);
+    if (!sp.isLegendary && !sp.isMythical) {
+      if (old.stars >= 10) {
+        nextTradeCopies[enemy.speciesId] = (nextTradeCopies[enemy.speciesId] ?? 0) + 1;
+      }
+      if (enemy.shiny && old.shiny) {
+        nextTradeShinyCopies[enemy.speciesId] = (nextTradeShinyCopies[enemy.speciesId] ?? 0) + 1;
+      }
+    }
     const oldInParty = state.partyUids.includes(old.uid);
     const otherPartyHasMega =
       oldInParty &&
@@ -705,6 +719,8 @@ export function registerCapture(
       collection: nextCollection,
       partyUids: nextParty,
       pokedex: nextPokedex,
+      tradeCopies: nextTradeCopies,
+      tradeShinyCopies: nextTradeShinyCopies,
       stardust: state.stardust + bonusStardust,
       daily: { ...nextDaily, catches: nextDaily.catches + 1 },
       telemetry: nextTelemetry,
@@ -961,6 +977,7 @@ export function stepGameState(
 
   let state: GameState = { ...prev, lastTickAt: now };
   state = tickDaycareCandies(state, clampedDtMs, now);
+  state = tickTradeMarketOrders(state, rawDeltaMs, now);
 
   if (state.battle?.victoryPhase) {
     const nextTimerMs = state.battle.victoryPhase.timerMs - rawDeltaMs;
@@ -2297,6 +2314,8 @@ export function computeOfflineProgress(
 
   cur = advanceUndergroundExpeditions(cur, cappedSec * 1000);
   const expeditionsReady = (cur.underground?.expeditions ?? []).filter((e) => e.completed).length;
+
+  cur = tickTradeMarketOrders(cur, cappedSec * 1000, now);
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
   const sampleRolls = Math.min(battlesWon, 160);

@@ -283,6 +283,20 @@ export interface WonderTradeRecord {
   tier: 'normal' | 'premium';
 }
 
+export interface TradeMarketOrder {
+  id: string;
+  pool: 'normal' | 'shiny';
+  offerSpeciesId: number;
+  offerQty: number;
+  wantSpeciesId: number;
+  partnerName: string;
+  partnerRegion: string;
+  createdAt: number;
+  durationMs: number;
+  elapsedMs: number;
+  completed: boolean;
+}
+
 export type EggKind = 'normal' | 'baby' | 'rare' | 'shiny';
 
 export interface EggItem {
@@ -580,6 +594,10 @@ export interface GameState {
   wonderTradeCooldownMs: number;
   wonderTradePity: number;
   wonderTradeHistory: WonderTradeRecord[];
+  tradeCopies?: Record<number, number>;
+  tradeShinyCopies?: Record<number, number>;
+  tradeMarketOrders?: TradeMarketOrder[];
+  tradeWishlist?: number[];
 
   daycare: DaycareState;
   safari: SafariState;

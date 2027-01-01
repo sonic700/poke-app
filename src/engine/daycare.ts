@@ -1496,12 +1496,22 @@ export function hatchEgg(
   let wasFusion = false;
   let bonusStardust = 0;
   const nextCollection = [...state.collection];
+  const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
+  const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
 
   const hatchedIvs = rollIvs(3, rng);
   const hatchedNature = rollNature(rng);
 
   if (existingIdx >= 0) {
     const existing = nextCollection[existingIdx];
+    if (!sp.isLegendary && !sp.isMythical) {
+      if (existing.stars >= 10) {
+        nextTradeCopies[egg.speciesId] = (nextTradeCopies[egg.speciesId] ?? 0) + 1;
+      }
+      if (hatchedShiny && existing.shiny) {
+        nextTradeShinyCopies[egg.speciesId] = (nextTradeShinyCopies[egg.speciesId] ?? 0) + 1;
+      }
+    }
     nextCollection[existingIdx] = {
       ...existing,
       stars: Math.min(10, existing.stars + 1),
@@ -1542,6 +1552,8 @@ export function hatchEgg(
     stardust: state.stardust + bonusStardust,
     collection: nextCollection,
     pokedex: nextPokedex,
+    tradeCopies: nextTradeCopies,
+    tradeShinyCopies: nextTradeShinyCopies,
     daycare: {
       ...daycare,
       eggs: nextEggs,
