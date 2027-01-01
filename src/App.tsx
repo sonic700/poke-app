@@ -70,11 +70,9 @@ import {
 } from './engine/battleTower';
 import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import {
-  chatCelebrity,
   claimAllCelebrityDailyGifts,
   giftCelebrity,
   selectCelebrityOutfit,
-  setShowcaseCelebrity,
   summonCelebrityAssist,
 } from './engine/celebrities';
 import {
@@ -613,16 +611,6 @@ export default function App() {
     };
   };
 
-  const handleChatCelebrity = (
-    celebId: string
-  ): { quote: string; leveledUp: boolean } | null => {
-    const res = chatCelebrity(stateRef.current, celebId);
-    if (!res) return null;
-    stateRef.current = res.state;
-    setState(res.state);
-    return { quote: res.quote, leveledUp: res.leveledUp };
-  };
-
   const handleClaimAllCelebrityGifts = () => {
     const res = claimAllCelebrityDailyGifts(stateRef.current);
     if (!res) return;
@@ -933,10 +921,6 @@ export default function App() {
               onDismissVictoryPhase={() => setState((prev) => dismissVictoryPhase(prev))}
               onSetHuntingTarget={(speciesId) => setState((prev) => setHuntingTarget(prev, speciesId))}
               onResetTelemetry={() => setState((prev) => resetBattleTelemetry(prev))}
-              onOpenCelebrityDex={() => {
-                setShopSubTab('celebrity');
-                setActiveTab('shop');
-              }}
               onToggleAutoDexCruise={() =>
                 setState((prev) =>
                   updateAutoCatch(prev, { autoDexCruise: !prev.autoCatch.autoDexCruise })
@@ -1200,10 +1184,6 @@ export default function App() {
               }
               onGiftCelebrity={(celebId, giftKind) =>
                 setState((prev) => giftCelebrity(prev, celebId, giftKind))
-              }
-              onChatCelebrity={handleChatCelebrity}
-              onSetShowcaseCelebrity={(celebId) =>
-                setState((prev) => setShowcaseCelebrity(prev, celebId))
               }
               onSummonCelebrityAssist={(celebId) =>
                 setState((prev) => summonCelebrityAssist(prev, celebId))

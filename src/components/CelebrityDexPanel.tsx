@@ -1,4 +1,4 @@
-import { Crown, Heart, Lock, MessageCircle, Sparkles, Swords, X } from 'lucide-react';
+import { Crown, Heart, Lock, Sparkles, Swords, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   CELEBRITIES,
@@ -27,8 +27,6 @@ import { PokemonSprite } from './PokemonSprite';
 interface CelebrityDexPanelProps {
   state: GameState;
   onGift: (celebId: string, giftKind: CelebrityGiftKind) => void;
-  onChat: (celebId: string) => { quote: string; leveledUp: boolean } | null;
-  onSetShowcase: (celebId: string | null) => void;
   onSummonAssist: (celebId: string) => void;
   onSelectOutfit?: (celebId: string, outfitId: string) => void;
   onClaimAllCelebrityGifts?: () => void;
@@ -100,8 +98,6 @@ function getSpecialtyMeta(specialty: CelebrityDef['specialty']): {
 export function CelebrityDexPanel({
   state,
   onGift,
-  onChat,
-  onSetShowcase,
   onSummonAssist,
   onSelectOutfit,
   onClaimAllCelebrityGifts,
@@ -111,14 +107,12 @@ export function CelebrityDexPanel({
   const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
   const [tapIdx, setTapIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [chatBubble, setChatBubble] = useState<{ celebId: string; text: string; leveledUp: boolean } | null>(null);
   const [brokenPortraits, setBrokenPortraits] = useState<Record<string, boolean>>({});
   const [todayKey] = useState(() => getTodayDateKey());
 
   const bonuses = getCelebrityBonuses(state);
   const claimableDailyGifts = countClaimableCelebrityDailyGifts(state);
   const dailyGiftsClaimedToday = state.celebrities?.dailyGiftsClaimedDateKey === todayKey;
-  const showcaseId = state.celebrities?.showcaseId ?? null;
   const activeAssist = state.celebrities?.activeAssist ?? null;
 
   const counts = useMemo(() => {
@@ -224,7 +218,6 @@ export function CelebrityDexPanel({
     setSelectedId(filteredList[nextIdx].id);
     setPreviewOutfitId(null);
     setTapIdx(0);
-    setChatBubble(null);
   };
 
   const stepLightboxArtwork = (delta: number) => {
@@ -237,7 +230,6 @@ export function CelebrityDexPanel({
     setSelectedId(next.celeb.id);
     setPreviewOutfitId(next.outfit.id);
     setTapIdx(0);
-    setChatBubble(null);
   };
 
   const openDetail = (celebId: string) => {
@@ -245,18 +237,10 @@ export function CelebrityDexPanel({
     setPreviewOutfitId(null);
     setTapIdx(0);
     setLightboxOpen(false);
-    setChatBubble(null);
   };
 
   const handleGiftClick = (celebId: string, kind: CelebrityGiftKind) => {
     onGift(celebId, kind);
-  };
-
-  const handleChatClick = (celeb: CelebrityDef) => {
-    const res = onChat(celeb.id);
-    if (res) {
-      setChatBubble({ celebId: celeb.id, text: res.quote, leveledUp: res.leveledUp });
-    }
   };
 
   const canAffordGift = (kind: CelebrityGiftKind): boolean => {
@@ -415,7 +399,6 @@ export function CelebrityDexPanel({
         {filteredList.map((celeb) => {
           const unlocked = isCelebrityUnlocked(state, celeb.id);
           const progress = getCelebrityProgress(state, celeb.id);
-          const isShowcase = showcaseId === celeb.id;
           const isAssisting =
             activeAssist?.celebrityId === celeb.id && activeAssist.remainingBattles > 0;
           const isMaxLv = progress.level >= 10;
@@ -458,11 +441,9 @@ export function CelebrityDexPanel({
               className={`group relative w-full h-[240px] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition active:scale-[0.98] ${
                 isMaxLv && unlocked
                   ? 'border-2 border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.42)]'
-                  : isShowcase && unlocked
-                    ? 'border-2 border-rose-300 shadow-[0_0_18px_rgba(251,113,133,0.4)]'
-                    : unlocked
-                      ? 'border border-rose-200/35 shadow-[0_8px_22px_rgba(0,0,0,0.45)]'
-                      : 'border border-white/15 bg-[#0d111d]'
+                  : unlocked
+                    ? 'border border-rose-200/35 shadow-[0_8px_22px_rgba(0,0,0,0.45)]'
+                    : 'border border-white/15 bg-[#0d111d]'
               }`}
             >
               {/* Visual Layer: Portrait or Gradient Crest + Ace Sprite */}
@@ -514,11 +495,7 @@ export function CelebrityDexPanel({
               {/* Top Overlay Badges */}
               <div className="absolute top-1.5 inset-x-1.5 flex items-start justify-between gap-1">
                 <div className="flex flex-col gap-1 items-start min-w-0">
-                  {isShowcase && unlocked ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-gradient-to-r from-rose-500/90 to-amber-400/90 text-[#1c0c14] text-[8.5px] font-black shadow">
-                      💖看板
-                    </span>
-                  ) : isChampionCeleb(celeb) ? (
+                  {isChampionCeleb(celeb) ? (
                     <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/70 text-amber-100 text-[8px] font-black flex items-center gap-0.5 backdrop-blur-sm">
                       <Crown className="w-2.5 h-2.5" />
                       {celeb.id.includes('_e4_') ? '天王' : '冠军'}
@@ -629,8 +606,6 @@ export function CelebrityDexPanel({
                 )
               )
             );
-        const isShowcase = showcaseId === selectedCeleb.id;
-        const chattedToday = selectedProgress.chattedDateKey === todayKey;
         const assistUsedToday = selectedProgress.assistUsedDateKey === todayKey;
         const isThisAssisting =
           activeAssist?.celebrityId === selectedCeleb.id && activeAssist.remainingBattles > 0;
@@ -642,11 +617,9 @@ export function CelebrityDexPanel({
 
         const tapLines = selectedCeleb.quotes.tap;
         const displayedQuote =
-          chatBubble && chatBubble.celebId === selectedCeleb.id
-            ? chatBubble.text
-            : tapLines.length > 0
-              ? tapLines[tapIdx % tapLines.length]
-              : selectedCeleb.quotes.intro;
+          tapLines.length > 0
+            ? tapLines[tapIdx % tapLines.length]
+            : selectedCeleb.quotes.intro;
 
         return (
           <div
@@ -783,13 +756,11 @@ export function CelebrityDexPanel({
                   role="button"
                   tabIndex={0}
                   onClick={() => {
-                    setChatBubble(null);
                     setTapIdx((prev) => prev + 1);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      setChatBubble(null);
                       setTapIdx((prev) => prev + 1);
                     }
                   }}
@@ -837,11 +808,6 @@ export function CelebrityDexPanel({
                   {/* Top status pills */}
                   <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1 flex-wrap min-w-0">
-                      {isShowcase && selectedUnlocked && (
-                        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-400 to-amber-300 text-[#1d0d13] text-[9px] font-black shadow">
-                          💖 当前看板娘
-                        </span>
-                      )}
                       {isThisAssisting && (
                         <span className="px-2 py-0.5 rounded-full bg-rose-500/90 text-white text-[9px] font-black shadow">
                           {`⚔️ 助战剩${activeAssist?.remainingBattles ?? 0}场`}
@@ -855,7 +821,7 @@ export function CelebrityDexPanel({
                           selectedEffectiveOutfit.id
                         ) && (
                           <span className="px-2 py-0.5 rounded-full bg-[#1a1026]/88 border border-amber-300/70 text-amber-200 text-[8.5px] font-black shadow backdrop-blur-sm">
-                            {`预览中 · 羁绊 Lv.${selectedEffectiveOutfit.unlockLevel} 可设为看板装扮`}
+                            {`预览中 · 羁绊 Lv.${selectedEffectiveOutfit.unlockLevel} 解锁盛装`}
                           </span>
                         )}
                     </div>
@@ -876,11 +842,7 @@ export function CelebrityDexPanel({
                   <div className="absolute inset-x-2 bottom-2 rounded-2xl bg-[#0b0e1a]/88 backdrop-blur-md border border-rose-300/35 px-3 py-2 shadow-xl">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
                       <span className="text-[9px] font-black text-rose-200">
-                        {chatBubble && chatBubble.celebId === selectedCeleb.id
-                          ? chatBubble.leveledUp
-                            ? '🎉 羁绊升级！'
-                            : '💬 每日互动'
-                          : '轻触立绘切换台词'}
+                        轻触立绘切换台词
                       </span>
                       {tapLines.length > 0 && (
                         <span className="text-[8.5px] text-amber-200/80 tabular-nums">
@@ -955,21 +917,6 @@ export function CelebrityDexPanel({
                 {/* Unlocked Interactive Controls */}
                 {selectedUnlocked && (
                   <div className="flex flex-col gap-2">
-                    {/* Free Daily Chat */}
-                    <button
-                      type="button"
-                      disabled={chattedToday}
-                      onClick={() => handleChatClick(selectedCeleb)}
-                      className={`w-full py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
-                        chattedToday
-                          ? 'bg-slate-900/70 border-white/10 text-slate-400 cursor-not-allowed'
-                          : 'bg-gradient-to-r from-rose-500/35 via-pink-400/30 to-amber-400/30 border-rose-300/70 text-rose-50 shadow-[0_0_16px_rgba(251,113,133,0.22)]'
-                      }`}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      {chattedToday ? '✓ 今日已互动' : '💬 每日互动 (+30好感)'}
-                    </button>
-
                     {/* 3 Gift Buttons */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {GIFT_META.map((gift) => {
@@ -1002,45 +949,31 @@ export function CelebrityDexPanel({
                       })}
                     </div>
 
-                    {/* Showcase & Ace Assist */}
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onSetShowcase(isShowcase ? null : selectedCeleb.id)}
-                        className={`py-2 px-2 rounded-xl border text-[10.5px] font-black transition active:scale-95 ${
-                          isShowcase
-                            ? 'bg-rose-500/28 border-rose-300 text-rose-100'
-                            : 'bg-gradient-to-r from-rose-500/20 to-amber-400/20 border-rose-300/50 text-amber-100'
-                        }`}
-                      >
-                        {isShowcase ? '取消看板' : '💖 设为看板娘'}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!canSummonAssist}
-                        onClick={() => onSummonAssist(selectedCeleb.id)}
-                        className={`py-2 px-2 rounded-xl border text-[10px] font-black flex flex-col items-center justify-center leading-tight transition active:scale-95 disabled:opacity-45 ${
-                          isThisAssisting
-                            ? 'bg-amber-400/25 border-amber-300 text-amber-100'
-                            : canSummonAssist
-                              ? 'bg-purple-500/25 border-purple-300/65 text-purple-100'
-                              : 'bg-slate-900/70 border-white/12 text-slate-400'
-                        }`}
-                      >
-                        <span className="flex items-center gap-0.5">
-                          <Swords className="w-3 h-3" />
-                          {isThisAssisting
-                            ? `助战中(剩${activeAssist?.remainingBattles ?? 0}场)`
-                            : assistUsedToday
-                              ? '今日已助战'
-                              : '王牌助战'}
-                        </span>
-                        <span className="text-[8px] font-bold opacity-85 mt-0.5">
-                          Lv.5解锁 · 5场伤害+22%
-                        </span>
-                      </button>
-                    </div>
+                    {/* Ace Assist */}
+                    <button
+                      type="button"
+                      disabled={!canSummonAssist}
+                      onClick={() => onSummonAssist(selectedCeleb.id)}
+                      className={`w-full py-2.5 px-3 rounded-xl border text-[10.5px] font-black flex flex-col items-center justify-center leading-tight transition active:scale-95 disabled:opacity-45 ${
+                        isThisAssisting
+                          ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                          : canSummonAssist
+                            ? 'bg-purple-500/25 border-purple-300/65 text-purple-100'
+                            : 'bg-slate-900/70 border-white/12 text-slate-400'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1">
+                        <Swords className="w-3.5 h-3.5" />
+                        {isThisAssisting
+                          ? `助战中(剩${activeAssist?.remainingBattles ?? 0}场)`
+                          : assistUsedToday
+                            ? '今日已助战'
+                            : '⚔️ 王牌助战'}
+                      </span>
+                      <span className="text-[8.5px] font-bold opacity-85 mt-0.5">
+                        Lv.5解锁 · 5场伤害+22%
+                      </span>
+                    </button>
                   </div>
                 )}
 

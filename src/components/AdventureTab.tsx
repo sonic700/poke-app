@@ -12,8 +12,6 @@ import { TYPE_META } from '../data/types';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
 import {
   getCelebrityActivePortrait,
-  getCelebrityProgress,
-  isCelebrityUnlocked,
 } from '../engine/celebrities';
 import { getTodayDateKey } from '../engine/missions';
 import { getMoonPhaseState } from '../engine/moonCycle';
@@ -60,7 +58,6 @@ interface AdventureTabProps {
   onDismissVictoryPhase?: () => void;
   onSetHuntingTarget?: (speciesId: number | null) => void;
   onResetTelemetry?: () => void;
-  onOpenCelebrityDex?: () => void;
   onToggleAutoDexCruise?: () => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
   onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
@@ -452,7 +449,6 @@ export function AdventureTab({
   onDismissVictoryPhase,
   onSetHuntingTarget,
   onResetTelemetry,
-  onOpenCelebrityDex,
   onToggleAutoDexCruise,
   onToggleFarmLoopGym,
   onSetFarmLoopRaid,
@@ -469,8 +465,6 @@ export function AdventureTab({
   const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const [logsExpanded, setLogsExpanded] = useState(false);
   const [bossHistoryOpen, setBossHistoryOpen] = useState(false);
-  const [showcaseTapIdx, setShowcaseTapIdx] = useState(0);
-  const [failedShowcaseSrc, setFailedShowcaseSrc] = useState<string | null>(null);
   const [failedLeaderSrc, setFailedLeaderSrc] = useState<string | null>(null);
   const [tapPulse, setTapPulse] = useState(false);
   const lastTapAssistRef = useRef(0);
@@ -613,22 +607,6 @@ export function AdventureTab({
   const recentCatches = (telemetry?.recentCatches ?? []).slice(0, 12);
   const raidGauge = state.raidMasterGauge ?? 0;
   const raidGaugeFull = raidGauge >= RAID_MASTER_GAUGE_MAX;
-
-  const showcaseId = state.celebrities?.showcaseId ?? null;
-  const showcaseCelebRaw = showcaseId ? CELEBRITY_MAP[showcaseId] : undefined;
-  const showcaseCeleb =
-    showcaseCelebRaw && isCelebrityUnlocked(state, showcaseCelebRaw.id)
-      ? showcaseCelebRaw
-      : undefined;
-  const showcaseProgress = showcaseCeleb ? getCelebrityProgress(state, showcaseCeleb.id) : null;
-  const showcasePortrait = showcaseCeleb
-    ? getCelebrityActivePortrait(state, showcaseCeleb.id) ?? showcaseCeleb.portraitFile
-    : undefined;
-  const showcaseTapLines = showcaseCeleb?.quotes.tap ?? [];
-  const activeShowcaseQuote =
-    showcaseTapLines.length > 0
-      ? showcaseTapLines[showcaseTapIdx % showcaseTapLines.length]
-      : showcaseCeleb?.quotes.intro ?? '';
 
   const gymLeaderMatches =
     (battle?.kind === 'gym' || battle?.kind === 'league') && battle.gymId
@@ -893,75 +871,6 @@ export function AdventureTab({
           )}
         </div>
       </div>
-
-      {/* 1c. Showcase Companion Support Strip */}
-      {showcaseCeleb && showcaseProgress ? (
-        <section className="rounded-2xl px-2.5 py-2 bg-gradient-to-r from-[#24162d]/95 via-[#181930]/95 to-[#1d172c]/95 border border-rose-300/35 shadow-[0_0_16px_rgba(251,113,133,0.14)] flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenCelebrityDex?.()}
-            className="w-11 h-11 rounded-xl overflow-hidden border border-rose-300/65 bg-slate-900 shrink-0 shadow-[0_0_12px_rgba(251,113,133,0.28)] flex items-center justify-center active:scale-95"
-            title="打开名人图鉴"
-          >
-            {showcasePortrait && failedShowcaseSrc !== showcasePortrait ? (
-              <img
-                src={showcasePortrait}
-                alt={showcaseCeleb.name}
-                onError={() => setFailedShowcaseSrc(showcasePortrait)}
-                className="w-full h-full object-cover object-top"
-              />
-            ) : (
-              <PokemonSprite
-                speciesId={showcaseCeleb.aceSpeciesId}
-                megaId={showcaseCeleb.aceMegaId}
-                size={38}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowcaseTapIdx((idx) => idx + 1)}
-            className="min-w-0 flex-1 text-left rounded-xl bg-black/35 border border-rose-200/20 px-2 py-1 active:scale-[0.99] transition"
-            title="轻触切换看板娘台词"
-          >
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10.5px] font-black text-rose-100 truncate">
-                {showcaseCeleb.name}
-              </span>
-              <span
-                className={`px-1.5 py-[0.5px] rounded-full border text-[8.5px] font-black tabular-nums shrink-0 ${
-                  showcaseProgress.level >= 10
-                    ? 'bg-amber-400/25 border-amber-300 text-amber-100'
-                    : 'bg-rose-400/18 border-rose-300/45 text-rose-200'
-                }`}
-              >
-                {`♥Lv.${showcaseProgress.level}`}
-              </span>
-            </div>
-            <div className="text-[9.5px] text-amber-100/90 leading-snug line-clamp-1 mt-0.5">
-              {`「${activeShowcaseQuote}」`}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenCelebrityDex?.()}
-            className="px-2 py-1.5 rounded-xl bg-rose-400/18 border border-rose-300/45 text-[9.5px] font-black text-rose-100 shrink-0 active:scale-95"
-          >
-            换人
-          </button>
-        </section>
-      ) : (
-        <button
-          type="button"
-          onClick={() => onOpenCelebrityDex?.()}
-          className="w-full rounded-xl px-2.5 py-1.5 bg-gradient-to-r from-[#24152c]/90 via-[#1a182d]/90 to-[#241b1e]/90 border border-rose-300/30 text-[9.5px] font-bold text-rose-100 text-left flex items-center justify-between gap-2 active:scale-[0.99]"
-        >
-          <span className="truncate">💖 前往「名人图鉴」挑选专属看板娘（23位女角色高清立绘 + 羁绊光环）</span>
-          <span className="text-amber-300 font-black shrink-0">→</span>
-        </button>
-      )}
 
       {/* 1d. Jirachi Daily Wish Floating CTA */}
       {canClaimJirachiWish && (

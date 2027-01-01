@@ -72,8 +72,6 @@ interface ShopDexTabProps {
   onOpenTrainerCard?: () => void;
   onToggleRegionLock?: () => void;
   onGiftCelebrity?: (celebId: string, giftKind: CelebrityGiftKind) => void;
-  onChatCelebrity?: (celebId: string) => { quote: string; leveledUp: boolean } | null;
-  onSetShowcaseCelebrity?: (celebId: string | null) => void;
   onSummonCelebrityAssist?: (celebId: string) => void;
   onSelectCelebrityOutfit?: (celebId: string, outfitId: string) => void;
   onClaimAllCelebrityGifts?: () => void;
@@ -111,8 +109,6 @@ export function ShopDexTab({
   onOpenTrainerCard,
   onToggleRegionLock,
   onGiftCelebrity,
-  onChatCelebrity,
-  onSetShowcaseCelebrity,
   onSummonCelebrityAssist,
   onSelectCelebrityOutfit,
   onClaimAllCelebrityGifts,
@@ -228,8 +224,6 @@ export function ShopDexTab({
         <CelebrityDexPanel
           state={state}
           onGift={(celebId, giftKind) => onGiftCelebrity?.(celebId, giftKind)}
-          onChat={(celebId) => onChatCelebrity?.(celebId) ?? null}
-          onSetShowcase={(celebId) => onSetShowcaseCelebrity?.(celebId)}
           onSummonAssist={(celebId) => onSummonCelebrityAssist?.(celebId)}
           onSelectOutfit={onSelectCelebrityOutfit}
           onClaimAllCelebrityGifts={onClaimAllCelebrityGifts}
