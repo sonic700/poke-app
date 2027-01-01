@@ -235,22 +235,9 @@ export function AdventureTab({
   const now = Date.now();
   const playerAttacking = Boolean(battle?.lastPlayerHitAt && now - battle.lastPlayerHitAt < 340);
   const enemyAttacking = Boolean(battle?.lastEnemyHitAt && now - battle.lastEnemyHitAt < 340);
-  const recentHitMs = Math.max(battle?.lastPlayerHitAt ?? 0, battle?.lastEnemyHitAt ?? 0);
-  const isShakeHit =
-    !state.reducedBattleVfx && !battle?.capturePhase && recentHitMs > 0 && now - recentHitMs < 280;
-  const isHeavyShake =
-    isShakeHit &&
-    Boolean(
-      battle?.lastMoveCrit ||
-        battle?.lastMoveRage ||
-        (battle?.lastMoveEff ?? 1) >= 2 ||
-        (battle?.lastMovePower ?? 0) >= 120
-    );
-  const arenaShakeClass = isHeavyShake
-    ? 'animate-arena-shake-heavy'
-    : isShakeHit && (battle?.lastMoveDamage ?? 0) > 0
-      ? 'animate-arena-shake'
-      : '';
+  const arenaRef = useRef<HTMLElement | null>(null);
+  const enemyAnchorRef = useRef<HTMLDivElement | null>(null);
+  const playerAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const hunting = state.hunting;
   const huntSpeciesId = hunting?.speciesId ?? null;
@@ -565,7 +552,10 @@ export function AdventureTab({
       )}
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
-      <section className={`relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg ${arenaShakeClass}`}>
+      <section
+        ref={arenaRef}
+        className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg"
+      >
         <BattleStageBackdrop
           weather={weather}
           regionId={state.activeRegionId}
@@ -574,7 +564,6 @@ export function AdventureTab({
         />
         {!battle?.capturePhase && battle?.lastMoveSeq !== undefined && battle.lastMoveTarget && (
           <BattleFxCanvas
-            key={battle.lastMoveSeq}
             seq={battle.lastMoveSeq}
             moveId={battle.lastMoveId}
             moveName={battle.lastMoveName}
@@ -587,6 +576,9 @@ export function AdventureTab({
             heal={battle.lastMoveHeal}
             isRage={battle.lastMoveRage}
             reducedVfx={state.reducedBattleVfx}
+            arenaRef={arenaRef}
+            enemyAnchorRef={enemyAnchorRef}
+            playerAnchorRef={playerAnchorRef}
           />
         )}
         <div className="relative z-10">
@@ -884,7 +876,7 @@ export function AdventureTab({
             </div>
 
             {/* Enemy Sprite or Wobbling Pokéball Capture Animation */}
-            <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+            <div ref={enemyAnchorRef} className="relative w-24 h-24 flex items-center justify-center shrink-0">
               <div className="absolute bottom-2 w-18 h-4 rounded-full bg-black/45 blur-[2px]" />
               {battle?.capturePhase ? (
                 <div className="flex flex-col items-center gap-1">
@@ -975,7 +967,7 @@ export function AdventureTab({
         {/* Player Active Pokémon Row (Bottom Left) */}
         {activeMon && activeStats && (
           <div className="flex items-center justify-between gap-2">
-            <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+            <div ref={playerAnchorRef} className="relative w-24 h-24 flex items-center justify-center shrink-0">
               <div className="absolute bottom-2 w-18 h-4 rounded-full bg-black/45 blur-[2px]" />
               <div
                 className={
