@@ -128,7 +128,7 @@ export function getCandyProductionIntervalMs(speedLevel: number): number {
 }
 
 export function getCandyStorageCap(storageLevel: number): number {
-  return 12 + Math.max(0, storageLevel) * 8;
+  return 600 + Math.max(0, storageLevel) * 240;
 }
 
 export function getCandyUpgradeCost(kind: 'speed' | 'storage', level: number): number {

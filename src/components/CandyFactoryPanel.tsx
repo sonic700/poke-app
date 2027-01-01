@@ -66,6 +66,8 @@ export function CandyFactoryPanel({
 
   const intervalMs = getCandyProductionIntervalMs(cf.speedLevel);
   const storageCap = getCandyStorageCap(cf.storageLevel);
+  const candiesPerHour = (3_600_000 / intervalMs) * 1.12;
+  const storageHours = storageCap / candiesPerHour;
   const totalStock = cf.rareCandies + cf.expCandies;
   const isFull = totalStock >= storageCap;
   const clampedProgressMs = isFull ? intervalMs : Math.min(intervalMs, Math.max(0, cf.progressMs));
@@ -278,8 +280,11 @@ export function CandyFactoryPanel({
               style={{ width: `${progressPct}%` }}
             />
           </div>
-          <div className="mt-1 text-[9.5px] text-slate-400">
-            每次产出 1 颗经验糖果，额外 35% 概率产出 1 颗神奇糖果
+          <div className="mt-1 flex items-center justify-between gap-2 text-[9.5px] text-slate-400 tabular-nums">
+            <span>每次产出 1 颗经验糖果，额外 12% 概率产出 1 颗神奇糖果</span>
+            <span className="shrink-0 text-cyan-300/90 font-bold">
+              {`约 ${storageHours.toFixed(1)} 小时满仓`}
+            </span>
           </div>
         </div>
 

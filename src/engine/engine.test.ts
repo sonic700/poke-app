@@ -159,6 +159,7 @@ import {
   estimateFarmingRates,
   feedCandyBulk,
   feedCandyToPokemon,
+  getCandyStorageCap,
   getShinyDexBonus,
   tickCandyFactory,
   upgradeCandyFactory,
@@ -721,6 +722,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
     s = upgradeCandyFactory(s, 'speed');
     expect(s.candyFactory.speedLevel).toBe(1);
+    expect(getCandyStorageCap(0)).toBeGreaterThanOrEqual(540);
+    expect(getCandyStorageCap(10)).toBeGreaterThanOrEqual(1620);
     const expBefore = s.candyFactory.expCandies;
     s = tickCandyFactory(s, 90_000, () => 0.1);
     expect(s.candyFactory.expCandies).toBeGreaterThan(expBefore);
