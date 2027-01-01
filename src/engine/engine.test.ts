@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getPokemonAbility } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS, TOTAL_PORTRAIT_ARTWORKS } from '../data/celebrities';
+import { UPGRADE_ORDER } from '../data/items';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
 import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST, SPRITE_SHEETS } from '../data/pokedex';
@@ -220,21 +221,13 @@ import {
   UNDERGROUND_THEMES,
 } from './underground';
 import {
-  cancelTradeMarketOrder,
   canWonderTradePokemon,
-  claimTradeMarketOrder,
-  createTradeMarketOrder,
-  getMarketOfferCoinFee,
-  getMarketOfferCost,
-  getTradeMarketMood,
   NORMAL_TRADE_COPY_CAP,
   performWonderTrade,
   SHINY_TRADE_COPY_CAP,
-  tickTradeMarketOrders,
-  toggleTradeWishlist,
-  TRADE_MARKET_MAX_ORDERS,
   WONDER_TRADE_MAX_CHARGES,
   WONDER_TRADE_PITY_TARGET,
+  WONDER_TRADE_PREMIUM_COIN_COST,
   WONDER_TRADE_REGEN_MS,
 } from './wonderTrade';
 
@@ -521,9 +514,10 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
         },
       ],
     };
-    const ticketsBefore = cur.raidTickets;
+    cur = { ...cur, coins: 5000 };
+    const coinsBefore = cur.coins;
     const wtPity = performWonderTrade(cur, 'box_pity', 'premium', () => 0.2, 2200)!;
-    expect(wtPity.state.raidTickets).toBe(ticketsBefore - 1);
+    expect(wtPity.state.coins).toBe(coinsBefore - WONDER_TRADE_PREMIUM_COIN_COST);
     expect(wtPity.state.collection.find((p) => p.uid === 'box_pity')?.stars).toBe(3);
     expect(wtPity.state.wonderTradePity).toBe(0);
     expect(wtPity.record.tier).toBe('premium');
@@ -2554,7 +2548,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(resAll.state.daycare.eggs.length).toBe(0);
   });
 
-  it('supports v4.3.0 Global Trainer Market with overflow copy banking, shiny pool, wishlist & offline ticking', () => {
+  it('supports v4.3.3 overflow copy banking, shiny Wonder Trade, ball_saver removal & refund migration', () => {
     let s = createInitialGameState(1000);
     // 1. Overflow banking on duplicate capture at ★10 and duplicate shiny
     s = {
@@ -2584,41 +2578,49 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
         (s.collection.find((p) => p.uid === 'max_pidgey')?.level ?? 0) > 50
     ).toBe(true);
 
-    // 2. Market mood, 1-copy cost & coin tier-upgrade fee
-    expect(getTradeMarketMood(Date.UTC(2027, 0, 1, 12)).speedMult).toBeGreaterThan(0);
-    expect(getMarketOfferCost(10, 147, 'normal')).toBe(1);
-    expect(getMarketOfferCoinFee(10, 147, 'normal')).toBe(5000);
-    expect(getMarketOfferCost(16, 147, 'shiny')).toBe(1);
-    expect(getMarketOfferCoinFee(16, 147, 'shiny')).toBe(0);
+    // 2. Shiny-spare Wonder Trade guarantees shiny non-legendary without deducting stars!
+    s = {
+      ...s,
+      collection: [
+        ...s.collection,
+        { uid: 'spare_pidgey', speciesId: 16, level: 20, exp: 0, shiny: true, stars: 3, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+      ],
+    };
+    expect(canWonderTradePokemon(s, 'spare_pidgey', true).ok).toBe(true);
+    const shinyWt = performWonderTrade(s, 'spare_pidgey', 'normal', () => 0.9, 2000, true)!;
+    expect(shinyWt).not.toBeNull();
+    expect(shinyWt.record.receivedShiny).toBe(true);
+    expect(shinyWt.state.tradeShinyCopies?.[16]).toBe(1);
+    expect(shinyWt.state.collection.find((p) => p.uid === 'spare_pidgey')?.stars).toBe(3);
 
-    // 3. Wishlist & order creation / cancel refund / completion / claim
-    s = toggleTradeWishlist(s, 147);
-    expect(s.tradeWishlist).toContain(147);
-    s = { ...s, coins: 20_000, tradeCopies: { 16: 1 }, tradeShinyCopies: { 16: 2 } };
-    s = createTradeMarketOrder(s, 'normal', 16, 147, () => 0.2, 2000);
-    expect(s.tradeMarketOrders?.length).toBe(1);
-    const order1 = s.tradeMarketOrders![0];
-    expect(s.tradeCopies?.[16] ?? 0).toBe(0);
-
-    // Cancel refunds offerQty
-    s = cancelTradeMarketOrder(s, order1.id, 2100);
-    expect(s.tradeMarketOrders?.length).toBe(0);
-    expect(s.tradeCopies?.[16]).toBe(1);
-
-    // Shiny order + ticking to completion + claim grants guaranteed Shiny!
-    s = createTradeMarketOrder(s, 'shiny', 16, 147, () => 0.2, 2200);
-    expect(s.tradeMarketOrders?.length).toBe(1);
-    expect(s.tradeShinyCopies?.[16]).toBe(1);
-    expect(TRADE_MARKET_MAX_ORDERS).toBe(3);
-    const shinyOrder = s.tradeMarketOrders![0];
-    s = tickTradeMarketOrders(s, shinyOrder.durationMs + 1000, 3000);
-    expect(s.tradeMarketOrders?.[0].completed).toBe(true);
-    const claim = claimTradeMarketOrder(s, shinyOrder.id, () => 0.5, 3100)!;
-    expect(claim).not.toBeNull();
-    expect(claim.speciesId).toBe(147);
-    expect(claim.shiny).toBe(true);
-    expect(claim.state.pokedex[147]?.shinyCaught).toBe(true);
-    expect(claim.state.tradeMarketOrders?.length).toBe(0);
+    // 3. ball_saver excluded from UPGRADE_ORDER & legacy saves refund ball_saver coins + pending market orders
+    expect(UPGRADE_ORDER).not.toContain('ball_saver');
+    const legacy = {
+      ...createInitialGameState(1000),
+      coins: 100,
+      upgrades: { ...createInitialGameState(1000).upgrades, ball_saver: 2 },
+      tradeCopies: {},
+      tradeMarketOrders: [
+        {
+          id: 'old_ord',
+          pool: 'normal' as const,
+          offerSpeciesId: 16,
+          offerQty: 1,
+          wantSpeciesId: 147,
+          partnerName: '赤红',
+          partnerRegion: '关都',
+          createdAt: 1000,
+          durationMs: 30000,
+          elapsedMs: 0,
+          completed: false,
+        },
+      ],
+    };
+    const migrated = importSaveCode(exportSaveCode(legacy))!;
+    expect(migrated.upgrades.ball_saver).toBe(0);
+    expect(migrated.coins).toBeGreaterThan(100);
+    expect(migrated.tradeMarketOrders).toEqual([]);
+    expect(migrated.tradeCopies?.[16]).toBe(1);
   });
 
   it('supports v4.3.1 Gem Rank-Up (Rank 0 -> V, +8% stats/rank at any level)', () => {

@@ -82,10 +82,6 @@ export function CandyFactoryPanel({
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
 
-  const hasAmulet = useMemo(
-    () => state.collection.some((p) => partySet.has(p.uid) && p.heldItem === 'amulet_coin'),
-    [state.collection, partySet]
-  );
   const hasLuckyEgg = state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0;
   const eliteTier = Math.min(5, Math.max(0, state.elite?.highestTierCleared ?? 0));
 
@@ -216,11 +212,6 @@ export function CandyFactoryPanel({
           {eliteTier > 0 && (
             <span className="px-1.5 py-0.5 rounded-md bg-purple-500/15 border border-purple-400/35 text-purple-200">
               精英金币 +{eliteTier * 20}%
-            </span>
-          )}
-          {hasAmulet && (
-            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200">
-              护符金币 ×2.0
             </span>
           )}
           {hasLuckyEgg && (

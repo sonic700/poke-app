@@ -50,8 +50,7 @@ export const DAILY_MISSIONS: MissionDef[] = [
     target: 15,
     reward: {
       coins: 1500,
-      stardust: 25,
-      balls: { ultra: 3 },
+      stardust: 130,
     },
   },
   {
@@ -78,8 +77,7 @@ export const DAILY_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 3500,
-      stardust: 80,
-      raidTickets: 2,
+      stardust: 150,
       berries: { starf: 1 },
     },
   },
@@ -93,8 +91,7 @@ export const DAILY_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 1200,
-      stardust: 25,
-      balls: { ultra: 2 },
+      stardust: 95,
       berries: { enigma: 1 },
     },
   },
@@ -108,8 +105,7 @@ export const DAILY_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 2800,
-      stardust: 60,
-      raidTickets: 1,
+      stardust: 95,
       berries: { golden_razz: 1 },
     },
   },
@@ -128,8 +124,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 15,
     reward: {
       coins: 2200,
-      stardust: 45,
-      balls: { ultra: 5 },
+      stardust: 220,
       berries: { enigma: 1 },
     },
   },
@@ -143,9 +138,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 50,
     reward: {
       coins: 8500,
-      stardust: 130,
-      raidTickets: 2,
-      balls: { ultra: 10 },
+      stardust: 550,
       berries: { enigma: 2 },
     },
   },
@@ -159,9 +152,8 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 150,
     reward: {
       coins: 36000,
-      stardust: 380,
-      raidTickets: 3,
-      balls: { master: 1, ultra: 12 },
+      stardust: 905,
+      balls: { master: 1 },
       berries: { starf: 3 },
     },
   },
@@ -175,8 +167,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 350,
     reward: {
       coins: 120000,
-      stardust: 950,
-      raidTickets: 5,
+      stardust: 1125,
       balls: { master: 2 },
       berries: { starf: 5, enigma: 3 },
     },
@@ -193,8 +184,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 5500,
-      stardust: 120,
-      balls: { ultra: 5 },
+      stardust: 295,
       berries: { starf: 2 },
     },
   },
@@ -225,9 +215,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 2500,
-      stardust: 50,
-      raidTickets: 2,
-      balls: { ultra: 5 },
+      stardust: 295,
     },
   },
   {
@@ -241,8 +229,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 16000,
-      stardust: 240,
-      raidTickets: 3,
+      stardust: 345,
       balls: { master: 1 },
       berries: { golden_razz: 2 },
     },
@@ -258,8 +245,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 65000,
-      stardust: 580,
-      raidTickets: 4,
+      stardust: 720,
       balls: { master: 1 },
       berries: { golden_razz: 3, starf: 2 },
     },
@@ -275,8 +261,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 260000,
-      stardust: 1500,
-      raidTickets: 6,
+      stardust: 1710,
       supremeGems: 5,
       balls: { master: 2 },
       berries: { starf: 5, golden_razz: 5 },
@@ -294,8 +279,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 10000,
-      stardust: 180,
-      raidTickets: 2,
+      stardust: 250,
       berries: { golden_razz: 2 },
     },
   },
@@ -309,8 +293,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 1,
     reward: {
       coins: 22000,
-      stardust: 320,
-      raidTickets: 3,
+      stardust: 425,
       balls: { master: 1 },
       berries: { golden_razz: 2 },
     },
@@ -327,8 +310,7 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 50,
     reward: {
       coins: 4200,
-      stardust: 75,
-      balls: { ultra: 8 },
+      stardust: 355,
       berries: { enigma: 1 },
     },
   },
@@ -342,9 +324,8 @@ export const ACHIEVEMENT_MISSIONS: MissionDef[] = [
     target: 250,
     reward: {
       coins: 26000,
-      stardust: 340,
-      raidTickets: 3,
-      balls: { master: 1, ultra: 15 },
+      stardust: 970,
+      balls: { master: 1 },
       berries: { starf: 3 },
     },
   },

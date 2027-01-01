@@ -1,10 +1,74 @@
 import { HELD_ITEMS } from '../data/heldItems';
+import { upgradeCost } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
-import type { GameState, HeldItemId, TradeMarketOrder } from '../types/game';
+import type { GameState, HeldItemId } from '../types/game';
 import { createEmptyDailyProgress } from './missions';
 import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
+
+function migrateRemovedMarketAndBallSaver(state: GameState): GameState {
+  let changed = false;
+  let coins = state.coins;
+  let logs = state.logs;
+  const nextCopies: Record<number, number> = { ...(state.tradeCopies ?? {}) };
+  const nextShinyCopies: Record<number, number> = { ...(state.tradeShinyCopies ?? {}) };
+  const orders = state.tradeMarketOrders ?? [];
+  if (orders.length > 0) {
+    changed = true;
+    for (const ord of orders) {
+      if (ord.pool === 'shiny') {
+        nextShinyCopies[ord.offerSpeciesId] = Math.min(
+          10,
+          (nextShinyCopies[ord.offerSpeciesId] ?? 0) + (ord.offerQty || 1)
+        );
+      } else {
+        nextCopies[ord.offerSpeciesId] = Math.min(
+          1,
+          (nextCopies[ord.offerSpeciesId] ?? 0) + (ord.offerQty || 1)
+        );
+      }
+    }
+    logs = [
+      {
+        id: nextUid('log_mkt'),
+        ts: Date.now(),
+        kind: 'system' as const,
+        text: `🧹 交易市场已精简移除，原有 ${orders.length} 笔挂单多余体已自动退回！`,
+      },
+      ...logs,
+    ].slice(0, 60);
+  }
+  const saverLv = Math.max(0, Math.floor(state.upgrades?.ball_saver ?? 0));
+  let nextUpgrades = state.upgrades;
+  if (saverLv > 0) {
+    changed = true;
+    let refund = 0;
+    for (let i = 0; i < saverLv; i += 1) refund += upgradeCost('ball_saver', i);
+    coins += refund;
+    nextUpgrades = { ...state.upgrades, ball_saver: 0 };
+    logs = [
+      {
+        id: nextUid('log_bs'),
+        ts: Date.now(),
+        kind: 'system' as const,
+        text: `💰 精准投球手套已移除（现精灵球全免费无限），已退还 +${refund.toLocaleString()} 金币！`,
+      },
+      ...logs,
+    ].slice(0, 60);
+  }
+  if (!changed && !(state.tradeWishlist?.length)) return state;
+  return {
+    ...state,
+    coins,
+    upgrades: nextUpgrades,
+    tradeCopies: nextCopies,
+    tradeShinyCopies: nextShinyCopies,
+    tradeMarketOrders: [],
+    tradeWishlist: [],
+    logs,
+  };
+}
 
 function sanitizeTradeCopyMap(raw: unknown, maxPerSpecies = 10): Record<number, number> {
   const out: Record<number, number> = {};
@@ -455,7 +519,7 @@ export function loadGameState(): GameState {
       tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies, 1),
       tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies, 10),
       tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
-        ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
+        ? parsed.tradeMarketOrders.slice(0, 3)
         : [],
       tradeWishlist: Array.isArray(parsed.tradeWishlist)
         ? Array.from(
@@ -575,9 +639,11 @@ export function loadGameState(): GameState {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = backfillTradeCopiesIfNeeded(
-      migrateLegacyHeldItems(merged),
-      parsed.tradeCopies !== undefined
+    const migrated = migrateRemovedMarketAndBallSaver(
+      backfillTradeCopiesIfNeeded(
+        migrateLegacyHeldItems(merged),
+        parsed.tradeCopies !== undefined
+      )
     );
     if (!migrated.battle) migrated.battle = spawnWildBattle(migrated);
     return migrated;
@@ -728,7 +794,7 @@ export function importSaveCode(code: string): GameState | null {
       tradeCopies: sanitizeTradeCopyMap(parsed.tradeCopies, 1),
       tradeShinyCopies: sanitizeTradeCopyMap(parsed.tradeShinyCopies, 10),
       tradeMarketOrders: Array.isArray(parsed.tradeMarketOrders)
-        ? (parsed.tradeMarketOrders.slice(0, 3) as TradeMarketOrder[])
+        ? parsed.tradeMarketOrders.slice(0, 3)
         : [],
       tradeWishlist: Array.isArray(parsed.tradeWishlist)
         ? Array.from(
@@ -848,9 +914,11 @@ export function importSaveCode(code: string): GameState | null {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = backfillTradeCopiesIfNeeded(
-      migrateLegacyHeldItems(merged),
-      parsed.tradeCopies !== undefined
+    const migrated = migrateRemovedMarketAndBallSaver(
+      backfillTradeCopiesIfNeeded(
+        migrateLegacyHeldItems(merged),
+        parsed.tradeCopies !== undefined
+      )
     );
     migrated.battle = spawnWildBattle(migrated);
     return migrated;

@@ -250,11 +250,10 @@ export function formatMissionReward(reward: MissionReward): string {
   const parts: string[] = [];
   if (reward.coins) parts.push(`🪙${reward.coins.toLocaleString()}金币`);
   if (reward.stardust) parts.push(`✨${reward.stardust}星尘`);
-  if (reward.raidTickets) parts.push(`🎫团战券×${reward.raidTickets}`);
   if (reward.supremeGems) parts.push(`💠至尊宝石×${reward.supremeGems}`);
   if (reward.balls) {
     for (const [id, qty] of Object.entries(reward.balls) as Array<[BallId, number]>) {
-      if (qty > 0) parts.push(`${BALLS[id].name}×${qty}`);
+      if (id === 'master' && qty > 0) parts.push(`${BALLS[id].name}×${qty}`);
     }
   }
   if (reward.berries) {

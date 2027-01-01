@@ -20,7 +20,6 @@ import {
   UNDERGROUND_REGEN_MS,
 } from './underground';
 import {
-  tickTradeMarketOrders,
   WONDER_TRADE_MAX_CHARGES,
   WONDER_TRADE_REGEN_MS,
 } from './wonderTrade';
@@ -1018,7 +1017,6 @@ export function stepGameState(
 
   let state: GameState = { ...prev, lastTickAt: now };
   state = tickDaycareCandies(state, clampedDtMs, now);
-  state = tickTradeMarketOrders(state, rawDeltaMs, now);
 
   if (state.battle?.victoryPhase) {
     const nextTimerMs = state.battle.victoryPhase.timerMs - rawDeltaMs;
@@ -1881,6 +1879,7 @@ export function stepGameState(
         const gymCoins = alreadyWon
           ? Math.max(150, Math.round(gym.rewardCoins * 0.35 * totalCoinMult))
           : Math.round(gym.rewardCoins * totalCoinMult);
+        const shardReward = firstClear ? (gym.order >= 4 ? 30 : 15) : 0;
         let nextLogs = alreadyWon
           ? pushLog(
               state.logs,
@@ -1891,7 +1890,7 @@ export function stepGameState(
           : pushLog(
               state.logs,
               'gym',
-              `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gymCoins}金币 +${gym.rewardStardust}星尘${
+              `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gymCoins}金币 +${gym.rewardStardust}星尘 +${shardReward}碎片${
                 firstClear && gym.isLeague ? ' +1大师球' : ''
               }${extraMsg}`,
               now
@@ -1933,10 +1932,12 @@ export function stepGameState(
           daily: { ...dNow, gymsWon: dNow.gymsWon + 1 },
           coins: state.coins + gymCoins,
           stardust: state.stardust + gym.rewardStardust,
+          underground: {
+            ...state.underground,
+            gemShards: (state.underground?.gemShards ?? 0) + shardReward,
+          },
           balls: {
             ...state.balls,
-            great: state.balls.great + (firstClear ? 5 : 0),
-            ultra: state.balls.ultra + (firstClear && gym.order >= 4 ? 3 : 0),
             master: state.balls.master + (firstClear && gym.isLeague ? 1 : 0),
           },
           logs: nextLogs,
@@ -1951,7 +1952,7 @@ export function stepGameState(
         gymVictoryPhase = {
           title: `🏆 击败【${gym.leaderName}】！`,
           subtitle: `赢得【${gym.badgeName}】 · 等级上限 Lv.${gym.levelCapBefore} → Lv.${gym.levelCapAfter}`,
-          rewardLine: `+${gymCoins.toLocaleString()}金币 · +${gym.rewardStardust}星尘${firstClear && gym.isLeague ? ' · +1大师球' : ''}`,
+          rewardLine: `+${gymCoins.toLocaleString()}金币 · +${gym.rewardStardust}星尘${shardReward > 0 ? ` · +${shardReward}碎片` : ''}${firstClear && gym.isLeague ? ' · +1大师球' : ''}`,
           timerMs: 3200,
           nextGymId: nextGym?.id ?? null,
         };
@@ -2372,8 +2373,6 @@ export function computeOfflineProgress(
 
   cur = advanceUndergroundExpeditions(cur, cappedSec * 1000);
   const expeditionsReady = (cur.underground?.expeditions ?? []).filter((e) => e.completed).length;
-
-  cur = tickTradeMarketOrders(cur, cappedSec * 1000, now);
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
   const sampleRolls = Math.min(battlesWon, 160);

@@ -37,7 +37,6 @@ interface RaidsTabProps {
   onStartMegaRaid: (raidId: string) => void;
   onStartShinyRaid?: (raidId: string) => void;
   onBuyRaidTicket?: () => void;
-  onToggleAutoBuyRaidTickets?: () => void;
   onSetFarmLoopRaid?: (loop: FarmLoopRaid | null) => void;
   onSummonWeather: (regionId: RegionId) => void;
   onSummonExactWeather?: (regionId: RegionId, weather: WeatherType) => void;
@@ -205,7 +204,7 @@ export function RaidsTab({
   const partySignature = party
     .map(
       (m) =>
-        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.heldItem ?? ''}:${m.shiny ? 1 : 0}`
+        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
     )
     .join('|');
   const weatherSig = Object.entries(state.weatherByRegion)

@@ -14,7 +14,7 @@ import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
-import type { GameState, HeldItemId, NatureId, OwnedPokemon, RaidJumpTarget, WonderTradeRecord } from '../types/game';
+import type { GameState, NatureId, OwnedPokemon, RaidJumpTarget, WonderTradeRecord } from '../types/game';
 import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
@@ -39,7 +39,6 @@ interface TeamTabProps {
   onUpgradeGemRank?: (uid: string) => void;
   onUnlockDaycareSlot?: () => void;
   onAutoCounterTeam: () => void;
-  onAutoEquipItems?: () => void;
   onSavePreset?: (slotIndex: number) => void;
   onApplyPreset?: (slotIndex: number) => void;
   onDeletePreset?: (slotIndex: number) => void;
@@ -50,20 +49,11 @@ interface TeamTabProps {
   onTogglePartyPin?: (uid: string) => void;
   onEvolveAllReady?: () => void;
   onConsolidateDuplicates?: () => void;
-  onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
-  onCreateMarketOrder?: (
-    pool: 'normal' | 'shiny',
-    offerSpeciesId: number,
-    wantSpeciesId: number
-  ) => void;
-  onCancelMarketOrder?: (orderId: string) => void;
-  onClaimMarketOrder?: (orderId: string) => {
-    speciesId: number;
-    shiny: boolean;
-    wasNewDex: boolean;
-    wasFusion: boolean;
-  } | null;
-  onToggleWishlist?: (speciesId: number) => void;
+  onWonderTrade: (
+    uid: string,
+    tier: 'normal' | 'premium',
+    useShinySpare?: boolean
+  ) => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
   onSetDaycareDitto?: (uid: string | null) => void;
   onToggleDaycareHelper?: (uid: string) => void;
@@ -80,7 +70,6 @@ interface TeamTabProps {
   onSmartFillDaycareQueue?: () => void;
   onClearDaycareQueue?: () => void;
   onHatchAllReadyEggs?: () => void;
-  onEquipHeldItem?: (uid: string, itemId: HeldItemId | null) => void;
   onUseMint: (uid: string, nature: NatureId) => void;
   onUseBottleCap: (uid: string) => void;
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
@@ -123,10 +112,6 @@ export function TeamTab({
   onEvolveAllReady,
   onConsolidateDuplicates,
   onWonderTrade,
-  onCreateMarketOrder,
-  onCancelMarketOrder,
-  onClaimMarketOrder,
-  onToggleWishlist,
   onToggleDaycareSlot,
   onSetDaycareDitto,
   onToggleDaycareHelper,
@@ -300,12 +285,6 @@ export function TeamTab({
             <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
               {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
             </span>
-            {(state.tradeMarketOrders ?? []).some((o) => o.completed) && (
-              <span
-                className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.9)]"
-                title="有已成交订单待领取"
-              />
-            )}
           </button>
         </div>
       </div>
@@ -314,10 +293,6 @@ export function TeamTab({
         <WonderTradePanel
           state={state}
           onWonderTrade={onWonderTrade}
-          onCreateMarketOrder={onCreateMarketOrder}
-          onCancelMarketOrder={onCancelMarketOrder}
-          onClaimMarketOrder={onClaimMarketOrder}
-          onToggleWishlist={onToggleWishlist}
         />
       ) : subTab === 'mega' ? (
         <MegaStudioPanel

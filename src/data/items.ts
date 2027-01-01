@@ -219,7 +219,6 @@ export const UPGRADE_ORDER: UpgradeId[] = [
   'shiny_charm',
   'exp_share',
   'battle_speed',
-  'ball_saver',
   'raid_power',
 ];
 

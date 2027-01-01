@@ -32,7 +32,7 @@ export function getMoonPhaseState(now = Date.now()): MoonState {
 
   const bonusParts: string[] = [];
   if (shinyMult > 1) bonusParts.push('闪光概率 1.5×');
-  if (duskBallBoost) bonusParts.push('黑暗球 3.0×');
+  if (duskBallBoost) bonusParts.push('夜间捕获率 +10%');
   const bonusText =
     bonusParts.length > 0
       ? `${def.phaseName} · ${isNight ? '夜晚' : '白昼'}（${bonusParts.join(' · ')}）`

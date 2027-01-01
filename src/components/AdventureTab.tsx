@@ -47,7 +47,6 @@ interface AdventureTabProps {
   onOpenMegaStudio?: () => void;
   onOpenTeamEvolve?: () => void;
   onBuyBerry?: (berryId: BerryId, qty: number) => void;
-  onAbandonPausedShiny?: () => void;
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
   onActivateBerry: (berryId: BerryId, qty?: number) => void;
@@ -284,7 +283,7 @@ export function AdventureTab({
   const nextGymPartyKey = party
     .map(
       (m) =>
-        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.heldItem ?? ''}:${m.shiny ? 1 : 0}`
+        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
     )
     .join('|');
   const nextGymWeather = nextGym ? (state.weatherByRegion[nextGym.regionId] ?? 'clear') : 'clear';

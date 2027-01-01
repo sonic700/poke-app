@@ -3,7 +3,6 @@ import type {
   GameState,
   OwnedPokemon,
   RegionId,
-  TradeMarketOrder,
   WonderTradeRecord,
 } from '../types/game';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
@@ -15,18 +14,8 @@ export const WONDER_TRADE_REGEN_MS = 120_000;
 export const WONDER_TRADE_COIN_COST = 350;
 export const WONDER_TRADE_PREMIUM_COIN_COST = 1200;
 export const WONDER_TRADE_PITY_TARGET = 10;
-export const TRADE_MARKET_MAX_ORDERS = 3;
-export const TRADE_WISHLIST_MAX = 6;
 export const NORMAL_TRADE_COPY_CAP = 1;
 export const SHINY_TRADE_COPY_CAP = 10;
-
-export interface MarketMoodInfo {
-  id: 'quiet' | 'steady' | 'busy' | 'rush';
-  label: string;
-  icon: string;
-  speedMult: number;
-  desc: string;
-}
 
 interface TradePartner {
   name: string;
@@ -118,352 +107,10 @@ function genToRegion(gen: number): RegionId {
   }
 }
 
-export function getTradeMarketMood(now: number = Date.now()): MarketMoodInfo {
-  const hour = new Date(now + 8 * 3600_000).getUTCHours();
-  if (hour === 12 || hour === 13 || (hour >= 19 && hour <= 22)) {
-    return {
-      id: 'rush',
-      label: '交易热潮',
-      icon: '🔥',
-      speedMult: 0.55,
-      desc: '全球训练家爆满，挂单成交速度提升 45%',
-    };
-  }
-  if ((hour >= 9 && hour <= 11) || (hour >= 14 && hour <= 18) || hour === 23) {
-    return {
-      id: 'busy',
-      label: '活跃集市',
-      icon: '⚡',
-      speedMult: 0.75,
-      desc: '交换需求旺盛，挂单等待时间缩短 25%',
-    };
-  }
-  if ((hour >= 6 && hour <= 8) || hour === 0) {
-    return {
-      id: 'steady',
-      label: '平稳流通',
-      icon: '🌤',
-      speedMult: 1.0,
-      desc: '市场供需平衡，按标准时间撮合成交',
-    };
-  }
-  return {
-    id: 'quiet',
-    label: '深夜静谧',
-    icon: '🌙',
-    speedMult: 1.35,
-    desc: '在线训练家较少，挂单等待时间增加 35%',
-  };
-}
-
-export function getSpeciesRarityTier(speciesId: number): 0 | 1 | 2 {
-  const sp = POKEDEX[speciesId];
-  if (!sp) return 0;
-  const bst = sp.stats.reduce((sum, v) => sum + v, 0);
-  if (STARTER_AND_PSEUDO_IDS.has(speciesId) || bst >= 500 || sp.catchRate <= 45) {
-    return 2;
-  }
-  if (bst >= 400 || sp.catchRate <= 90) {
-    return 1;
-  }
-  return 0;
-}
-
-export function getMarketOfferCoinFee(
-  offerSpeciesId: number,
-  wantSpeciesId: number,
-  pool: 'normal' | 'shiny'
-): number {
-  if (pool === 'shiny') return 0;
-  const diff = getSpeciesRarityTier(wantSpeciesId) - getSpeciesRarityTier(offerSpeciesId);
-  return diff >= 2 ? 5000 : diff === 1 ? 2000 : 0;
-}
-
-export function getMarketOfferCost(
-  _offerSpeciesId: number,
-  _wantSpeciesId: number,
-  _pool: 'normal' | 'shiny'
-): number {
-  return 1;
-}
-
-export function createTradeMarketOrder(
-  state: GameState,
-  pool: 'normal' | 'shiny',
-  offerSpeciesId: number,
-  wantSpeciesId: number,
-  rng: () => number = Math.random,
-  now: number = Date.now()
-): GameState {
-  const currentOrders = state.tradeMarketOrders ?? [];
-  if (currentOrders.length >= TRADE_MARKET_MAX_ORDERS) return state;
-  if (offerSpeciesId === wantSpeciesId) return state;
-
-  const offerSp = POKEDEX[offerSpeciesId];
-  const wantSp = POKEDEX[wantSpeciesId];
-  if (!offerSp || !wantSp) return state;
-  if (offerSp.isLegendary || offerSp.isMythical || wantSp.isLegendary || wantSp.isMythical) {
-    return state;
-  }
-
-  const cost = getMarketOfferCost(offerSpeciesId, wantSpeciesId, pool);
-  const coinFee = getMarketOfferCoinFee(offerSpeciesId, wantSpeciesId, pool);
-  if (state.coins < coinFee) return state;
-
-  const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
-  const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
-  const stockMap = pool === 'shiny' ? nextTradeShinyCopies : nextTradeCopies;
-  const available = stockMap[offerSpeciesId] ?? 0;
-  if (available < cost) return state;
-
-  const remaining = available - cost;
-  if (remaining > 0) {
-    stockMap[offerSpeciesId] = remaining;
-  } else {
-    delete stockMap[offerSpeciesId];
-  }
-
-  const partner = TRADE_PARTNERS[Math.floor(rng() * TRADE_PARTNERS.length)] ?? TRADE_PARTNERS[0];
-  const mood = getTradeMarketMood(now);
-  const baseMs = pool === 'shiny' ? 60_000 : 35_000;
-  const durationMs = Math.round(baseMs * mood.speedMult);
-
-  const order: TradeMarketOrder = {
-    id: nextUid('tmo'),
-    pool,
-    offerSpeciesId,
-    offerQty: cost,
-    wantSpeciesId,
-    partnerName: partner.name,
-    partnerRegion: partner.region,
-    createdAt: now,
-    durationMs,
-    elapsedMs: 0,
-    completed: false,
-  };
-
-  const shinyTag = pool === 'shiny' ? '✨' : '';
-  const feeText = coinFee > 0 ? `，差价手续费 ${coinFee.toLocaleString()} 金币` : '';
-  const logText = `📋 已挂出交换单：以【${shinyTag}${offerSp.name}】×${cost} 求购【${shinyTag}${wantSp.name}】${feeText}（预计 ${Math.max(1, Math.round(durationMs / 1000))} 秒后由 ${partner.name} 成交）`;
-
-  return {
-    ...state,
-    coins: state.coins - coinFee,
-    tradeCopies: nextTradeCopies,
-    tradeShinyCopies: nextTradeShinyCopies,
-    tradeMarketOrders: [...currentOrders, order],
-    logs: pushLog(state.logs, 'system', logText, now),
-  };
-}
-
-export function cancelTradeMarketOrder(
-  state: GameState,
-  orderId: string,
-  now: number = Date.now()
-): GameState {
-  const currentOrders = state.tradeMarketOrders ?? [];
-  const order = currentOrders.find((o) => o.id === orderId && !o.completed);
-  if (!order) return state;
-
-  const nextOrders = currentOrders.filter((o) => o.id !== orderId);
-  const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
-  const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
-  const targetMap = order.pool === 'shiny' ? nextTradeShinyCopies : nextTradeCopies;
-  targetMap[order.offerSpeciesId] = (targetMap[order.offerSpeciesId] ?? 0) + order.offerQty;
-
-  const offerName = POKEDEX[order.offerSpeciesId]?.name ?? `#${order.offerSpeciesId}`;
-  const shinyTag = order.pool === 'shiny' ? '✨' : '';
-  const logText = `↩ 已取消交换挂单，全额退还【${shinyTag}${offerName}】多余体×${order.offerQty}！`;
-
-  return {
-    ...state,
-    tradeCopies: nextTradeCopies,
-    tradeShinyCopies: nextTradeShinyCopies,
-    tradeMarketOrders: nextOrders,
-    logs: pushLog(state.logs, 'system', logText, now),
-  };
-}
-
-export function tickTradeMarketOrders(
-  state: GameState,
-  dtMs: number,
-  now: number = Date.now()
-): GameState {
-  const orders = state.tradeMarketOrders;
-  if (!orders || orders.length === 0 || !Number.isFinite(dtMs) || dtMs <= 0) {
-    return state;
-  }
-  if (!orders.some((o) => !o.completed)) {
-    return state;
-  }
-
-  let changed = false;
-  let nextLogs = state.logs;
-  const nextOrders = orders.map((order) => {
-    if (order.completed) return order;
-    changed = true;
-    const nextElapsed = Math.min(order.durationMs, order.elapsedMs + dtMs);
-    const nowCompleted = nextElapsed >= order.durationMs;
-    if (nowCompleted) {
-      const wantName = POKEDEX[order.wantSpeciesId]?.name ?? `#${order.wantSpeciesId}`;
-      const shinyTag = order.pool === 'shiny' ? '✨' : '';
-      nextLogs = pushLog(
-        nextLogs,
-        order.pool === 'shiny' ? 'shiny' : 'system',
-        `🤝 市场成交！【${order.partnerName}】已接受你的交换，可前往领取【${shinyTag}${wantName}】！`,
-        now
-      );
-    }
-    return {
-      ...order,
-      elapsedMs: nextElapsed,
-      completed: nowCompleted,
-    };
-  });
-
-  if (!changed) return state;
-
-  return {
-    ...state,
-    tradeMarketOrders: nextOrders,
-    logs: nextLogs,
-  };
-}
-
-export function claimTradeMarketOrder(
-  state: GameState,
-  orderId: string,
-  rng: () => number = Math.random,
-  now: number = Date.now()
-): { state: GameState; speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null {
-  const currentOrders = state.tradeMarketOrders ?? [];
-  const order = currentOrders.find((o) => o.id === orderId && o.completed);
-  if (!order) return null;
-
-  const wantSp = POKEDEX[order.wantSpeciesId];
-  if (!wantSp) return null;
-
-  const nextOrders = currentOrders.filter((o) => o.id !== orderId);
-  const receivedShiny = order.pool === 'shiny';
-  const incomingIvs = rollIvs(receivedShiny ? 3 : 2, rng);
-  const incomingNature = rollNature(rng);
-  const cap = getCurrentLevelCap(state);
-  const receivedLevel = Math.max(5, Math.min(cap, 20));
-
-  const nextCollection = [...state.collection];
-  const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
-  const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
-  const existingIdx = nextCollection.findIndex((p) => p.speciesId === order.wantSpeciesId);
-  const wasNewDex = !state.pokedex[order.wantSpeciesId]?.caught;
-  let wasFusion = false;
-
-  if (existingIdx >= 0) {
-    const existing = nextCollection[existingIdx];
-    if (!wantSp.isLegendary && !wantSp.isMythical) {
-      if (existing.stars >= 10) {
-        nextTradeCopies[order.wantSpeciesId] = Math.min(
-          NORMAL_TRADE_COPY_CAP,
-          (nextTradeCopies[order.wantSpeciesId] ?? 0) + 1
-        );
-      }
-      if (receivedShiny && existing.shiny) {
-        nextTradeShinyCopies[order.wantSpeciesId] = Math.min(
-          SHINY_TRADE_COPY_CAP,
-          (nextTradeShinyCopies[order.wantSpeciesId] ?? 0) + 1
-        );
-      }
-    }
-    nextCollection[existingIdx] = {
-      ...existing,
-      stars: Math.min(10, existing.stars + 1),
-      shiny: existing.shiny || receivedShiny,
-      level: Math.max(existing.level, receivedLevel),
-      locked: existing.locked || receivedShiny,
-      ivs: mergeIvs(existing.ivs, incomingIvs),
-    };
-    wasFusion = true;
-  } else {
-    const receivedMon: OwnedPokemon = {
-      uid: nextUid('mkt'),
-      speciesId: order.wantSpeciesId,
-      level: receivedLevel,
-      exp: 0,
-      shiny: receivedShiny,
-      stars: 1,
-      megaId: null,
-      supremeRank: 0,
-      caughtAt: now,
-      caughtRegion: genToRegion(wantSp.gen),
-      locked: receivedShiny,
-      nature: incomingNature,
-      ivs: incomingIvs,
-      evs: [0, 0, 0, 0, 0, 0],
-    };
-    nextCollection.push(receivedMon);
-  }
-
-  const prevDex = state.pokedex[order.wantSpeciesId];
-  const nextPokedex = {
-    ...state.pokedex,
-    [order.wantSpeciesId]: {
-      seen: true,
-      caught: true,
-      shinyCaught: Boolean(prevDex?.shinyCaught || receivedShiny),
-      count: (prevDex?.count ?? 0) + 1,
-    },
-  };
-
-  const tagText = [
-    receivedShiny ? '✨闪光' : '',
-    wasNewDex ? '新图鉴' : wasFusion ? '融合升★' : '',
-  ]
-    .filter(Boolean)
-    .join('·');
-  const logText = `🎁 已领取市场交换【${receivedShiny ? '✨' : ''}${wantSp.name}】Lv.${receivedLevel}（来自 ${order.partnerRegion}·${order.partnerName}${tagText ? ` · ${tagText}` : ''}）！`;
-
-  return {
-    speciesId: order.wantSpeciesId,
-    shiny: receivedShiny,
-    wasNewDex,
-    wasFusion,
-    state: {
-      ...state,
-      tradeMarketOrders: nextOrders,
-      tradeCopies: nextTradeCopies,
-      tradeShinyCopies: nextTradeShinyCopies,
-      collection: nextCollection,
-      pokedex: nextPokedex,
-      stats: {
-        ...state.stats,
-        totalShinies: state.stats.totalShinies + (receivedShiny ? 1 : 0),
-        totalWonderTrades: (state.stats.totalWonderTrades ?? 0) + 1,
-      },
-      logs: pushLog(state.logs, receivedShiny ? 'shiny' : 'system', logText, now),
-    },
-  };
-}
-
-export function toggleTradeWishlist(state: GameState, speciesId: number): GameState {
-  const cur = state.tradeWishlist ?? [];
-  if (cur.includes(speciesId)) {
-    return {
-      ...state,
-      tradeWishlist: cur.filter((id) => id !== speciesId),
-    };
-  }
-  const sp = POKEDEX[speciesId];
-  if (!sp || sp.isLegendary || sp.isMythical || cur.length >= TRADE_WISHLIST_MAX) {
-    return state;
-  }
-  return {
-    ...state,
-    tradeWishlist: [...cur, speciesId],
-  };
-}
-
 export function canWonderTradePokemon(
   state: GameState,
-  uid: string
+  uid: string,
+  useShinySpare = false
 ): { ok: boolean; reason?: string } {
   if (state.collection.length <= 1) {
     return { ok: false, reason: '至少需要保留 1 只宝可梦' };
@@ -485,10 +132,17 @@ export function canWonderTradePokemon(
   if (mon.locked) {
     return { ok: false, reason: '已锁定的宝可梦受保护，请先解锁' };
   }
-  if ((state.tradeCopies?.[mon.speciesId] ?? 0) < 1) {
+  if (useShinySpare) {
+    if ((state.tradeShinyCopies?.[mon.speciesId] ?? 0) < 1) {
+      return {
+        ok: false,
+        reason: '该宝可梦暂无闪光多余体',
+      };
+    }
+  } else if ((state.tradeCopies?.[mon.speciesId] ?? 0) < 1) {
     return {
       ok: false,
-      reason: '该宝可梦暂无可交易多余体（★10满星后重复捕获/孵蛋自动存入多余体，绝不扣本体星级）',
+      reason: '该宝可梦暂无普通多余体（★10满星后重复捕获自动存1只，绝不扣本体星级）',
     };
   }
   return { ok: true };
@@ -499,9 +153,10 @@ export function performWonderTrade(
   uid: string,
   tier: 'normal' | 'premium',
   rng: () => number = Math.random,
-  now: number = Date.now()
+  now: number = Date.now(),
+  useShinySpare = false
 ): { state: GameState; record: WonderTradeRecord } | null {
-  const check = canWonderTradePokemon(state, uid);
+  const check = canWonderTradePokemon(state, uid, useShinySpare);
   if (!check.ok) return null;
 
   const sentMon = state.collection.find((p) => p.uid === uid);
@@ -511,7 +166,6 @@ export function performWonderTrade(
 
   // Handle payment
   let nextCharges = state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES;
-  let nextRaidTickets = state.raidTickets;
   let nextCoins = state.coins;
   if (tier === 'normal') {
     if (nextCharges > 0) {
@@ -522,9 +176,7 @@ export function performWonderTrade(
       return null;
     }
   } else {
-    if (nextRaidTickets > 0) {
-      nextRaidTickets -= 1;
-    } else if (nextCoins >= WONDER_TRADE_PREMIUM_COIN_COST) {
+    if (nextCoins >= WONDER_TRADE_PREMIUM_COIN_COST) {
       nextCoins -= WONDER_TRADE_PREMIUM_COIN_COST;
     } else {
       return null;
@@ -571,7 +223,7 @@ export function performWonderTrade(
         ? topRareNonLegendary
         : nonLegendary.map((sp) => sp.id);
 
-  if (isPity || tier === 'premium' || sentMon.shiny || sentIsLegendary) {
+  if (isPity || tier === 'premium' || sentMon.shiny || sentIsLegendary || useShinySpare) {
     if (rarerTopIntersect.length > 0) {
       chosenPool = rarerTopIntersect;
     } else if (topRareNonLegendary.length > 0) {
@@ -581,7 +233,7 @@ export function performWonderTrade(
 
   const receivedSpeciesId = pickWeightedSpecies(chosenPool, state.pokedex, rng);
   const receivedSp = POKEDEX[receivedSpeciesId];
-  const receivedShiny = rng() < shinyChance;
+  const receivedShiny = useShinySpare ? true : rng() < shinyChance;
   const incomingIvs = rollIvs(
     receivedShiny || isPity || tier === 'premium' ? 3 : 2,
     rng
@@ -597,11 +249,20 @@ export function performWonderTrade(
   // Consume 1 real overflow trade copy (main Pokémon stays intact — NO star deduction!)
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
   const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
-  const remSentCopies = (nextTradeCopies[sentMon.speciesId] ?? 0) - 1;
-  if (remSentCopies > 0) {
-    nextTradeCopies[sentMon.speciesId] = remSentCopies;
+  if (useShinySpare) {
+    const remShinyCopies = (nextTradeShinyCopies[sentMon.speciesId] ?? 0) - 1;
+    if (remShinyCopies > 0) {
+      nextTradeShinyCopies[sentMon.speciesId] = remShinyCopies;
+    } else {
+      delete nextTradeShinyCopies[sentMon.speciesId];
+    }
   } else {
-    delete nextTradeCopies[sentMon.speciesId];
+    const remSentCopies = (nextTradeCopies[sentMon.speciesId] ?? 0) - 1;
+    if (remSentCopies > 0) {
+      nextTradeCopies[sentMon.speciesId] = remSentCopies;
+    } else {
+      delete nextTradeCopies[sentMon.speciesId];
+    }
   }
 
   const nextCollection = [...state.collection];
@@ -671,7 +332,7 @@ export function performWonderTrade(
     id: nextUid('wtr'),
     ts: now,
     sentSpeciesId: sentMon.speciesId,
-    sentShiny: sentMon.shiny,
+    sentShiny: useShinySpare || sentMon.shiny,
     sentLevel: sentMon.level,
     receivedSpeciesId,
     receivedShiny,
@@ -691,7 +352,8 @@ export function performWonderTrade(
     .filter(Boolean)
     .join('·');
   const logKind = receivedShiny ? 'shiny' : 'system';
-  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】多余体×1（保留本体 ★${sentMon.stars}），换回【${
+  const spareLabel = useShinySpare ? '闪光多余体×1' : '多余体×1';
+  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】${spareLabel}（保留本体 ★${sentMon.stars}），换回【${
     receivedShiny ? '✨' : ''
   }${receivedSp.name}】Lv.${receivedLevel}${tagText ? `（${tagText}）` : ''} +${bonusStardust}星尘！`;
 
@@ -700,7 +362,6 @@ export function performWonderTrade(
     state: {
       ...state,
       coins: nextCoins,
-      raidTickets: nextRaidTickets,
       stardust: state.stardust + bonusStardust,
       wonderTradeCharges: nextCharges,
       wonderTradePity: isPity ? 0 : nextPity,

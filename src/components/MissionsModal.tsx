@@ -40,9 +40,6 @@ function getRewardBadgeStyle(token: string): string {
   if (token.includes('星尘') || token.includes('✨')) {
     return 'bg-fuchsia-500/20 border-fuchsia-400/45 text-fuchsia-200';
   }
-  if (token.includes('团战券') || token.includes('🎫')) {
-    return 'bg-rose-500/20 border-rose-400/45 text-rose-200';
-  }
   if (token.includes('星桃果') || token.includes('⭐') || token.includes('果')) {
     return 'bg-yellow-500/20 border-yellow-400/45 text-yellow-200';
   }

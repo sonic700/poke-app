@@ -31,7 +31,6 @@ import type {
   BerryId,
   CelebrityGiftKind,
   GameState,
-  HeldItemId,
   RaidJumpTarget,
   RegionId,
   UpgradeId,
@@ -60,7 +59,6 @@ interface ShopDexTabProps {
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
-  onBuyHeldItem?: (itemId: HeldItemId) => void;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
@@ -289,7 +287,7 @@ export function ShopDexTab({
 
           {/* Berries */}
           <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-emerald-200 mb-2">🍓 狙击树果与道具</div>
+            <div className="text-xs font-black text-emerald-200 mb-2">🍓 狙击树果</div>
             <div className="flex flex-col gap-1.5">
               {BERRY_ORDER.map((bid) => {
                 const b = BERRIES[bid];
