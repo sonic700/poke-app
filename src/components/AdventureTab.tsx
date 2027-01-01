@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
-import { BALLS, BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
+import { BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
 import { LEGENDARY_RAIDS } from '../data/raids';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
@@ -29,10 +29,11 @@ import {
   expForLevel,
   getCurrentLevelCap,
   getNextUndefeatedGym,
+  getRegionBadges,
   getRouteMasteryBonus,
   RAID_TIER_CONFIG,
 } from '../engine/stats';
-import type { BallId, BerryId, FarmLoopRaid, GameState } from '../types/game';
+import type { BerryId, FarmLoopRaid, GameState, PokemonType } from '../types/game';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
@@ -44,17 +45,19 @@ interface AdventureTabProps {
   onOpenWonderTrade?: () => void;
   onOpenMegaStudio?: () => void;
   onOpenTeamEvolve?: () => void;
-  onToggleAutoBuyBalls?: () => void;
   onBuyBerry?: (berryId: BerryId, qty: number) => void;
-  onBuyBall?: (ballId: BallId, qty: number) => void;
   onAbandonPausedShiny?: () => void;
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
-  onActivateBerry: (berryId: BerryId) => void;
-  onSetPreferredBall: (ballId: BallId) => void;
+  onActivateBerry: (berryId: BerryId, qty?: number) => void;
+  onToggleAutoRefillBerry?: () => void;
+  canClaimJirachiWish?: boolean;
+  onClaimJirachiWish?: () => void;
   onToggleSpeed: () => void;
   onOpenMap: () => void;
   onOpenRaids: () => void;
+  onTravelRoute?: (routeId: string) => void;
+  onDismissVictoryPhase?: () => void;
   onSetHuntingTarget?: (speciesId: number | null) => void;
   onResetTelemetry?: () => void;
   onOpenCelebrityDex?: () => void;
@@ -82,6 +85,112 @@ function formatCompactRate(n: number): string {
   return n >= 10_000 ? `${(n / 10_000).toFixed(1)}万` : n.toLocaleString();
 }
 
+function MoveVfxOverlay({
+  moveType,
+  damage,
+  eff,
+}: {
+  moveType?: PokemonType;
+  damage?: number;
+  eff?: number;
+}) {
+  const color = (moveType ? TYPE_META[moveType]?.color : undefined) ?? '#f8fafc';
+  const isElectric = moveType === 'electric';
+  const isBurstRing =
+    moveType === 'fire' ||
+    moveType === 'dragon' ||
+    moveType === 'fairy' ||
+    moveType === 'psychic';
+  const isRingOnly =
+    moveType === 'water' ||
+    moveType === 'ice' ||
+    moveType === 'grass' ||
+    moveType === 'poison';
+  const effVal = eff ?? 1;
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-visible">
+      {isElectric ? (
+        <svg
+          viewBox="0 0 64 64"
+          className="w-16 h-16 vfx-bolt"
+          style={{ filter: `drop-shadow(0 0 10px ${color})` }}
+        >
+          <polygon
+            points="38,2 14,34 30,34 22,62 50,26 34,26"
+            fill={color}
+            stroke="#fef9c3"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : isBurstRing ? (
+        <>
+          <div
+            className="w-14 h-14 rounded-full vfx-burst"
+            style={{
+              background: `radial-gradient(circle, #ffffff 0%, ${color} 44%, transparent 74%)`,
+              boxShadow: `0 0 22px ${color}`,
+            }}
+          />
+          <div
+            className="absolute w-12 h-12 rounded-full border-[3px] vfx-ring"
+            style={{ borderColor: color, boxShadow: `0 0 12px ${color}` }}
+          />
+        </>
+      ) : isRingOnly ? (
+        <div
+          className="w-12 h-12 rounded-full border-[3.5px] vfx-ring"
+          style={{
+            borderColor: color,
+            boxShadow: `0 0 14px ${color}, inset 0 0 10px ${color}80`,
+          }}
+        />
+      ) : (
+        <svg
+          viewBox="0 0 64 64"
+          className="w-16 h-16 vfx-slash"
+          style={{ filter: `drop-shadow(0 0 8px ${color})` }}
+        >
+          <path d="M10 12 L54 52" stroke={color} strokeWidth="5" strokeLinecap="round" />
+          <path d="M10 12 L54 52" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
+          <path d="M52 14 L12 52" stroke={color} strokeWidth="4" strokeLinecap="round" />
+          <path d="M52 14 L12 52" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      )}
+      {typeof damage === 'number' && damage > 0 && (
+        <div className="absolute -top-1 left-1/2 vfx-float-dmg flex flex-col items-center whitespace-nowrap">
+          <span
+            className="text-sm font-black tabular-nums leading-none"
+            style={{
+              color: effVal >= 1.5 ? '#fde047' : effVal <= 0.5 ? '#cbd5e1' : '#ffffff',
+              textShadow: '0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)',
+            }}
+          >
+            -{damage}
+          </span>
+          {effVal >= 1.5 && (
+            <span
+              className="text-[9px] font-black text-amber-300 leading-tight mt-0.5"
+              style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}
+            >
+              效果拔群!
+            </span>
+          )}
+          {effVal <= 0.5 && (
+            <span
+              className="text-[9px] font-bold text-slate-300 leading-tight mt-0.5"
+              style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}
+            >
+              微弱
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdventureTab({
   state,
   claimableMissionsCount = 0,
@@ -90,17 +199,18 @@ export function AdventureTab({
   onOpenWonderTrade,
   onOpenMegaStudio,
   onOpenTeamEvolve,
-  onToggleAutoBuyBalls,
   onBuyBerry,
-  onBuyBall,
-  onAbandonPausedShiny,
   onChallengeGym,
   onAutoCounterTeam,
   onActivateBerry,
-  onSetPreferredBall,
+  onToggleAutoRefillBerry,
+  canClaimJirachiWish,
+  onClaimJirachiWish,
   onToggleSpeed,
   onOpenMap,
   onOpenRaids,
+  onTravelRoute,
+  onDismissVictoryPhase,
   onSetHuntingTarget,
   onResetTelemetry,
   onOpenCelebrityDex,
@@ -116,6 +226,8 @@ export function AdventureTab({
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
   const [huntPickerOpen, setHuntPickerOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const [routePickerOpen, setRoutePickerOpen] = useState(false);
+  const [logsExpanded, setLogsExpanded] = useState(false);
   const [showcaseTapIdx, setShowcaseTapIdx] = useState(0);
   const [failedShowcaseSrc, setFailedShowcaseSrc] = useState<string | null>(null);
   const [failedLeaderSrc, setFailedLeaderSrc] = useState<string | null>(null);
@@ -158,6 +270,8 @@ export function AdventureTab({
   const routeMastery = getRouteMasteryBonus(state);
   const isRouteMastered = routeMastery.masteredRouteIds.includes(route.id);
   const region = REGION_MAP[state.activeRegionId];
+  const regionBadges = getRegionBadges(state, state.activeRegionId);
+  const unlockedRegionRoutes = region.routes.filter((r) => regionBadges >= r.requiredBadges);
   const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
   const weatherMeta = WEATHER_META[weather];
   const weatherMinLeft = Math.max(1, Math.ceil((state.weatherTimerMs ?? 1_800_000) / 60_000));
@@ -191,12 +305,8 @@ export function AdventureTab({
       : 100;
 
   const isEnemyUncaught = enemy ? !state.pokedex[enemy.speciesId]?.caught : false;
-  const estBallId: BallId =
-    state.autoCatch.preferredBall !== 'poke' && (state.balls[state.autoCatch.preferredBall] ?? 0) > 0
-      ? state.autoCatch.preferredBall
-      : 'poke';
   const estCatchPct = enemy
-    ? computeCaptureChancePct(state, enemy.speciesId, estBallId, {
+    ? computeCaptureChancePct(state, enemy.speciesId, 'poke', {
         isRaid: battle?.kind === 'raid_legendary',
         weather,
         shiny: enemy.shiny,
@@ -293,19 +403,30 @@ export function AdventureTab({
   const supremeCount = state.collection.filter((m) => (m.supremeRank ?? 0) > 0).length;
 
   return (
-    <div className="flex flex-col gap-2.5 p-3 pb-4">
+    <div className="flex flex-col gap-1.5 p-2.5 pb-3">
       {/* 1. Location + Weather + Speed Strip */}
       <section className="poke-card rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
-            onClick={onOpenMap}
-            className="min-w-0 flex-1 flex items-center gap-1.5 text-xs font-extrabold text-slate-100 text-left"
+            onClick={() => {
+              if (onTravelRoute) {
+                setRoutePickerOpen((v) => !v);
+              } else {
+                onOpenMap();
+              }
+            }}
+            className="min-w-0 flex-1 flex items-center gap-1 text-xs font-extrabold text-slate-100 text-left active:scale-[0.99]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: region.accent }} />
             <span className="truncate">
               {region.name} · {route.name}
             </span>
+            {onTravelRoute && (
+              <span className="text-[10px] text-slate-400 shrink-0 leading-none">
+                {routePickerOpen ? '▴' : '▾'}
+              </span>
+            )}
             {isRouteMastered && (
               <span className="px-1.5 py-[0.5px] rounded-full bg-amber-400/22 border border-amber-300/70 text-[8.5px] font-black text-amber-200 shrink-0 whitespace-nowrap">
                 ⭐制霸
@@ -357,6 +478,66 @@ export function AdventureTab({
           <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
           <span className="text-amber-300">✨{shinyPct}%</span>
         </button>
+
+        {routePickerOpen && onTravelRoute && (
+          <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2 text-[9.5px]">
+              <span className="font-black text-slate-200">
+                {`🗺 ${region.name} 已解锁路线（${unlockedRegionRoutes.length}/${region.routes.length}）`}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRoutePickerOpen(false);
+                  onOpenMap();
+                }}
+                className="px-1.5 py-0.5 rounded-md bg-white/8 border border-white/12 text-[9px] font-bold text-sky-200 active:scale-95"
+              >
+                切换地区 →
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto poke-scroll">
+              {unlockedRegionRoutes.map((r) => {
+                const isActive = r.id === state.activeRouteId;
+                const rWeatherSpawns = r.weatherSpawns?.[weather] ?? [];
+                const uniqueSpecies = Array.from(
+                  new Set([...r.spawns, ...r.rareSpawns, ...rWeatherSpawns])
+                );
+                const uncaughtCount = uniqueSpecies.filter(
+                  (sid) => !state.pokedex[sid]?.caught
+                ).length;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      onTravelRoute(r.id);
+                      setRoutePickerOpen(false);
+                    }}
+                    className={`px-2 py-1.5 rounded-xl border text-left flex flex-col gap-0.5 transition active:scale-[0.98] ${
+                      isActive
+                        ? 'bg-amber-400/20 border-amber-300/75 text-amber-100'
+                        : 'bg-black/35 border-white/10 text-slate-200 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-extrabold truncate">{r.name}</span>
+                      {uncaughtCount > 0 && (
+                        <span className="px-1 py-[0.5px] rounded bg-sky-500/25 border border-sky-400/50 text-[8px] font-black text-sky-200 tabular-nums shrink-0">
+                          {uncaughtCount}未抓
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-[8.5px] text-slate-400 tabular-nums">
+                      <span>{`Lv.${r.minLevel}~${r.maxLevel}`}</span>
+                      {isActive && <span className="text-amber-300 font-black">当前</span>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 1b. Live Farming Efficiency, Shiny Dex Aura & Quick Shortcuts */}
@@ -500,6 +681,21 @@ export function AdventureTab({
         </button>
       )}
 
+      {/* 1d. Jirachi Daily Wish Floating CTA */}
+      {canClaimJirachiWish && (
+        <button
+          type="button"
+          onClick={() => onClaimJirachiWish?.()}
+          className="w-full min-h-[38px] rounded-2xl px-3 py-2 border border-amber-300/85 text-[11.5px] font-black text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.42)] flex items-center justify-center gap-1.5 active:scale-[0.98] transition jirachi-shimmer"
+          style={{
+            backgroundImage:
+              'linear-gradient(95deg, #f59e0b 0%, #fde047 32%, #fef9c3 50%, #fbbf24 72%, #f59e0b 100%)',
+          }}
+        >
+          <span>🌠 基拉祈飞过天空！点击实现今日心愿 ✨</span>
+        </button>
+      )}
+
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">
         <BattleStageBackdrop
@@ -511,7 +707,7 @@ export function AdventureTab({
         <div className="relative z-10">
         {/* Stage Header */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
-          <div className="flex items-center gap-1 min-w-0">
+          <div className="flex items-center gap-1 min-w-0 flex-wrap">
             <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 font-bold text-slate-200 truncate">
               {battle?.kind === 'wild'
                 ? `🌿 野外自动巡逻`
@@ -519,6 +715,11 @@ export function AdventureTab({
                   ? `🏆 ${battle.title} (${(battle.enemyIndex ?? 0) + 1}/${battle.enemyQueue.length})`
                   : `🔥 ${battle?.title}`}
             </span>
+            {battle?.isHorde && (
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/24 border border-emerald-300/65 text-emerald-100 text-[9px] font-black shrink-0 tabular-nums">
+                {`🌿 群战波次 ${(battle.enemyIndex ?? 0) + 1}/${battle.enemyQueue.length}`}
+              </span>
+            )}
             {battle?.kind === 'raid_legendary' && (battle.raidTier ?? 0) > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-full border text-[9px] font-black shrink-0 ${
@@ -848,6 +1049,16 @@ export function AdventureTab({
                   />
                 </div>
               )}
+              {!battle?.capturePhase &&
+                battle?.lastMoveSeq !== undefined &&
+                battle.lastMoveTarget === 'enemy' && (
+                  <MoveVfxOverlay
+                    key={battle.lastMoveSeq}
+                    moveType={battle.lastMoveType}
+                    damage={battle.lastMoveDamage}
+                    eff={battle.lastMoveEff}
+                  />
+                )}
             </div>
           </div>
         )}
@@ -900,6 +1111,14 @@ export function AdventureTab({
                   flip
                 />
               </div>
+              {battle?.lastMoveSeq !== undefined && battle.lastMoveTarget === 'player' && (
+                <MoveVfxOverlay
+                  key={battle.lastMoveSeq}
+                  moveType={battle.lastMoveType}
+                  damage={battle.lastMoveDamage}
+                  eff={battle.lastMoveEff}
+                />
+              )}
             </div>
 
             <div className="min-w-0 flex-1 bg-black/45 border border-white/10 rounded-xl p-2">
@@ -1031,38 +1250,49 @@ export function AdventureTab({
           })}
         </div>
         </div>
-      </section>
 
-      {/* 2b. Shiny Out-of-Balls Rescue Banner */}
-      {battle?.pausedForShiny && enemy && (
-        <section className="rounded-2xl p-2.5 bg-gradient-to-r from-amber-950/90 via-yellow-950/80 to-amber-950/90 border border-amber-300/80 shadow-[0_0_20px_rgba(251,191,36,0.28)]">
-          <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>已为你留住野生【闪光 {enemy.name}】！精灵球不足，战斗已暂停</span>
-          </div>
-          <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-            {onBuyBall && (
-              <button
-                type="button"
-                disabled={state.coins < 420}
-                onClick={() => onBuyBall('ultra', 1)}
-                className="px-2.5 py-1.5 rounded-xl bg-sky-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-95"
-              >
-                买高级球立刻抓(420金)
-              </button>
-            )}
-            {onAbandonPausedShiny && (
-              <button
-                type="button"
-                onClick={onAbandonPausedShiny}
-                className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10.5px] font-bold active:scale-95"
-              >
-                放弃继续刷
-              </button>
-            )}
-          </div>
-        </section>
-      )}
+        {/* Victory Celebration Overlay */}
+        {battle?.victoryPhase && (() => {
+          const vp = battle.victoryPhase;
+          const secsLeft = Math.max(1, Math.ceil(vp.timerMs / 1000));
+          return (
+            <div className="absolute inset-0 z-30 flex items-center justify-center p-3 bg-slate-950/72 backdrop-blur-[2px]">
+              <div className="w-full max-w-[320px] rounded-2xl border border-amber-300/75 bg-gradient-to-b from-[#2b200d]/95 via-[#17202b]/95 to-[#0f241f]/95 p-3.5 text-center shadow-[0_0_28px_rgba(251,191,36,0.32)]">
+                <div className="text-sm font-black text-amber-200 leading-snug">
+                  {vp.title}
+                </div>
+                <div className="mt-1 text-[10.5px] font-bold text-slate-100 leading-snug">
+                  {vp.subtitle}
+                </div>
+                <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-200 tabular-nums">
+                  {vp.rewardLine}
+                </div>
+                <div className="mt-2 text-[9.5px] font-bold text-amber-100/80 tabular-nums">
+                  {`${secsLeft}s 后返回野外`}
+                </div>
+                <div className="mt-2.5 flex items-center justify-center gap-2">
+                  {vp.nextGymId && (
+                    <button
+                      type="button"
+                      onClick={() => onChallengeGym(vp.nextGymId!)}
+                      className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-[10.5px] font-black whitespace-nowrap active:scale-95"
+                    >
+                      ⚔️ 挑战下一道馆
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDismissVictoryPhase?.()}
+                    className={`${vp.nextGymId ? 'flex-1' : 'w-full'} py-2 px-2.5 rounded-xl bg-emerald-500/25 border border-emerald-400/60 text-emerald-100 text-[10.5px] font-black whitespace-nowrap active:scale-95`}
+                  >
+                    继续野外巡逻
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </section>
 
       {/* 3. Next Gym / League Progression Banner (Level Cap Gate!) */}
       {nextGym && (
@@ -1203,97 +1433,99 @@ export function AdventureTab({
         </section>
       )}
 
-      {/* 4. Quick Ball & Berry Bar */}
+      {/* 4. Streamlined Auto-Throw & Multi-Berry Bar */}
       <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-1 text-[10px]">
-          <span className="font-bold text-slate-200 flex items-center gap-1">
-            <Zap className="w-3 h-3 text-amber-300" />
-            免费无限自动投球（可选进阶球）
+        <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px]">
+          <span className="font-bold text-slate-100 flex items-center gap-1 tabular-nums">
+            <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+            {`🔴 全自动免费投球 · 🔮大师球 ×${state.balls.master ?? 0}`}
           </span>
-          <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1 shrink-0">
             {onToggleAutoDexCruise && (
               <button
                 type="button"
                 onClick={onToggleAutoDexCruise}
                 title="自动图鉴巡航：自动前往未收录宝可梦出没的路线"
-                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
+                className={`px-2 py-1 min-h-[30px] rounded-lg border text-[9.5px] font-black active:scale-95 whitespace-nowrap ${
                   state.autoCatch.autoDexCruise
                     ? 'bg-amber-400/22 border-amber-300/65 text-amber-100'
-                    : 'bg-slate-800/80 border-white/15 text-slate-400'
+                    : 'bg-slate-800/80 border-white/15 text-slate-300'
                 }`}
               >
                 {`🧭巡航:${state.autoCatch.autoDexCruise ? '开' : '关'}`}
               </button>
             )}
-            {onToggleAutoBuyBalls && (
+            {onToggleAutoRefillBerry && (
               <button
                 type="button"
-                onClick={onToggleAutoBuyBalls}
-                className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black active:scale-95 ${
-                  state.autoCatch.autoBuyBalls
-                    ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
-                    : 'bg-slate-800/80 border-white/15 text-slate-400'
+                onClick={onToggleAutoRefillBerry}
+                title="当前树果耗尽时，自动续吃背包内同类树果"
+                className={`px-2 py-1 min-h-[30px] rounded-lg border text-[9.5px] font-black active:scale-95 whitespace-nowrap ${
+                  state.autoRefillBerry
+                    ? 'bg-emerald-500/22 border-emerald-400/60 text-emerald-100'
+                    : 'bg-slate-800/80 border-white/15 text-slate-300'
                 }`}
               >
-                进阶球补购:{state.autoCatch.autoBuyBalls ? '开' : '关'}
+                {`🔁自动续吃:${state.autoRefillBerry ? '开' : '关'}`}
               </button>
             )}
-            <span className="text-[9px] text-slate-400">
-              稀有:{BALLS[state.autoCatch.rareBall].name}({state.balls[state.autoCatch.rareBall]})
-            </span>
           </div>
         </div>
-        <div className="grid grid-cols-5 gap-1">
-          {(['poke', 'great', 'ultra', 'dusk', 'timer'] as BallId[]).map((bid) => {
-            const active = state.autoCatch.preferredBall === bid;
-            const qty = state.balls[bid] ?? 0;
-            const isFreePoke = bid === 'poke';
-            return (
-              <button
-                key={bid}
-                type="button"
-                onClick={() => onSetPreferredBall(bid)}
-                className={`py-1 px-1 rounded-xl border flex flex-col items-center gap-0.5 transition active:scale-95 ${
-                  active
-                    ? 'bg-amber-400/20 border-amber-400/70 text-amber-100'
-                    : 'bg-black/30 border-white/8 text-slate-300'
-                }`}
-              >
-                <PokeballIcon ballId={bid} size={18} />
-                <span className="text-[8.5px] font-bold leading-none">{BALLS[bid].name.replace('球', '')}</span>
-                {isFreePoke ? (
-                  <span className="text-[8.5px] tabular-nums text-emerald-300 font-black leading-none">∞免费</span>
-                ) : (
-                  <span className="text-[8.5px] tabular-nums text-slate-400 leading-none">{qty}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
 
-        {/* Quick Berries Header & Effects Guide */}
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8 text-[9.5px]">
+        {/* Active Berry Row + Inline Stack Buttons */}
+        <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1.5 border-t border-white/8 text-[9.5px]">
           <span className="text-emerald-200 font-bold truncate">
             {state.activeBerry && state.activeBerryRemaining > 0
-              ? `生效中：${BERRIES[state.activeBerry].icon}${BERRIES[state.activeBerry].name}(剩${state.activeBerryRemaining}场)`
-              : '🍓 快捷树果（点击使用或查作用）'}
+              ? `生效中：${BERRIES[state.activeBerry].icon}${BERRIES[state.activeBerry].name}（剩 ${state.activeBerryRemaining} 场）`
+              : '🍓 快捷树果（点击叠吃或查作用）'}
           </span>
-          <button
-            type="button"
-            onClick={() => setBerryGuideOpen((v) => !v)}
-            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black flex items-center gap-0.5 shrink-0 active:scale-95 ${
-              berryGuideOpen
-                ? 'bg-amber-400/25 border-amber-400/65 text-amber-100'
-                : 'bg-white/6 border-white/12 text-slate-200'
-            }`}
-          >
-            <BookOpen className="w-2.5 h-2.5" />
-            {berryGuideOpen ? '收起说明' : '果实作用说明'}
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {state.activeBerry && (state.berries[state.activeBerry] ?? 0) > 0 && (() => {
+              const bid = state.activeBerry;
+              const stock = state.berries[bid] ?? 0;
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onActivateBerry(bid, 1)}
+                    className="px-2 py-1 min-h-[30px] rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] font-black text-emerald-200 active:scale-95"
+                  >
+                    +1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onActivateBerry(bid, Math.min(5, stock))}
+                    className="px-2 py-1 min-h-[30px] rounded-lg bg-sky-500/20 border border-sky-400/50 text-[9.5px] font-black text-sky-200 active:scale-95"
+                  >
+                    ×5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onActivateBerry(bid, stock)}
+                    className="px-2 py-1 min-h-[30px] rounded-lg bg-amber-400/22 border border-amber-400/55 text-[9.5px] font-black text-amber-100 active:scale-95"
+                  >
+                    全吃
+                  </button>
+                </>
+              );
+            })()}
+            <button
+              type="button"
+              onClick={() => setBerryGuideOpen((v) => !v)}
+              className={`px-2 py-1 min-h-[30px] rounded-lg border text-[9.5px] font-black flex items-center gap-0.5 shrink-0 active:scale-95 ${
+                berryGuideOpen
+                  ? 'bg-amber-400/25 border-amber-400/65 text-amber-100'
+                  : 'bg-white/6 border-white/12 text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3 h-3" />
+              {berryGuideOpen ? '收起说明' : '果实作用说明'}
+            </button>
+          </div>
         </div>
 
-        {/* Quick Berries */}
-        <div className="flex items-center gap-1 overflow-x-auto poke-scroll pt-0.5">
+        {/* Quick Berry Pills (Tap to stack +1) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto poke-scroll pt-0.5">
           {BERRY_ORDER.map((bid) => {
             const b = BERRIES[bid];
             const qty = state.berries[bid] ?? 0;
@@ -1305,12 +1537,12 @@ export function AdventureTab({
                 title={b.desc}
                 onClick={() => {
                   if (qty > 0) {
-                    onActivateBerry(bid);
+                    onActivateBerry(bid, 1);
                   } else {
                     setBerryGuideOpen(true);
                   }
                 }}
-                className={`px-2 py-1 rounded-xl border text-[9.5px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                className={`px-2.5 py-1 min-h-[30px] rounded-xl border text-[10px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
                   active
                     ? 'bg-amber-400/25 border-amber-400 text-amber-100'
                     : qty > 0
@@ -1320,17 +1552,17 @@ export function AdventureTab({
               >
                 <span>{b.icon}</span>
                 <span>{b.name}</span>
-                <span className="tabular-nums text-[8.5px] opacity-80">×{qty}</span>
+                <span className="tabular-nums text-[9px] opacity-85">×{qty}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Expandable Berry Effects Encyclopedia + Quick Buy/Use */}
+        {/* Expandable Berry Effects Encyclopedia + Multi-Eat & Quick Buy */}
         {berryGuideOpen && (
           <div className="rounded-xl border border-amber-400/30 bg-[#0d1424]/95 p-2 flex flex-col gap-1.5">
             <div className="text-[9.5px] font-black text-amber-200">
-              📖 全部树果作用一览（可直接使用或购买）
+              📖 全部树果作用一览（支持叠吃 1/5/全吃 与快捷购买）
             </div>
             {BERRY_ORDER.map((bid) => {
               const b = BERRIES[bid];
@@ -1339,39 +1571,67 @@ export function AdventureTab({
               return (
                 <div
                   key={bid}
-                  className={`p-1.5 rounded-lg border flex items-center justify-between gap-2 ${
+                  className={`p-2 rounded-lg border flex flex-col gap-1.5 ${
                     isAct
                       ? 'bg-amber-400/12 border-amber-400/50'
                       : 'bg-black/35 border-white/8'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-[10px] font-extrabold text-white flex items-center gap-1">
+                    <div className="text-[10.5px] font-extrabold text-white flex items-center gap-1">
                       <span>{b.icon}</span>
                       <span>{b.name}</span>
-                      <span className="text-[9px] text-sky-300 tabular-nums">持有 {qty}</span>
+                      <span className="text-[9.5px] text-sky-300 tabular-nums">持有 {qty}</span>
                     </div>
-                    <div className="text-[9px] text-slate-300 leading-snug">{b.desc}</div>
+                    <div className="text-[9.5px] text-slate-300 leading-snug">{b.desc}</div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {qty > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onActivateBerry(bid)}
-                        className="px-1.5 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold text-emerald-200 active:scale-95"
-                      >
-                        使用
-                      </button>
-                    )}
+                  <div className="flex items-center justify-between gap-1 flex-wrap">
+                    <div className="flex items-center gap-1">
+                      {qty > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onActivateBerry(bid, 1)}
+                            className="px-2 py-1 min-h-[30px] rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] font-bold text-emerald-200 active:scale-95"
+                          >
+                            吃1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onActivateBerry(bid, Math.min(5, qty))}
+                            className="px-2 py-1 min-h-[30px] rounded-lg bg-sky-500/20 border border-sky-400/50 text-[9.5px] font-bold text-sky-200 active:scale-95"
+                          >
+                            ×5
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onActivateBerry(bid, qty)}
+                            className="px-2 py-1 min-h-[30px] rounded-lg bg-amber-400/22 border border-amber-400/55 text-[9.5px] font-bold text-amber-100 active:scale-95"
+                          >
+                            全吃
+                          </button>
+                        </>
+                      )}
+                    </div>
                     {onBuyBerry && (
-                      <button
-                        type="button"
-                        disabled={state.coins < b.price}
-                        onClick={() => onBuyBerry(bid, 1)}
-                        className="px-1.5 py-1 rounded-md bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9px] font-bold text-amber-200 tabular-nums active:scale-95"
-                      >
-                        买({b.price})
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={state.coins < b.price}
+                          onClick={() => onBuyBerry(bid, 1)}
+                          className="px-2 py-1 min-h-[30px] rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                        >
+                          买1({b.price})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={state.coins < b.price * 5}
+                          onClick={() => onBuyBerry(bid, 5)}
+                          className="px-2 py-1 min-h-[30px] rounded-lg bg-amber-400 disabled:opacity-35 text-[9.5px] font-black text-slate-950 tabular-nums active:scale-95"
+                        >
+                          买5
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1602,24 +1862,46 @@ export function AdventureTab({
         )}
       </section>
 
-      {/* 5. Live Catch / Shiny / Gym Adventure Feed */}
-      <section className="poke-card rounded-2xl p-2.5">
-        <div className="text-[10px] font-bold text-slate-300 flex items-center justify-between mb-1.5">
-          <span className="flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-amber-300" />
-            冒险实况日志
+      {/* 5. Collapsible 1-Line Live Catch / Shiny / Gym Adventure Feed */}
+      <section className="poke-card rounded-2xl px-2.5 py-2">
+        <button
+          type="button"
+          onClick={() => setLogsExpanded((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left text-[10px]"
+        >
+          <div className="min-w-0 flex-1 flex items-center gap-1">
+            <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+            {state.logs[0] ? (
+              <span
+                className={`truncate ${LOG_COLOR[state.logs[0].kind] ?? 'text-slate-300'}`}
+              >
+                {state.logs[0].text}
+              </span>
+            ) : (
+              <span className="text-slate-400 truncate">暂无冒险日志</span>
+            )}
+          </div>
+          <span className="text-[9px] text-slate-400 shrink-0 tabular-nums whitespace-nowrap">
+            {logsExpanded
+              ? '收起 ▴'
+              : `抓${state.stats.totalCaught}·✨${state.stats.totalShinies} ▾`}
           </span>
-          <span className="text-slate-400 tabular-nums">
-            已抓 {state.stats.totalCaught} · ✨闪光 {state.stats.totalShinies}
-          </span>
-        </div>
-        <div className="max-h-36 overflow-y-auto poke-scroll flex flex-col gap-1">
-          {state.logs.slice(0, 14).map((l) => (
-            <div key={l.id} className={`text-[10px] leading-snug ${LOG_COLOR[l.kind] ?? 'text-slate-300'}`}>
-              {l.text}
+        </button>
+        {logsExpanded && (
+          <div className="mt-1.5 pt-1.5 border-t border-white/10 max-h-36 overflow-y-auto poke-scroll flex flex-col gap-1">
+            <div className="text-[9px] text-slate-400 tabular-nums mb-0.5">
+              {`冒险实况日志 · 已抓 ${state.stats.totalCaught} · ✨闪光 ${state.stats.totalShinies}`}
             </div>
-          ))}
-        </div>
+            {state.logs.slice(0, 14).map((l) => (
+              <div
+                key={l.id}
+                className={`text-[10px] leading-snug ${LOG_COLOR[l.kind] ?? 'text-slate-300'}`}
+              >
+                {l.text}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -70,18 +70,28 @@ const CALIBRATED_BALL_MULT: Partial<Record<BallId, number>> = {
 };
 
 export const COMBAT_DIFFICULTY = {
-  wildHpMult: 0.95,
-  gymHpMult: 1.75,
-  leagueHpMult: 2.15,
-  raidHpScale: 1.55,
-  wildEnemyDmg: 0.78,
-  gymEnemyDmg: 1.05,
-  leagueEnemyDmg: 1.15,
-  raidEnemyDmg: 1.30,
-  eliteEnemyDmg: 1.25,
+  wildHpMult: 1.0,
+  gymHpMult: 2.05,
+  leagueHpMult: 2.65,
+  raidHpScale: 1.85,
+  wildEnemyDmg: 0.85,
+  gymEnemyDmg: 1.18,
+  leagueEnemyDmg: 1.32,
+  raidEnemyDmg: 1.42,
+  eliteEnemyDmg: 1.45,
   raidAllyAssistPct: 0.08,
-  enemyBaseCdMs: 780,
+  enemyBaseCdMs: 760,
 } as const;
+
+export const REGION_DIFFICULTY_SCALE: Record<RegionId, { hpMult: number; dmgMult: number }> = {
+  kanto: { hpMult: 1.0, dmgMult: 1.0 },
+  johto: { hpMult: 1.3, dmgMult: 1.12 },
+  hoenn: { hpMult: 1.65, dmgMult: 1.24 },
+  sinnoh: { hpMult: 2.1, dmgMult: 1.38 },
+  unova: { hpMult: 2.6, dmgMult: 1.52 },
+  kalos: { hpMult: 3.2, dmgMult: 1.68 },
+  alola: { hpMult: 3.9, dmgMult: 1.85 },
+};
 
 export const RAID_TIER_CONFIG = [
   { tier: 0, label: '普通', shortLabel: '普通', hpMult: 1.0, dmgMult: 1.0, lvBonus: 0, gemBonus: 0, coinMult: 1.0, unlocksShiny: false },
@@ -182,7 +192,10 @@ export interface ComputedPokemonStats {
 }
 
 export function expForLevel(level: number): number {
-  return Math.max(45, Math.round(12 * Math.pow(level, 2.2) + 50 * level));
+  const base = 12 * Math.pow(level, 2.2) + 50 * level;
+  const midSlow = Math.max(0, level - 30) * 0.055;
+  const lateSlow = Math.max(0, level - 60) * 0.09;
+  return Math.max(45, Math.round(base * (1 + midSlow + lateSlow)));
 }
 
 export function computePokemonStats(
@@ -224,13 +237,11 @@ export function computePokemonStats(
   const globalMult = shinyMult * starMult * supremeMult * eliteMult * shinyDexMult;
 
   const pokerusMult = p.pokerus ? 1.06 : 1.0;
-  const choiceBandMult = p.heldItem === 'choice_band' ? 1.5 : 1.0;
-  const choiceSpecsMult = p.heldItem === 'choice_specs' ? 1.5 : 1.0;
 
   const maxHp = Math.max(20, Math.round(hpBase * globalMult));
-  const attack = Math.max(8, Math.round(atkRaw * globalMult * pokerusMult * choiceBandMult));
+  const attack = Math.max(8, Math.round(atkRaw * globalMult * pokerusMult));
   const defense = Math.max(8, Math.round(defRaw * globalMult * pokerusMult));
-  const spAttack = Math.max(8, Math.round(spaRaw * globalMult * pokerusMult * choiceSpecsMult));
+  const spAttack = Math.max(8, Math.round(spaRaw * globalMult * pokerusMult));
   const spDefense = Math.max(8, Math.round(spdRaw * globalMult * pokerusMult));
   const speed = Math.max(8, Math.round(speRaw * globalMult));
   const power = Math.round(
@@ -428,6 +439,9 @@ export function computeShinyChance(
   chance *= getPokedexMilestoneBonus(state).shinyMult;
   if (options?.moonNow !== undefined) {
     chance *= getMoonPhaseState(options.moonNow).shinyMult;
+  }
+  if (state.hardcoreRegionLock) {
+    chance *= 1.25;
   }
   return Math.min(0.32, chance);
 }

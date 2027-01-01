@@ -91,3 +91,69 @@ body,
 .animate-ball-wobble { animation: ball-wobble 0.55s ease-in-out infinite; }
 .animate-float-up { animation: float-up 0.95s ease-out forwards; }
 .animate-shiny-sparkle { animation: shiny-sparkle 1.3s ease-in-out infinite; }
+
+@keyframes vfx-burst-kf {
+  0% { opacity: 0.95; transform: scale(0.35); }
+  55% { opacity: 0.9; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+
+@keyframes vfx-slash-kf {
+  0% { opacity: 0; transform: scale(0.55) rotate(-18deg); }
+  25% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.2) rotate(10deg); }
+}
+
+@keyframes vfx-ring-kf {
+  0% { opacity: 0.95; transform: scale(0.3); }
+  100% { opacity: 0; transform: scale(1.85); }
+}
+
+@keyframes vfx-bolt-kf {
+  0% { opacity: 0; transform: scale(0.7) translateY(-10px); }
+  20% { opacity: 1; transform: scale(1.12) translateY(0px); }
+  45% { opacity: 0.35; transform: scale(1.0) translateY(2px); }
+  70% { opacity: 1; transform: scale(1.08) translateY(0px); }
+  100% { opacity: 0; transform: scale(0.95) translateY(4px); }
+}
+
+@keyframes vfx-float-dmg-kf {
+  0% { opacity: 1; transform: translate(-50%, 0px) scale(0.88); }
+  22% { opacity: 1; transform: translate(-50%, -10px) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -28px) scale(0.96); }
+}
+
+@keyframes jirachi-shimmer-kf {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+.vfx-burst {
+  will-change: transform, opacity;
+  animation: vfx-burst-kf 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-slash {
+  will-change: transform, opacity;
+  animation: vfx-slash-kf 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-ring {
+  will-change: transform, opacity;
+  animation: vfx-ring-kf 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-bolt {
+  will-change: transform, opacity;
+  animation: vfx-bolt-kf 380ms ease-out forwards;
+}
+
+.vfx-float-dmg {
+  will-change: transform, opacity;
+  animation: vfx-float-dmg-kf 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.jirachi-shimmer {
+  background-size: 220% 100%;
+  animation: jirachi-shimmer-kf 2.8s linear infinite;
+}

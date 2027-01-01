@@ -5,10 +5,12 @@ import { SPECIAL_FORMS } from '../data/specialForms';
 import {
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
+  DAYCARE_MYTHICAL_HELPER_IDS,
   DAYCARE_SLOT_UNLOCK_COSTS,
   EGG_SHOP_COSTS,
   HATCHERY_MAX_EGGS,
   getDaycareCandyIntervalMs,
+  getDaycareHelperBonuses,
   getUnlockedDaycareSlots,
 } from '../engine/daycare';
 import { playCatchSuccessSfx, playShinySparkleSfx } from '../engine/soundFx';
@@ -20,6 +22,8 @@ interface DaycarePanelProps {
   state: GameState;
   onToggleDaycareSlot: (uid: string) => void;
   onUnlockDaycareSlot?: () => void;
+  onSetDaycareDitto?: (uid: string | null) => void;
+  onToggleDaycareHelper?: (uid: string) => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
 }
@@ -143,15 +147,21 @@ export function DaycarePanel({
   state,
   onToggleDaycareSlot,
   onUnlockDaycareSlot,
+  onSetDaycareDitto,
+  onToggleDaycareHelper,
   onBuyEgg,
   onHatchEgg,
 }: DaycarePanelProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [dittoPickerOpen, setDittoPickerOpen] = useState(false);
+  const [helperPickerOpen, setHelperPickerOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'level' | 'dex'>('level');
   const [lastHatched, setLastHatched] = useState<HatchResult | null>(null);
 
   const daycare = state.daycare ?? {
     slotUids: [],
+    dittoUid: null,
+    helperUids: [],
     eggProgressBattles: 0,
     eggs: [],
     totalHatched: 0,
@@ -159,6 +169,12 @@ export function DaycarePanel({
 
   const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
   const slotSet = useMemo(() => new Set(daycare.slotUids), [daycare.slotUids]);
+  const helperUids = useMemo(() => daycare.helperUids ?? [], [daycare.helperUids]);
+  const helperSet = useMemo(() => new Set(helperUids), [helperUids]);
+  const mythicalIdSet = useMemo(
+    () => new Set<number>(DAYCARE_MYTHICAL_HELPER_IDS),
+    []
+  );
 
   const monByUid = useMemo(
     () => new Map(state.collection.map((p) => [p.uid, p])),
@@ -172,6 +188,48 @@ export function DaycarePanel({
         .filter((p): p is NonNullable<typeof p> => Boolean(p)),
     [daycare.slotUids, monByUid]
   );
+
+  const assignedDitto = useMemo(
+    () => (daycare.dittoUid ? monByUid.get(daycare.dittoUid) ?? null : null),
+    [daycare.dittoUid, monByUid]
+  );
+
+  const eligibleDittos = useMemo(
+    () =>
+      state.collection.filter(
+        (p) =>
+          p.speciesId === 132 &&
+          !partySet.has(p.uid) &&
+          !slotSet.has(p.uid) &&
+          !helperSet.has(p.uid) &&
+          !p.megaId
+      ),
+    [state.collection, partySet, slotSet, helperSet]
+  );
+
+  const assignedHelpers = useMemo(
+    () =>
+      helperUids
+        .map((id) => monByUid.get(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+    [helperUids, monByUid]
+  );
+
+  const eligibleHelpers = useMemo(
+    () =>
+      state.collection.filter(
+        (p) =>
+          mythicalIdSet.has(p.speciesId) &&
+          !partySet.has(p.uid) &&
+          !slotSet.has(p.uid) &&
+          p.uid !== daycare.dittoUid &&
+          !p.megaId
+      ),
+    [state.collection, mythicalIdSet, partySet, slotSet, daycare.dittoUid]
+  );
+
+  const helperBonuses = useMemo(() => getDaycareHelperBonuses(state), [state]);
+  const helperSummaryBadges = helperBonuses.helperSummary;
 
   const hasShinyParent = slottedMons.some((p) => p.shiny);
   const unlockedSlots = getUnlockedDaycareSlots(state);
@@ -217,7 +275,7 @@ export function DaycarePanel({
               培育屋与孵蛋中心
             </div>
             <div className="mt-0.5 text-[10px] text-slate-300 tabular-nums">
-              寄养每胜 +18 经验 · 宝可梦永不消失
+              寄养每胜 +18 经验 · 闪光 5× 产糖速度 · 宝可梦永不消失
             </div>
           </div>
           <div className="text-right shrink-0 px-2.5 py-1 rounded-xl bg-black/35 border border-amber-400/30">
@@ -408,7 +466,7 @@ export function DaycarePanel({
                         : 'bg-sky-500/18 border border-sky-400/35 text-sky-200'
                     }`}
                   >
-                    {mon.shiny ? `✨ 闪光×10 · ${rateText}` : `🍬 ${rateText}`}
+                    {mon.shiny ? `✨ 闪光×5 · ${rateText}` : `🍬 ${rateText}`}
                   </div>
                   <span className="mt-0.5 text-[8px] font-bold text-rose-300/90">
                     点击接回
@@ -521,6 +579,258 @@ export function DaycarePanel({
                       </span>
                       <span className="text-[8px] text-slate-400 tabular-nums">
                         {isSlotted ? '寄养中' : `Lv.${mon.level}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 2.5 Dedicated Ditto Breeding Slot */}
+      <section className="rounded-2xl p-2.5 border border-fuchsia-400/45 bg-gradient-to-br from-fuchsia-950/35 via-slate-900/90 to-purple-950/35">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="min-w-0">
+            <div className="text-xs font-black text-fuchsia-200 truncate">
+              🧬 百变怪专属生蛋位 (不占普通槽位!)
+            </div>
+            <div className="text-[9px] text-slate-300 leading-tight mt-0.5">
+              独立额外生蛋槽 · 闪光百变怪额外提升产蛋闪率
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDittoPickerOpen((v) => !v)}
+            className="px-2 py-1 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/45 text-[9.5px] font-black text-fuchsia-100 flex items-center gap-1 active:scale-95 shrink-0"
+          >
+            {dittoPickerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {dittoPickerOpen ? '收起' : assignedDitto ? '更换' : '放入'}
+          </button>
+        </div>
+
+        {assignedDitto ? (
+          <div
+            className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+              assignedDitto.shiny
+                ? 'bg-amber-400/14 border-amber-300/70 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+                : 'bg-fuchsia-500/12 border-fuchsia-400/45'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <PokemonSprite
+                speciesId={assignedDitto.speciesId}
+                shiny={Boolean(assignedDitto.shiny && !assignedDitto.useNormalVisual)}
+                size={46}
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white truncate">
+                  {assignedDitto.shiny ? '✨ ' : ''}
+                  {POKEDEX[assignedDitto.speciesId]?.name ?? '百变怪'}
+                  <span className="ml-1 text-[9.5px] font-bold text-slate-300 tabular-nums">
+                    Lv.{assignedDitto.level}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex flex-wrap gap-1">
+                  {assignedDitto.shiny ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/65 text-[8.5px] font-black text-amber-100 tabular-nums">
+                      ✨ 闪光百变怪 · 闪蛋率×{helperBonuses.shinyEggMult.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/45 text-[8.5px] font-bold text-fuchsia-200">
+                      🧬 稳定辅助生蛋中 · 产蛋+50%
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSetDaycareDitto?.(null)}
+              className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-[9.5px] font-black text-rose-200 active:scale-95 shrink-0"
+            >
+              接回
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setDittoPickerOpen(true)}
+            className="w-full p-2.5 rounded-xl border border-dashed border-fuchsia-400/40 bg-black/30 flex items-center justify-center gap-1.5 text-[10px] font-bold text-fuchsia-200/85 hover:border-fuchsia-300 active:scale-[0.99] transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            一键放入 #132 百变怪（不占用寄养槽位）
+          </button>
+        )}
+
+        {dittoPickerOpen && (
+          <div className="mt-2 pt-2 border-t border-white/10">
+            {eligibleDittos.length === 0 ? (
+              <div className="py-2 text-center text-[9.5px] text-slate-400">
+                暂无闲置的 #132 百变怪（需不在队伍/寄养/辅助位且未Mega）
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-1.5 max-h-[150px] overflow-y-auto poke-scroll">
+                {eligibleDittos.map((mon) => {
+                  const isCurrent = mon.uid === daycare.dittoUid;
+                  return (
+                    <button
+                      key={mon.uid}
+                      type="button"
+                      onClick={() => {
+                        onSetDaycareDitto?.(isCurrent ? null : mon.uid);
+                        setDittoPickerOpen(false);
+                      }}
+                      className={`p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 ${
+                        isCurrent
+                          ? 'bg-fuchsia-500/25 border-fuchsia-300'
+                          : mon.shiny
+                            ? 'bg-amber-400/15 border-amber-300/65'
+                            : 'bg-black/35 border-white/12'
+                      }`}
+                    >
+                      <PokemonSprite
+                        speciesId={mon.speciesId}
+                        shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                        size={34}
+                      />
+                      <span className="text-[8.5px] font-bold text-white truncate max-w-full">
+                        {mon.shiny ? '✨百变怪' : '百变怪'}
+                      </span>
+                      <span className="text-[7.5px] text-slate-300 tabular-nums">
+                        {isCurrent ? '当前' : `Lv.${mon.level}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 2.6 Mythical Helpers (2 Slots · Original v0.6.41) */}
+      <section className="rounded-2xl p-2.5 border border-cyan-400/45 bg-gradient-to-br from-cyan-950/35 via-slate-900/90 to-indigo-950/35">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="min-w-0">
+            <div className="text-xs font-black text-cyan-200 truncate">
+              ✨ 幻兽辅助位 ({assignedHelpers.length}/2 · 原版 v0.6.41)
+            </div>
+            <div className="text-[9px] text-slate-300 leading-tight mt-0.5">
+              梦幻 / 雪拉比 / 谢米 / 比克提尼 / 蒂安希
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHelperPickerOpen((v) => !v)}
+            className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/45 text-[9.5px] font-black text-cyan-100 flex items-center gap-1 active:scale-95 shrink-0"
+          >
+            {helperPickerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {helperPickerOpen ? '收起' : '选择幻兽'}
+          </button>
+        </div>
+
+        {helperSummaryBadges.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1">
+            {helperSummaryBadges.map((perk, i) => (
+              <span
+                key={`perk-${i}`}
+                className="px-2 py-0.5 rounded-full bg-cyan-400/18 border border-cyan-300/50 text-[8.5px] font-black text-cyan-100"
+              >
+                {perk}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          {[0, 1].map((idx) => {
+            const mon = assignedHelpers[idx] ?? null;
+            if (mon) {
+              const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+              return (
+                <div
+                  key={mon.uid}
+                  className="p-2 rounded-xl border border-cyan-300/50 bg-cyan-500/12 flex items-center justify-between gap-1.5 min-w-0"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <PokemonSprite
+                      speciesId={mon.speciesId}
+                      formId={mon.formId}
+                      shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                      size={38}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-black text-white truncate">
+                        {mon.shiny ? '✨' : ''}
+                        {name}
+                      </div>
+                      <div className="text-[8.5px] text-cyan-200 tabular-nums">
+                        Lv.{mon.level}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleDaycareHelper?.(mon.uid)}
+                    className="px-1.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-[8.5px] font-black text-rose-200 active:scale-95 shrink-0"
+                  >
+                    移出
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <button
+                key={`empty-helper-${idx}`}
+                type="button"
+                onClick={() => setHelperPickerOpen(true)}
+                className="p-2 rounded-xl border border-dashed border-cyan-400/35 bg-black/30 min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-cyan-200/75 hover:border-cyan-300 transition active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="text-[9px] font-bold">空幻兽辅助槽</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {helperPickerOpen && (
+          <div className="mt-2 pt-2 border-t border-white/10">
+            {eligibleHelpers.length === 0 ? (
+              <div className="py-2 text-center text-[9.5px] text-slate-400">
+                暂无闲置的符合条件幻兽（梦幻/雪拉比/谢米/比克提尼/蒂安希）
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-1.5 max-h-[150px] overflow-y-auto poke-scroll">
+                {eligibleHelpers.map((mon) => {
+                  const isAssigned = helperSet.has(mon.uid);
+                  const disabled = !isAssigned && assignedHelpers.length >= 2;
+                  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+                  return (
+                    <button
+                      key={mon.uid}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onToggleDaycareHelper?.(mon.uid)}
+                      className={`p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 disabled:opacity-40 ${
+                        isAssigned
+                          ? 'bg-cyan-500/25 border-cyan-300'
+                          : 'bg-black/35 border-white/12'
+                      }`}
+                    >
+                      <PokemonSprite
+                        speciesId={mon.speciesId}
+                        formId={mon.formId}
+                        shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                        size={34}
+                      />
+                      <span className="text-[8.5px] font-bold text-white truncate max-w-full">
+                        {mon.shiny ? '✨' : ''}
+                        {name}
+                      </span>
+                      <span className="text-[7.5px] text-slate-300 tabular-nums">
+                        {isAssigned ? '辅助中' : `Lv.${mon.level}`}
                       </span>
                     </button>
                   );

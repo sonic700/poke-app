@@ -1,12 +1,12 @@
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
 import { SPECIAL_FORMS } from '../data/specialForms';
+import { getDaycareHelperBonuses } from './daycare';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
 import { computePokemonStats } from './stats';
 import type {
   CandyFactoryState,
   GameState,
-  HeldItemId,
   LogEntry,
   OwnedPokemon,
   PokemonType,
@@ -43,12 +43,12 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
   },
   {
     id: 'exp_item',
-    name: '晶洞道具坑',
-    icon: '🎒',
+    name: '晶洞宝藏坑',
+    icon: '💎',
     durationMs: 600_000,
     preferredTypes: ['steel', 'electric', 'psychic'],
     minPower: 250,
-    rewardPreview: '携带道具 + 金币/星尘',
+    rewardPreview: '星尘 + 经验糖果 + 金币',
     coinBase: 1200,
     stardustBase: 85,
   },
@@ -70,7 +70,7 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
     durationMs: 1_800_000,
     preferredTypes: ['dragon', 'ghost', 'dark'],
     minPower: 650,
-    rewardPreview: '至尊宝石 + 稀有道具 + 大量星尘',
+    rewardPreview: '至尊宝石 + 经验糖果 + 大量星尘',
     coinBase: 3600,
     stardustBase: 260,
   },
@@ -119,30 +119,6 @@ export const FOSSIL_MAP: Record<string, FossilDef> = FOSSIL_DEFS.reduce(
   },
   {} as Record<string, FossilDef>
 );
-
-const HELD_ITEM_POOL: HeldItemId[] = [
-  'life_orb',
-  'choice_band',
-  'choice_specs',
-  'leftovers',
-  'amulet_coin',
-  'focus_sash',
-  'expert_belt',
-  'quick_claw',
-  'lucky_egg_item',
-];
-
-const HELD_ITEM_NAMES: Record<HeldItemId, string> = {
-  life_orb: '生命宝珠',
-  choice_band: '讲究头带',
-  choice_specs: '讲究眼镜',
-  leftovers: '吃剩的东西',
-  amulet_coin: '护符金币',
-  focus_sash: '气势披带',
-  expert_belt: '达人带',
-  quick_claw: '先制之爪',
-  lucky_egg_item: '幸运蛋',
-};
 
 let undergroundUidSeq = 1;
 function nextUid(prefix: string): string {
@@ -363,17 +339,15 @@ export function digUndergroundTile(
 
   const nextGrid = ug.grid.map((tile) => ({ ...tile }));
   const nextFossils: Record<string, number> = { ...ug.fossils };
-  const nextHeldItems: Partial<Record<HeldItemId, number>> = {
-    ...(baseState.heldItems ?? {}),
-  };
   const baseCandy = normalizeCandyFactoryState(baseState.candyFactory);
+  const diancieMult = 1 + getDaycareHelperBonuses(baseState).undergroundBonus;
 
   let coinsGained = 0;
   let stardustGained = 0;
   let candiesGained = 0;
+  let expCandiesGained = 0;
   let gemsGained = 0;
   const fossilsFound: string[] = [];
-  const itemsFound: string[] = [];
 
   for (const idx of unrevealedTargets) {
     const tile = nextGrid[idx];
@@ -402,9 +376,8 @@ export function digUndergroundTile(
         candiesGained += 1;
         break;
       case 'item': {
-        const itemId = HELD_ITEM_POOL[safeRandIndex(HELD_ITEM_POOL.length, rng)];
-        nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) + 1;
-        itemsFound.push(HELD_ITEM_NAMES[itemId]);
+        stardustGained += 45;
+        expCandiesGained += 2;
         break;
       }
       case 'gem':
@@ -414,6 +387,12 @@ export function digUndergroundTile(
       default:
         break;
     }
+  }
+
+  if (diancieMult > 1) {
+    stardustGained = Math.round(stardustGained * diancieMult);
+    candiesGained = candiesGained > 0 ? Math.max(candiesGained, Math.round(candiesGained * diancieMult)) : 0;
+    expCandiesGained = expCandiesGained > 0 ? Math.max(expCandiesGained, Math.round(expCandiesGained * diancieMult)) : 0;
   }
 
   const nextEnergy = ug.energy - cost;
@@ -431,11 +410,11 @@ export function digUndergroundTile(
   if (gemsGained > 0) {
     rewardParts.push(`至尊宝石 ×${gemsGained}`);
   }
-  if (itemsFound.length > 0) {
-    rewardParts.push(`道具【${itemsFound.join('、')}】`);
-  }
   if (candiesGained > 0) {
     rewardParts.push(`神奇糖果 ×${candiesGained}`);
+  }
+  if (expCandiesGained > 0) {
+    rewardParts.push(`经验糖果 ×${expCandiesGained}`);
   }
   if (stardustGained > 0) {
     rewardParts.push(`星尘 +${stardustGained}`);
@@ -444,10 +423,14 @@ export function digUndergroundTile(
     rewardParts.push(`金币 +${coinsGained}`);
   }
 
+  const diancieTag =
+    diancieMult > 1 && (stardustGained > 0 || candiesGained > 0 || expCandiesGained > 0)
+      ? `（蒂安希+${Math.round((diancieMult - 1) * 100)}%）`
+      : '';
   const toolLabel = tool === 'hammer' ? '大锤' : '镐子';
   const summary =
     rewardParts.length > 0
-      ? `⛏️ 地下挖掘（第${ug.layer}层·${toolLabel}）：${rewardParts.join('、')}！`
+      ? `⛏️ 地下挖掘（第${ug.layer}层·${toolLabel}）：${rewardParts.join('、')}${diancieTag}！`
       : `⛏️ 地下挖掘（第${ug.layer}层·${toolLabel}）：凿开了 ${unrevealedTargets.length} 块岩层，这片只有碎石……`;
 
   return {
@@ -455,12 +438,12 @@ export function digUndergroundTile(
     coins: (baseState.coins ?? 0) + coinsGained,
     stardust: (baseState.stardust ?? 0) + stardustGained,
     supremeGems: (baseState.supremeGems ?? 0) + gemsGained,
-    heldItems: nextHeldItems,
     candyFactory:
-      candiesGained > 0
+      candiesGained > 0 || expCandiesGained > 0
         ? {
             ...baseCandy,
             rareCandies: baseCandy.rareCandies + candiesGained,
+            expCandies: baseCandy.expCandies + expCandiesGained,
           }
         : baseCandy,
     underground: {
@@ -831,19 +814,16 @@ export function claimUndergroundExpedition(
   const mult = typeBonus * powerBonus;
 
   const coinsGained = Math.round((route.coinBase + ug.layer * 180) * mult);
-  const stardustGained = Math.round((route.stardustBase + ug.layer * 10) * mult);
+  const diancieMult = 1 + getDaycareHelperBonuses(state).undergroundBonus;
+  let stardustGained = Math.round((route.stardustBase + ug.layer * 10) * mult);
 
   const nextFossils: Record<string, number> = { ...ug.fossils };
-  const nextHeldItems: Partial<Record<HeldItemId, number>> = {
-    ...(state.heldItems ?? {}),
-  };
   const baseCandy = normalizeCandyFactoryState(state.candyFactory);
 
   let rareCandiesGained = 0;
   let expCandiesGained = 0;
   let gemsGained = 0;
   const fossilsFound: string[] = [];
-  const itemsFound: string[] = [];
 
   switch (route.id) {
     case 'exp_fossil': {
@@ -856,12 +836,9 @@ export function claimUndergroundExpedition(
       break;
     }
     case 'exp_item': {
-      const itemCount = matchCount >= 2 && rng() < 0.5 ? 2 : 1;
-      for (let i = 0; i < itemCount; i += 1) {
-        const itemId = HELD_ITEM_POOL[safeRandIndex(HELD_ITEM_POOL.length, rng)];
-        nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) + 1;
-        itemsFound.push(HELD_ITEM_NAMES[itemId]);
-      }
+      const bonusCount = matchCount >= 2 && rng() < 0.5 ? 2 : 1;
+      stardustGained += 45 * bonusCount;
+      expCandiesGained += 2 * bonusCount;
       break;
     }
     case 'exp_candy': {
@@ -871,33 +848,40 @@ export function claimUndergroundExpedition(
     }
     case 'exp_relic': {
       gemsGained = 1 + (matchCount >= 2 && rng() < 0.45 ? 1 : 0);
-      const itemId = HELD_ITEM_POOL[safeRandIndex(HELD_ITEM_POOL.length, rng)];
-      nextHeldItems[itemId] = (nextHeldItems[itemId] ?? 0) + 1;
-      itemsFound.push(HELD_ITEM_NAMES[itemId]);
+      stardustGained += 45;
+      expCandiesGained += 2;
       break;
     }
     default:
       break;
   }
 
+  if (diancieMult > 1) {
+    stardustGained = Math.round(stardustGained * diancieMult);
+    rareCandiesGained =
+      rareCandiesGained > 0 ? Math.max(rareCandiesGained, Math.round(rareCandiesGained * diancieMult)) : 0;
+    expCandiesGained =
+      expCandiesGained > 0 ? Math.max(expCandiesGained, Math.round(expCandiesGained * diancieMult)) : 0;
+  }
+
   const parts: string[] = [];
   if (gemsGained > 0) parts.push(`至尊宝石 ×${gemsGained}`);
   if (fossilsFound.length > 0) parts.push(`化石【${fossilsFound.join('、')}】`);
-  if (itemsFound.length > 0) parts.push(`道具【${itemsFound.join('、')}】`);
   if (rareCandiesGained > 0) parts.push(`神奇糖果 ×${rareCandiesGained}`);
   if (expCandiesGained > 0) parts.push(`经验糖果 ×${expCandiesGained}`);
   if (stardustGained > 0) parts.push(`星尘 +${stardustGained}`);
   if (coinsGained > 0) parts.push(`金币 +${coinsGained}`);
 
+  const diancieTag =
+    diancieMult > 1 ? `（蒂安希+${Math.round((diancieMult - 1) * 100)}%）` : '';
   const summary = parts.join('、');
-  const logText = `🎁 远征归来！【${route.name}】收获：${summary}！`;
+  const logText = `🎁 远征归来！【${route.name}】收获：${summary}${diancieTag}！`;
 
   const nextState: GameState = {
     ...state,
     coins: (state.coins ?? 0) + coinsGained,
     stardust: (state.stardust ?? 0) + stardustGained,
     supremeGems: (state.supremeGems ?? 0) + gemsGained,
-    heldItems: nextHeldItems,
     candyFactory:
       rareCandiesGained > 0 || expCandiesGained > 0
         ? {

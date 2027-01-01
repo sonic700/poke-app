@@ -22,6 +22,7 @@ import { getDailyFeaturedRaids } from './missions';
 import {
   COMBAT_DIFFICULTY,
   RAID_TIER_CONFIG,
+  REGION_DIFFICULTY_SCALE,
   applyPrimalAbilityMult,
   calculateDamage,
   computePokemonStats,
@@ -312,12 +313,6 @@ function scorePokemonAgainstTarget(
   const bulk = st.maxHp * 0.55 + (st.defense + st.spDefense) * 0.45;
   const speedFactor = 0.92 + Math.min(0.25, st.speed / 1200);
 
-  let itemMult = 1;
-  if (mon.heldItem === 'life_orb') itemMult = 1.22;
-  else if (mon.heldItem === 'expert_belt' && avgOffMult >= 1.5) itemMult = 1.16;
-  else if (mon.heldItem === 'quick_claw') itemMult = 1.07;
-  else if (mon.heldItem === 'leftovers') itemMult = 1.06;
-
   const abilityId = getPokemonAbility(mon.speciesId, st.types, mon.megaId, mon.formId).id;
   let abilityMult = 1;
   if (abilityId === 'huge_power') abilityMult = 1.22;
@@ -333,7 +328,7 @@ function scorePokemonAgainstTarget(
     abilityMult = 1.08;
   }
 
-  return (avgOffMult * offStat * 1.45 + avgDefResist * bulk * 0.65) * speedFactor * itemMult * abilityMult;
+  return (avgOffMult * offStat * 1.45 + avgDefResist * bulk * 0.65) * speedFactor * abilityMult;
 }
 
 export function scaleAdvisorTargetForTier(target: AdvisorTarget, tier: number): AdvisorTarget {
@@ -429,7 +424,10 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
 
   for (const g of orderedGyms) {
     const region = REGION_MAP[g.regionId];
-    const hpMult = g.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult;
+    const regionScale = REGION_DIFFICULTY_SCALE[g.regionId] ?? { hpMult: 1, dmgMult: 1 };
+    const hpMult =
+      (g.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult) *
+      regionScale.hpMult;
     const enemies = g.team.map((m) =>
       buildEnemyUnitLocal(
         m.speciesId,
@@ -700,6 +698,8 @@ export function simulateMatchupWinRate(
     target.kind === 'raid_legendary' || target.kind === 'raid_mega' || target.kind === 'elite';
   const rageGainPerHit = raidTierIdx >= 3 ? 26 : 22;
 
+  const regionDmgMult =
+    target.kind === 'gym' ? (REGION_DIFFICULTY_SCALE[target.regionId]?.dmgMult ?? 1) : 1;
   const enemyDmgScale =
     (target.kind === 'elite'
       ? COMBAT_DIFFICULTY.eliteEnemyDmg
@@ -707,7 +707,9 @@ export function simulateMatchupWinRate(
         ? COMBAT_DIFFICULTY.raidEnemyDmg
         : target.id.includes('_league')
           ? COMBAT_DIFFICULTY.leagueEnemyDmg
-          : COMBAT_DIFFICULTY.gymEnemyDmg) * raidTierDmgMult;
+          : COMBAT_DIFFICULTY.gymEnemyDmg) *
+    raidTierDmgMult *
+    regionDmgMult;
 
   const partyStats = party.map((p) => computePokemonStats(p, eliteTier, shinyDexMult));
   const partyAbilities = party.map(
@@ -778,7 +780,6 @@ export function simulateMatchupWinRate(
         const teamAssistMult = target.isRaid
           ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct
           : 1.0;
-        const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
 
         const hit = calculateDamage(
           {
@@ -797,13 +798,10 @@ export function simulateMatchupWinRate(
             abilityId: enemyAbilities[enemyIndex],
           },
           weather,
-          raidPowerMult * teamAssistMult * lifeOrbMult,
+          raidPowerMult * teamAssistMult,
           rng
         );
-        const finalDmg =
-          activeMon.heldItem === 'expert_belt' && hit.mult >= 2
-            ? Math.round(hit.damage * 1.2)
-            : hit.damage;
+        const finalDmg = hit.damage;
         enemyHp[enemyIndex] = Math.max(0, enemyHp[enemyIndex] - finalDmg);
 
         const maxHpCur = partyMaxHp[activeSlot];
@@ -811,18 +809,8 @@ export function simulateMatchupWinRate(
           const heal = Math.max(2, Math.round(finalDmg * hit.drainPct));
           partyHp[activeSlot] = Math.min(maxHpCur, partyHp[activeSlot] + heal);
         }
-        if (activeMon.heldItem === 'leftovers') {
-          const heal = Math.max(1, Math.round(maxHpCur * 0.0625));
-          partyHp[activeSlot] = Math.min(maxHpCur, partyHp[activeSlot] + heal);
-        }
-        if (activeMon.heldItem === 'life_orb' && partyHp[activeSlot] > 1) {
-          const recoil = Math.max(1, Math.round(maxHpCur * 0.1));
-          partyHp[activeSlot] = Math.max(1, partyHp[activeSlot] - recoil);
-        }
 
-        const baseCd = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
-        nextPlayerAttackMs =
-          activeMon.heldItem === 'quick_claw' ? Math.max(280, Math.round(baseCd * 0.8)) : baseCd;
+        nextPlayerAttackMs = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
 
         if (enemyHp[enemyIndex] <= 0) {
           if (enemyIndex + 1 < target.enemies.length) {
@@ -870,11 +858,7 @@ export function simulateMatchupWinRate(
         );
 
         const curHp = partyHp[activeSlot];
-        const maxHpCur = partyMaxHp[activeSlot];
-        let nextHp = Math.max(0, curHp - hit.damage);
-        if (activeMon.heldItem === 'focus_sash' && curHp >= maxHpCur && nextHp <= 0) {
-          nextHp = 1;
-        }
+        const nextHp = Math.max(0, curHp - hit.damage);
         partyHp[activeSlot] = nextHp;
         nextEnemyAttackMs = Math.max(
           440,
@@ -1838,19 +1822,13 @@ export function getOptimalFarmingRecommendations(state: GameState): FarmingRecom
   const dexMilestone = getPokedexMilestoneBonus(state);
   const eliteCoinMult = getEliteBonuses(state).coinMult;
   const celebBonuses = getCelebrityBonuses(state);
-  const partySet = new Set(state.partyUids);
-  const amuletMult = state.collection.some(
-    (p) => partySet.has(p.uid) && p.heldItem === 'amulet_coin'
-  )
-    ? 2.0
-    : 1.0;
   const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1.0;
 
   const coinProgressMult = routeMastery.coinMult * dexMilestone.coinExpMult;
   const expProgressMult = routeMastery.expMult * dexMilestone.coinExpMult;
-  const routeCoinMult = eliteCoinMult * amuletMult * celebBonuses.coinMult * coinProgressMult;
+  const routeCoinMult = eliteCoinMult * celebBonuses.coinMult * coinProgressMult;
   const gymCoinMult = celebBonuses.coinMult * coinProgressMult;
   const totalExpMult = expShareMult * luckyEggMult * celebBonuses.expMult * expProgressMult;
 
@@ -1951,7 +1929,10 @@ export function getOptimalFarmingRecommendations(state: GameState): FarmingRecom
       if (!defeatedSet.has(gym.id)) continue;
       const reg = REGION_MAP[gym.regionId];
       if (!reg) continue;
-      const hpMult = gym.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult;
+      const regionScale = REGION_DIFFICULTY_SCALE[gym.regionId] ?? { hpMult: 1, dmgMult: 1 };
+      const hpMult =
+        (gym.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult) *
+        regionScale.hpMult;
 
       let totalEnemyHp = 0;
       let totalEnemyPower = 0;

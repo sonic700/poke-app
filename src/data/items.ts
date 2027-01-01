@@ -20,7 +20,7 @@ export const BALLS: Record<BallId, BallDef> = {
     multiplier: 1.0,
     topColor: '#ef4444',
     accentColor: '#ffffff',
-    desc: '无限免费自动投球！击败野生宝可梦后自动免费投掷 1 颗，永不断球。',
+    desc: '全自动免费无限投球！无需买球换球，搭配树果与捕获护符提升概率。',
   },
   great: {
     id: 'great',
@@ -107,7 +107,7 @@ export const BERRIES: Record<BerryId, BerryDef> = {
     price: 320,
     charges: 20,
     color: '#fde047',
-    desc: '接下来 20 场遭遇区域稀有宝可梦权重 ×2！',
+    desc: '接下来 20 场遭遇区域稀有宠权重 ×2 · 群战波次概率翻倍！',
   },
   enigma: {
     id: 'enigma',

@@ -19,6 +19,7 @@ import { UndergroundPanel } from './UndergroundPanel';
 interface MapTabProps {
   state: GameState;
   onTravelRoute: (routeId: string) => void;
+  onToggleRegionLock?: () => void;
   onTrackPokemon?: (routeId: string, speciesId: number, requiredWeather?: WeatherType) => void;
   onSummonExactWeather?: (regionId: RegionId, weather: WeatherType) => void;
   onChallengeGym: (gymId: string) => void;
@@ -45,6 +46,7 @@ interface MapTabProps {
 export function MapTab({
   state,
   onTravelRoute,
+  onToggleRegionLock,
   onTrackPokemon,
   onSummonExactWeather,
   onChallengeGym,
@@ -125,6 +127,41 @@ export function MapTab({
         </button>
       </div>
 
+      {/* Region Lock Endurance Mode Toggle Card */}
+      <button
+        type="button"
+        onClick={() => onToggleRegionLock?.()}
+        disabled={!onToggleRegionLock}
+        className={`w-full rounded-2xl p-2.5 border text-left transition active:scale-[0.99] flex items-center justify-between gap-2.5 ${
+          state.hardcoreRegionLock
+            ? 'bg-gradient-to-r from-amber-500/22 via-orange-500/14 to-slate-900/90 border-amber-400/65 shadow-[0_0_16px_rgba(251,191,36,0.16)]'
+            : 'poke-card border-white/12 hover:border-amber-400/35'
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] font-black text-amber-100 leading-snug">
+              🔒 原版地区锁宠模式
+            </span>
+            <span className="px-1.5 py-[1px] rounded-full bg-amber-400/20 border border-amber-300/50 text-[8.5px] font-black text-amber-200 whitespace-nowrap">
+              +30% 金币 · +25% 闪光率
+            </span>
+          </div>
+          <div className="mt-1 text-[9.5px] text-slate-300 leading-snug">
+            开启后，踏入新地区时仅限使用当地宝可梦出战，直到击败该地区联盟冠军方可解封（致敬原版挑战规则）
+          </div>
+        </div>
+        <span
+          className={`shrink-0 px-2.5 py-1.5 min-h-[30px] rounded-xl border text-[10px] font-black flex items-center justify-center whitespace-nowrap ${
+            state.hardcoreRegionLock
+              ? 'bg-amber-400 text-slate-950 border-amber-300'
+              : 'bg-slate-800/85 text-slate-300 border-white/15'
+          }`}
+        >
+          {state.hardcoreRegionLock ? '已开启' : '未开启'}
+        </span>
+      </button>
+
       {subTab === 'safari' ? (
         <SafariZonePanel
           state={state}
@@ -152,38 +189,40 @@ export function MapTab({
       ) : (
         <>
       {/* 6-Region Selector Strip */}
-      <section className="grid grid-cols-3 gap-1.5">
-        {REGIONS.map((r) => {
-          const rUnlocked = isRegionUnlocked(state, r.id);
-          const active = viewRegion === r.id;
-          const rDex = countRegionDex(state, r.id);
-          return (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => setViewRegion(r.id)}
-              className={`p-2 rounded-xl border text-left transition active:scale-95 ${
-                active
-                  ? 'bg-white/10 shadow-md'
-                  : rUnlocked
-                    ? 'bg-slate-900/70 border-white/10'
-                    : 'bg-black/40 border-white/5 opacity-60'
-              }`}
-              style={
-                active ? { borderColor: r.accent, backgroundColor: `${r.accent}22` } : undefined
-              }
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-black text-white truncate">{r.name}</span>
-                {!rUnlocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
-              </div>
-              <div className="mt-0.5 text-[9px] text-slate-300 tabular-nums">
-                图鉴 {rDex.caught}/{rDex.total}
-                {rDex.complete ? ' ✨×2' : ''}
-              </div>
-            </button>
-          );
-        })}
+      <section className="sticky top-0 z-20 bg-[#0b101b]/95 backdrop-blur-md py-1 -mx-2.5 px-2.5">
+        <div className="grid grid-cols-3 gap-1.5">
+          {REGIONS.map((r) => {
+            const rUnlocked = isRegionUnlocked(state, r.id);
+            const active = viewRegion === r.id;
+            const rDex = countRegionDex(state, r.id);
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setViewRegion(r.id)}
+                className={`p-2 rounded-xl border text-left transition active:scale-95 ${
+                  active
+                    ? 'bg-white/10 shadow-md'
+                    : rUnlocked
+                      ? 'bg-slate-900/70 border-white/10'
+                      : 'bg-black/40 border-white/5 opacity-60'
+                }`}
+                style={
+                  active ? { borderColor: r.accent, backgroundColor: `${r.accent}22` } : undefined
+                }
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-black text-white truncate">{r.name}</span>
+                  {!rUnlocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
+                </div>
+                <div className="mt-0.5 text-[9px] text-slate-300 tabular-nums">
+                  图鉴 {rDex.caught}/{rDex.total}
+                  {rDex.complete ? ' ✨×2' : ''}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* Region Weather & Progress Header */}

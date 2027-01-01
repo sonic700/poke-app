@@ -9,11 +9,14 @@ import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
 import {
+  activateBerry,
   applyTeamPreset,
   autoBuildPartyForNextGym,
   buyBall,
+  canClaimJirachiWish,
   chooseStarterPokemon,
   claimAllMissionRewards,
+  claimJirachiWish,
   claimMissionReward,
   consolidateDuplicatePokemon,
   deleteTeamPreset,
@@ -31,6 +34,7 @@ import {
   summonExactWeather,
   switchPokemonForm,
   toggleAutoBuyRaidTickets,
+  toggleAutoRefillBerry,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -47,12 +51,14 @@ import {
   abandonPausedShiny,
   autoRestockBalls,
   computeOfflineProgress,
+  dismissVictoryPhase,
   findLinearEvolutionFamilyTargetIndex,
   getHuntingChainBonus,
   RAID_MASTER_GAUGE_MAX,
   RAID_MASTER_GAUGE_PER_MISS,
   registerCapture,
   resetBattleTelemetry,
+  spawnWildBattle,
   startGymBattle,
   startLegendaryRaid,
   startShinyRaid,
@@ -70,7 +76,9 @@ import {
   selectTrainerBorder,
 } from './trainerCard';
 import {
+  ARCEUS_ELITE_TIERS,
   attackWorldBoss,
+  challengeArceusElite,
   getWorldBossState,
   pickRecommendedWorldBossTeam,
   throwWorldBossBall,
@@ -102,6 +110,7 @@ import {
   isRegionUnlocked,
   isSpeciesAllowedByRegionLock,
   RAID_TIER_CONFIG,
+  REGION_DIFFICULTY_SCALE,
   validateBossParty,
 } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
@@ -153,9 +162,12 @@ import {
   DAYCARE_EGG_BATTLES,
   DAYCARE_MAX_SLOTS,
   getDaycareCandyIntervalMs,
+  getDaycareHelperBonuses,
   getUnlockedDaycareSlots,
   hatchEgg,
+  setDaycareDitto,
   tickDaycareCandies,
+  toggleDaycareHelper,
   toggleDaycareSlot,
   unlockDaycareSlot,
 } from './daycare';
@@ -173,8 +185,6 @@ import {
   spinGameCornerSlots,
 } from './gameCorner';
 import {
-  buyHeldItem,
-  equipHeldItem,
   partyHasAmuletCoin,
   rollAndSpreadPokerus,
 } from './heldItems';
@@ -628,24 +638,28 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(revived.state.pokedex[138]?.shinyCaught).toBe(true);
   });
 
-  it('supports Held Items purchase/equip/swap, choice_band boost, and Pokérus infection/spread', () => {
+  it('supports legacy held-item coin refund migration and Pokérus infection/spread (held items removed in v4.1.0)', () => {
     let s = createInitialGameState(1000);
     s = { ...s, coins: 10_000 };
     const uid = s.partyUids[0];
     const baseAtk = computePokemonStats(s.collection.find((p) => p.uid === uid)!).attack;
 
-    s = buyHeldItem(s, 'choice_band');
-    s = buyHeldItem(s, 'amulet_coin');
-    expect(s.heldItems.choice_band).toBe(1);
+    // Legacy held items no longer boost stats or economy in v4.1.0
+    const banded = computePokemonStats({ ...s.collection.find((p) => p.uid === uid)!, heldItem: 'choice_band' });
+    expect(banded.attack).toBe(baseAtk);
+    expect(partyHasAmuletCoin(s)).toBe(false);
 
-    s = equipHeldItem(s, uid, 'choice_band');
-    expect(s.heldItems.choice_band).toBe(0);
-    const bandAtk = computePokemonStats(s.collection.find((p) => p.uid === uid)!).attack;
-    expect(bandAtk).toBeGreaterThan(baseAtk * 1.18);
-
-    s = equipHeldItem(s, uid, 'amulet_coin');
-    expect(s.heldItems.choice_band).toBe(1);
-    expect(partyHasAmuletCoin(s)).toBe(true);
+    // Import save containing legacy held items -> automatically refunded to coins
+    const legacyState = {
+      ...s,
+      heldItems: { choice_band: 1, amulet_coin: 1 },
+      collection: s.collection.map((p, i) => (i === 0 ? { ...p, heldItem: 'life_orb' as const } : p)),
+    };
+    const code = exportSaveCode(legacyState);
+    const migrated = importSaveCode(code)!;
+    expect(migrated.heldItems).toEqual({});
+    expect(migrated.collection[0].heldItem ?? null).toBeNull();
+    expect(migrated.coins).toBeGreaterThan(10_000);
 
     s = rollAndSpreadPokerus(s, () => 0.001, 2000);
     expect(s.collection.some((p) => p.pokerus)).toBe(true);
@@ -702,8 +716,10 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
     s = redeemGameCornerPrize(s, 'porygon', () => 0.5, 2100);
     expect(s.pokedex[137]?.caught).toBe(true);
-    s = redeemGameCornerPrize(s, 'amulet_coin', () => 0.5, 2200);
-    expect(s.heldItems.amulet_coin).toBe(1);
+    s = { ...s, gameCorner: { ...s.gameCorner, tokens: 1000 } };
+    const dustBefore = s.stardust;
+    s = redeemGameCornerPrize(s, 'stardust_pack', () => 0.5, 2200);
+    expect(s.stardust).toBe(dustBefore + 500);
   });
 
   it('replicates authentic Gen 6 6-stat formula, Nature ±10%, Choice Band/Specs 1.5x, IV/EV genetics, and PokeCatch catch/berry/shiny-dex rates', () => {
@@ -734,9 +750,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(adamant.spAttack).toBe(Math.floor(254 * 0.9));
 
     const banded = computePokemonStats({ ...baseMon, heldItem: 'choice_band' });
-    expect(banded.attack).toBe(Math.round(204 * 1.5));
+    expect(banded.attack).toBe(204); // Held items removed in v4.1.0
     const specs = computePokemonStats({ ...baseMon, heldItem: 'choice_specs' });
-    expect(specs.spAttack).toBe(Math.round(254 * 1.5));
+    expect(specs.spAttack).toBe(254);
 
     // 2. IV rolling (3V min), mergeIvs max inheritance, Gold Bottle Cap, Nature Mint, EV Vitamin & awardBattleEvs
     const iv3 = rollIvs(3, () => 0.1);
@@ -936,10 +952,10 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
   it('uses authentic PokéCatch difficulty, 1/2048 base shiny rate, and full-boss Tactical Advisor plans incl. Suicune', () => {
     const fresh = createInitialGameState(1000);
     expect(computeShinyChance(fresh, 'kanto')).toBeCloseTo(1 / 2048, 8);
-    expect(COMBAT_DIFFICULTY.wildHpMult).toBe(0.95);
-    expect(COMBAT_DIFFICULTY.gymHpMult).toBe(1.75);
-    expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(2.15);
-    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.55);
+    expect(COMBAT_DIFFICULTY.wildHpMult).toBe(1.0);
+    expect(COMBAT_DIFFICULTY.gymHpMult).toBe(2.05);
+    expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(2.65);
+    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.85);
     expect(COMBAT_DIFFICULTY.raidAllyAssistPct).toBe(0.08);
 
     // Fusion star bonus calibrated to +3%/star
@@ -1487,20 +1503,17 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     };
     s = togglePartyMember(s, 'pre_char');
     s = togglePartyMember(s, 'pre_rotom');
-    s = equipHeldItem(s, 'pre_char', 'choice_band');
     s = setBuddyPokemon(s, 'pre_rotom');
     s = saveTeamPreset(s, 0, '火洗预设', 60000);
-    // Mutate party, Mega, Form & Held Item
+    // Mutate party, Mega & Form
     s = equipMegaStone(s, 'pre_char', null);
     s = switchPokemonForm(s, 'pre_rotom', 'rotom_heat');
-    s = equipHeldItem(s, 'pre_char', null);
     s = togglePartyMember(s, 'pre_rotom');
     // Apply preset -> restores everything cleanly!
     s = applyTeamPreset(s, 0);
     expect(s.partyUids).toContain('pre_char');
     expect(s.partyUids).toContain('pre_rotom');
     expect(s.collection.find((p) => p.uid === 'pre_char')?.megaId).toBe('mega_charizard_x');
-    expect(s.collection.find((p) => p.uid === 'pre_char')?.heldItem).toBe('choice_band');
     expect(s.collection.find((p) => p.uid === 'pre_rotom')?.formId).toBe('rotom_wash');
     expect(s.buddyUid).toBe('pre_rotom');
     s = deleteTeamPreset(s, 0);
@@ -2148,15 +2161,15 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     dcState = unlockDaycareSlot(dcState);
     expect(getUnlockedDaycareSlots(dcState)).toBe(4);
     expect(getDaycareCandyIntervalMs(dcState.collection.find((p) => p.uid === 'dc_shiny')!)).toBe(
-      getDaycareCandyIntervalMs(dcState.collection.find((p) => p.uid === 'dc_norm')!) / 10
+      getDaycareCandyIntervalMs(dcState.collection.find((p) => p.uid === 'dc_norm')!) / 5
     );
     const candyBefore = dcState.candyFactory.expCandies;
     dcState = {
       ...dcState,
       daycare: { ...dcState.daycare, slotUids: ['dc_shiny'] },
     };
-    dcState = tickDaycareCandies(dcState, 120_000, 2000); // 120s / 12s = 10 candies for shiny!
-    expect(dcState.candyFactory.expCandies).toBe(candyBefore + 10);
+    dcState = tickDaycareCandies(dcState, 120_000, 2000); // 120s / 24s = 5 candies for shiny (v0.6.40 5x)!
+    expect(dcState.candyFactory.expCandies).toBe(candyBefore + 5);
 
     // 4. Weekly Battle Tower weekKey & milestone reset on new week
     const weekA = getCurrentWeekKey(Date.UTC(2027, 0, 4));
@@ -2269,5 +2282,115 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(s.battle?.kind).toBe('raid_legendary');
     expect(s.battle?.raidTier).toBe(1);
     expect(s.logs.some((l) => l.text.includes('自动升阶连刷'))).toBe(true);
+  });
+
+  it('supports v4.1.0 rebalance, berry stacking/auto-refill, Jirachi wish, Daycare 2.0, Hordes, Move VFX, World Boss 2.0, Tower 201+ Shiny & Gym victory phase', () => {
+    // 1. Progressive Region Difficulty Scaling & steeper EXP curve above Lv.30/60
+    expect(REGION_DIFFICULTY_SCALE.kanto.hpMult).toBe(1.0);
+    expect(REGION_DIFFICULTY_SCALE.alola.hpMult).toBeGreaterThan(3.0);
+    expect(expForLevel(80)).toBeGreaterThan(expForLevel(40) * 5);
+
+    // 2. Berry stacking (qty=5) + auto-refill
+    let bs = createInitialGameState(1000);
+    bs = { ...bs, berries: { ...bs.berries, razz: 8 } };
+    bs = activateBerry(bs, 'razz', 5, 1000);
+    expect(bs.berries.razz).toBe(3);
+    expect(bs.activeBerryRemaining).toBe(75);
+    bs = toggleAutoRefillBerry(bs);
+    expect(bs.autoRefillBerry).toBe(true);
+
+    // 3. Jirachi daily wish (once per day when owning #385)
+    expect(canClaimJirachiWish(bs, Date.UTC(2027, 0, 1))).toBe(false);
+    bs = {
+      ...bs,
+      collection: [
+        ...bs.collection,
+        { uid: 'j_1', speciesId: 385, level: 50, exp: 0, shiny: false, stars: 3, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'hoenn' as const, locked: false },
+      ],
+    };
+    expect(canClaimJirachiWish(bs, Date.UTC(2027, 0, 1))).toBe(true);
+    const wish = claimJirachiWish(bs, () => 0.1, Date.UTC(2027, 0, 1));
+    expect(wish).not.toBeNull();
+    expect(canClaimJirachiWish(wish!.state, Date.UTC(2027, 0, 1))).toBe(false);
+
+    // 4. Daycare 2.0: Ditto dedicated slot + Mythical Helpers (Celebi 16h + Shaymin berry boost + Mew 2x)
+    let dc = createInitialGameState(1000);
+    dc = {
+      ...dc,
+      collection: [
+        ...dc.collection,
+        { uid: 'my_ditto', speciesId: 132, level: 20, exp: 0, shiny: true, stars: 2, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'kanto' as const, locked: false },
+        { uid: 'my_celebi', speciesId: 251, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'johto' as const, locked: false },
+        { uid: 'my_shaymin', speciesId: 492, level: 50, exp: 0, shiny: false, stars: 1, megaId: null, supremeRank: 0, caughtAt: 1000, caughtRegion: 'sinnoh' as const, locked: false },
+      ],
+    };
+    dc = setDaycareDitto(dc, 'my_ditto', 1000);
+    dc = toggleDaycareHelper(dc, 'my_celebi', 1000);
+    dc = toggleDaycareHelper(dc, 'my_shaymin', 1000);
+    const bonuses = getDaycareHelperBonuses(dc);
+    expect(bonuses.hasDitto).toBe(true);
+    expect(bonuses.shinyEggMult).toBeGreaterThan(1.0);
+    expect(bonuses.offlineCapHours).toBe(16);
+    expect(bonuses.autoFeedBerry).toBe(true);
+    expect(bonuses.berryChargeMult).toBeGreaterThan(1.0);
+
+    // 5. Wild Hordes (x5) & Move VFX metadata
+    const hordeBattle = spawnWildBattle(dc, () => 0.01, 2000);
+    expect(hordeBattle.isHorde).toBe(true);
+    expect(hordeBattle.enemyQueue.length).toBe(5);
+    let vs = stepGameState({ ...dc, battle: hordeBattle }, 800, () => 0.5, 2800);
+    vs = stepGameState(vs, 800, () => 0.5, 3600);
+    expect((vs.battle?.lastMoveSeq ?? 0)).toBeGreaterThanOrEqual(1);
+    expect(vs.battle?.lastMoveType).toBeDefined();
+
+    // 6. World Boss 2.0 Phase-2 shield & Arceus Elite Tier 1-5
+    let wb = createInitialGameState(1000);
+    const wb0 = getWorldBossState(wb, 1000);
+    expect(wb0.secondShieldMax).toBeGreaterThan(wb0.shieldMax);
+    const eliteSquad = [149, 445, 376, 248, 373, 448].map((sid, i) => ({
+      uid: `el_mon_${i}`,
+      speciesId: sid,
+      level: 100,
+      exp: 0,
+      shiny: true,
+      stars: 10,
+      megaId: null,
+      supremeRank: 5,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+      evs: [252, 252, 0, 0, 0, 0] as [number, number, number, number, number, number],
+    }));
+    wb = {
+      ...wb,
+      worldBoss: { ...wb0, shieldHp: 1, totalShieldsBroken: 0 },
+      collection: eliteSquad,
+      partyUids: eliteSquad.map((p) => p.uid),
+    };
+    const p1 = attackWorldBoss(wb, wb.partyUids, () => 0.5, 1000);
+    expect(p1.shieldBrokenNow).toBe(true);
+    expect(p1.state.worldBoss?.phase).toBe(2);
+    expect(ARCEUS_ELITE_TIERS.length).toBe(5);
+    const eliteRes = challengeArceusElite(p1.state, 1, () => 0.5, 1000);
+    expect(eliteRes.won).toBe(true);
+    expect(eliteRes.state.worldBoss?.arceusEliteCleared).toBe(1);
+
+    // 7. Gym Victory Phase hold (3.2s real-time) & dismissVictoryPhase
+    let gs = createInitialGameState(1000);
+    gs = {
+      ...gs,
+      collection: gs.collection.map((p) => ({ ...p, level: 100, stars: 10 })),
+    };
+    gs = startGymBattle(gs, 'kanto_g1');
+    let gt = 2000;
+    for (let i = 0; i < 60 && !gs.battle?.victoryPhase; i++) {
+      gs = stepGameState(gs, 500, () => 0.5, gt);
+      gt += 500;
+    }
+    expect(gs.battle?.victoryPhase).toBeTruthy();
+    gs = dismissVictoryPhase(gs, () => 0.5, gt + 100);
+    expect(gs.battle?.kind).toBe('wild');
+    expect(gs.battle?.victoryPhase).toBeFalsy();
   });
 });

@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  Backpack,
   BookOpen,
   Brain,
   Check,
@@ -45,7 +44,7 @@ export interface TacticalAdvisorModalProps {
   state: GameState;
   onClose: () => void;
   onApplyOptimalParty: (partyUids: string[]) => void;
-  onAutoEquipItems: () => void;
+  onAutoEquipItems?: () => void;
   onFocusTrain: (uid: string) => void;
   onFeedRareCandy: (uid: string) => void;
   onTravelRoute: (routeId: string) => void;
@@ -181,7 +180,6 @@ export function TacticalAdvisorModal({
   state,
   onClose,
   onApplyOptimalParty,
-  onAutoEquipItems,
   onFocusTrain,
   onFeedRareCandy,
   onTravelRoute,
@@ -701,7 +699,7 @@ export function TacticalAdvisorModal({
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                    <div className="mt-2.5">
                       <button
                         type="button"
                         disabled={
@@ -709,7 +707,7 @@ export function TacticalAdvisorModal({
                           optimalReport.optimalPartyUids.length === 0
                         }
                         onClick={() => onApplyOptimalParty(optimalReport.optimalPartyUids)}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+                        className={`w-full py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
                           optimalReport.isAlreadyOptimal ||
                           optimalReport.optimalPartyUids.length === 0
                             ? 'bg-white/6 border border-white/10 text-slate-500 cursor-not-allowed'
@@ -717,15 +715,6 @@ export function TacticalAdvisorModal({
                         }`}
                       >
                         <span>⚡ 一键换上最优队</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={onAutoEquipItems}
-                        className="py-2 px-2 rounded-xl text-[11px] font-black bg-sky-500/20 border border-sky-400/45 text-sky-100 flex items-center justify-center gap-1 active:scale-95 transition"
-                      >
-                        <Backpack className="w-3.5 h-3.5 shrink-0" />
-                        <span>一键最优配装</span>
                       </button>
                     </div>
 

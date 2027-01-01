@@ -109,6 +109,15 @@ export function BattleTowerPanel({
         <div className="px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-[9.5px] font-bold text-indigo-100 leading-snug tabular-nums">
           📅 本周固定塔层 ({weekKey}) · 本周最高 {weeklyBestFloor} 层 · 80/150/200层每周再领✨必闪蛋
         </div>
+        <div
+          className={`px-2.5 py-1 rounded-xl border text-[9.5px] font-black leading-snug tabular-nums ${
+            (activeRun?.floor ?? 0) >= 180 || bestFloor >= 180
+              ? 'bg-amber-400/20 border-amber-300/65 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
+              : 'bg-fuchsia-500/12 border-fuchsia-400/35 text-fuchsia-200'
+          }`}
+        >
+          ✨ 201层+ 异色强敌出没（全属性 +15%：201+ 1只 / 211+ 2只 / 221+ 3只）
+        </div>
       </section>
 
       {/* Active Run Card / Start Card */}

@@ -16,6 +16,7 @@ import type {
   WeatherType,
 } from '../types/game';
 import { getShinyDexBonus } from './candyFactory';
+import { getDaycareHelperBonuses } from './daycare';
 import {
   ensureTodayDailyProgress,
   formatMissionReward,
@@ -42,6 +43,15 @@ import {
   isRegionUnlocked,
   validateBossParty,
 } from './stats';
+
+function getDaycareReservedUids(state: GameState): Set<string> {
+  const out = new Set<string>(state.daycare?.slotUids ?? []);
+  if (state.daycare?.dittoUid) out.add(state.daycare.dittoUid);
+  for (const uid of state.daycare?.helperUids ?? []) {
+    out.add(uid);
+  }
+  return out;
+}
 
 export function travelToRoute(state: GameState, routeId: string): GameState {
   const route = ROUTE_MAP[routeId];
@@ -279,11 +289,11 @@ export function togglePartyMember(state: GameState, uid: string): GameState {
     };
   }
 
-  if (state.daycare?.slotUids?.includes(uid)) {
+  if (getDaycareReservedUids(state).has(uid)) {
     const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
     return {
       ...state,
-      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养中，请先从培育屋接回再上阵！`),
+      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养/值班中，请先从培育屋接回再上阵！`),
     };
   }
 
@@ -361,10 +371,10 @@ export function togglePartyPin(state: GameState, uid: string): GameState {
   if (!mon) return state;
   const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
 
-  if (state.daycare?.slotUids?.includes(uid)) {
+  if (getDaycareReservedUids(state).has(uid)) {
     return {
       ...state,
-      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养中，请先接回再锁定出战位！`),
+      logs: pushLog(state.logs, 'system', `🥚 【${name}】正在培育屋寄养/值班中，请先接回再锁定出战位！`),
     };
   }
 
@@ -675,7 +685,7 @@ function getLinearDescendantIds(speciesId: number): number[] {
 }
 
 export function consolidateDuplicatePokemon(state: GameState): GameState {
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareReservedUids(state);
   const partySet = new Set(state.partyUids);
   let nextCollection = state.collection.map((m) => ({ ...m }));
   let nextHeldItems: Partial<Record<HeldItemId, number>> = { ...(state.heldItems ?? {}) };
@@ -840,7 +850,7 @@ export function manualEvolvePokemon(state: GameState, uid: string, targetSpecies
     },
   };
 
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareReservedUids(state);
   const existingTarget = !mon.megaId
     ? state.collection.find(
         (p) => p.uid !== uid && p.speciesId === evo.to && !p.megaId && !daycareSet.has(p.uid)
@@ -892,7 +902,7 @@ export function evolveAllReadyPokemon(state: GameState): GameState {
   let gainedDust = 0;
   const names: string[] = [];
   const nextPokedex = { ...state.pokedex };
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareReservedUids(state);
   let nextHeldItems: Partial<Record<HeldItemId, number>> = { ...(state.heldItems ?? {}) };
   let nextParty = [...state.partyUids];
   let nextPinned = [...(state.pinnedPartyUids ?? [])];
@@ -980,7 +990,7 @@ export function autoBuildPartyForNextGym(state: GameState, gymId?: string): Game
   const nextParty = buildCounterParty(state.collection, targetGym.team, {
     maxLegendaries: 1,
     pinnedUids: state.pinnedPartyUids ?? [],
-    excludedUids: state.daycare?.slotUids ?? [],
+    excludedUids: Array.from(getDaycareReservedUids(state)),
   });
   if (nextParty.length === 0) return state;
   return {
@@ -1029,18 +1039,134 @@ export function buyBerry(state: GameState, berryId: BerryId, qty = 1): GameState
   };
 }
 
-export function activateBerry(state: GameState, berryId: BerryId, now = Date.now()): GameState {
-  if ((state.berries[berryId] ?? 0) <= 0) return state;
+export function activateBerry(
+  state: GameState,
+  berryId: BerryId,
+  qty = 1,
+  now = Date.now()
+): GameState {
+  const owned = state.berries[berryId] ?? 0;
+  if (owned <= 0) return state;
+  const useQty = Math.min(owned, Math.max(1, Number.isFinite(qty) ? Math.floor(qty) : owned));
   const def = BERRIES[berryId];
+  const chargeMult = getDaycareHelperBonuses(state).berryChargeMult;
+  const perBerry = Math.max(1, Math.round(def.charges * chargeMult));
+  const nextRemaining =
+    state.activeBerry === berryId && state.activeBerryRemaining > 0
+      ? state.activeBerryRemaining + perBerry * useQty
+      : perBerry * useQty;
   const d = ensureTodayDailyProgress(state.daily, now);
   return {
     ...state,
-    berries: { ...state.berries, [berryId]: state.berries[berryId] - 1 },
+    berries: { ...state.berries, [berryId]: owned - useQty },
     activeBerry: berryId,
-    activeBerryRemaining: def.charges,
-    daily: { ...d, berriesUsed: d.berriesUsed + 1 },
-    logs: pushLog(state.logs, 'system', `${def.icon} 使用了【${def.name}】！${def.desc}`, now),
+    activeBerryRemaining: nextRemaining,
+    daily: { ...d, berriesUsed: d.berriesUsed + useQty },
+    logs: pushLog(
+      state.logs,
+      'system',
+      `${def.icon} 使用了 ${useQty} 个【${def.name}】，当前剩余 ${nextRemaining} 场！`,
+      now
+    ),
   };
+}
+
+export function toggleAutoRefillBerry(state: GameState): GameState {
+  const next = !state.autoRefillBerry;
+  return {
+    ...state,
+    autoRefillBerry: next,
+    logs: pushLog(
+      state.logs,
+      'system',
+      next ? '🍇 树果自动续喂已开启（耗尽时自动消耗同款库存）' : '🍇 树果自动续喂已关闭'
+    ),
+  };
+}
+
+const JIRACHI_WISH_EGG_POOL = [
+  1, 4, 7, 25, 133, 147, 152, 155, 158, 246, 252, 255, 258, 280, 371, 374, 387, 390, 393, 443,
+  447, 495, 498, 501, 650, 653, 656, 704,
+];
+
+export function canClaimJirachiWish(state: GameState, now = Date.now()): boolean {
+  if (!state.collection.some((p) => p.speciesId === 385)) return false;
+  return state.jirachiWishDateKey !== getTodayDateKey(now);
+}
+
+export function claimJirachiWish(
+  state: GameState,
+  rng: () => number = Math.random,
+  now = Date.now()
+): { state: GameState; rewardText: string } | null {
+  if (!canClaimJirachiWish(state, now)) return null;
+  const jirachis = state.collection.filter((p) => p.speciesId === 385);
+  if (jirachis.length === 0) return null;
+  const best = [...jirachis].sort((a, b) => {
+    const rankDiff = (b.supremeRank ?? 0) - (a.supremeRank ?? 0);
+    if (rankDiff !== 0) return rankDiff;
+    const starDiff = b.stars - a.stars;
+    if (starDiff !== 0) return starDiff;
+    return b.level - a.level;
+  })[0];
+  const rankScale = Math.min(10, 1 + Math.floor((best.stars - 1) / 2) + (best.supremeRank ?? 0));
+  const roll = Math.floor(rng() * 5);
+  const dateKey = getTodayDateKey(now);
+
+  let nextState: GameState = { ...state, jirachiWishDateKey: dateKey };
+  let rewardText = '';
+
+  if (roll === 0) {
+    const coins = Math.round(25_000 * rankScale);
+    nextState.coins = state.coins + coins;
+    rewardText = `金币 +${coins.toLocaleString()}`;
+  } else if (roll === 1) {
+    const dust = Math.round(220 * rankScale);
+    nextState.stardust = state.stardust + dust;
+    rewardText = `星尘 +${dust.toLocaleString()}`;
+  } else if (roll === 2) {
+    const gems = Math.min(4, Math.max(1, Math.ceil(rankScale / 2)));
+    nextState.supremeGems = state.supremeGems + gems;
+    rewardText = `至尊宝石 +${gems}`;
+  } else if (roll === 3) {
+    const candies = Math.min(12, 2 + rankScale);
+    nextState.candyFactory = {
+      ...state.candyFactory,
+      rareCandies: (state.candyFactory?.rareCandies ?? 0) + candies,
+    };
+    rewardText = `神奇糖果 +${candies}`;
+  } else if ((state.daycare?.eggs?.length ?? 0) < 6) {
+    const pool = JIRACHI_WISH_EGG_POOL.filter((id) => Boolean(POKEDEX[id]));
+    const speciesId = pool.length > 0 ? pool[Math.floor(rng() * pool.length)] : 133;
+    const eggName = POKEDEX[speciesId]?.name ?? `#${speciesId}`;
+    nextState.daycare = {
+      ...state.daycare,
+      eggs: [
+        ...(state.daycare?.eggs ?? []),
+        {
+          id: nextUid('egg'),
+          kind: 'shiny',
+          speciesId,
+          steps: 0,
+          stepsRequired: 60,
+          createdAt: now,
+          guaranteedShiny: true,
+        },
+      ],
+    };
+    rewardText = `✨ 必闪宝可梦蛋【${eggName}】×1`;
+  } else {
+    const dust = Math.round(300 * rankScale);
+    nextState.stardust = state.stardust + dust;
+    nextState.balls = { ...state.balls, master: (state.balls.master ?? 0) + 1 };
+    rewardText = `蛋槽已满，改赠星尘 +${dust.toLocaleString()} · 大师球 +1`;
+  }
+
+  nextState = {
+    ...nextState,
+    logs: pushLog(nextState.logs, 'shiny', `🌠 【基拉祈的心愿】${rewardText}`, now),
+  };
+  return { state: nextState, rewardText };
 }
 
 export function buyUpgrade(state: GameState, id: UpgradeId): GameState {
@@ -1347,7 +1473,7 @@ export function applyTeamPreset(state: GameState, slotIndex: number): GameState 
   const preset = (state.teamPresets ?? []).find((p) => p.id === presetId);
   if (!preset) return state;
 
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareReservedUids(state);
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
   const isLegMon = (m: { speciesId: number } | undefined) =>
     Boolean(m && (POKEDEX[m.speciesId]?.isLegendary || POKEDEX[m.speciesId]?.isMythical));

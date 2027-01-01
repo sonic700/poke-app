@@ -43,6 +43,7 @@ interface RaidsTabProps {
   onStartEliteChallenge: (challengeId: string) => void;
   onAttackWorldBoss?: (teamUids: string[]) => void;
   onThrowWorldBossBall?: () => void;
+  onChallengeArceusElite?: (tier: 1 | 2 | 3 | 4 | 5) => void;
 }
 
 const PRIMAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
@@ -90,6 +91,7 @@ export function RaidsTab({
   onStartEliteChallenge,
   onAttackWorldBoss,
   onThrowWorldBossBall,
+  onChallengeArceusElite,
 }: RaidsTabProps) {
   const [tab, setTab] = useState<'legendary' | 'mega' | 'world_boss' | 'tower' | 'elite'>('legendary');
   const [legFilter, setLegFilter] = useState<'leg_mega' | 'special_form' | 'all' | RegionId>('all');
@@ -403,69 +405,68 @@ export function RaidsTab({
         </span>
       </div>
 
-      {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
-        <button
-          type="button"
-          onClick={() => setTab('legendary')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
-            tab === 'legendary'
-              ? 'bg-gradient-to-r from-purple-500/35 to-amber-500/30 border border-amber-400/50 text-amber-100'
-              : 'text-slate-400'
-          }`}
-        >
-          传说
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('mega')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
-            tab === 'mega'
-              ? 'bg-gradient-to-r from-sky-500/30 to-purple-500/35 border border-sky-400/50 text-sky-100'
-              : 'text-slate-400'
-          }`}
-        >
-          Mega
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('world_boss')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
-            tab === 'world_boss'
-              ? 'bg-gradient-to-r from-amber-500/40 via-yellow-400/30 to-orange-500/35 border border-amber-300/70 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.25)]'
-              : 'text-slate-400'
-          }`}
-        >
-          世界Boss
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('tower')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
-            tab === 'tower'
-              ? 'bg-gradient-to-r from-emerald-500/30 to-teal-500/30 border border-emerald-400/50 text-emerald-100'
-              : 'text-slate-400'
-          }`}
-        >
-          对战塔
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('elite')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
-            tab === 'elite'
-              ? 'bg-gradient-to-r from-amber-500/35 to-rose-500/30 border border-rose-400/50 text-rose-100'
-              : 'text-slate-400'
-          }`}
-        >
-          终局
-        </button>
-      </div>
+      {/* Sub-tab Switcher (+ Legendary filter row when on Legendary tab) */}
+      <div className="sticky top-0 z-20 bg-[#0b101b]/95 backdrop-blur-md py-1 -mx-2.5 px-2.5 flex flex-col gap-1.5">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+          <button
+            type="button"
+            onClick={() => setTab('legendary')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
+              tab === 'legendary'
+                ? 'bg-gradient-to-r from-purple-500/35 to-amber-500/30 border border-amber-400/50 text-amber-100'
+                : 'text-slate-400'
+            }`}
+          >
+            传说
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('mega')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
+              tab === 'mega'
+                ? 'bg-gradient-to-r from-sky-500/30 to-purple-500/35 border border-sky-400/50 text-sky-100'
+                : 'text-slate-400'
+            }`}
+          >
+            Mega
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('world_boss')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
+              tab === 'world_boss'
+                ? 'bg-gradient-to-r from-amber-500/40 via-yellow-400/30 to-orange-500/35 border border-amber-300/70 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.25)]'
+                : 'text-slate-400'
+            }`}
+          >
+            世界Boss
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('tower')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
+              tab === 'tower'
+                ? 'bg-gradient-to-r from-emerald-500/30 to-teal-500/30 border border-emerald-400/50 text-emerald-100'
+                : 'text-slate-400'
+            }`}
+          >
+            对战塔
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('elite')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black whitespace-nowrap transition ${
+              tab === 'elite'
+                ? 'bg-gradient-to-r from-amber-500/35 to-rose-500/30 border border-rose-400/50 text-rose-100'
+                : 'text-slate-400'
+            }`}
+          >
+            终局
+          </button>
+        </div>
 
-      {/* LEGENDARY / MYTHICAL / ENDGAME MEGA RAIDS */}
-      {tab === 'legendary' && (
-        <div className="flex flex-col gap-2">
-          {/* Region / Tier Filter Pills */}
+        {/* Region / Tier Filter Pills */}
+        {tab === 'legendary' && (
           <div className="flex items-center gap-1 overflow-x-auto poke-scroll pb-0.5">
             <button
               type="button"
@@ -515,6 +516,12 @@ export function RaidsTab({
               </button>
             ))}
           </div>
+        )}
+      </div>
+
+      {/* LEGENDARY / MYTHICAL / ENDGAME MEGA RAIDS */}
+      {tab === 'legendary' && (
+        <div className="flex flex-col gap-2">
 
           {filteredLegendaryRaids.map((raid) => {
             const sp = POKEDEX[raid.speciesId];
@@ -919,6 +926,7 @@ export function RaidsTab({
           state={state}
           onAttackWorldBoss={onAttackWorldBoss}
           onThrowWorldBossBall={onThrowWorldBossBall}
+          onChallengeArceusElite={onChallengeArceusElite}
         />
       )}
 

@@ -5,7 +5,6 @@ import type {
   EggItem,
   GameCornerState,
   GameState,
-  HeldItemId,
   LogEntry,
   OwnedPokemon,
   RegionId,
@@ -59,7 +58,7 @@ const SHINY_EGG_POOL: readonly number[] = [
   133, 137, 147, 246, 371, 374, 443, 447, 570, 633, 636, 679, 704,
 ];
 
-export type GameCornerPrizeKind = 'pokemon' | 'held_item' | 'candy' | 'shiny_egg';
+export type GameCornerPrizeKind = 'pokemon' | 'stardust' | 'master_ball' | 'candy' | 'shiny_egg';
 
 export interface GameCornerPrizeDef {
   id: string;
@@ -69,7 +68,6 @@ export interface GameCornerPrizeDef {
   speciesId?: number;
   level?: number;
   shiny?: boolean;
-  itemId?: HeldItemId;
   qty?: number;
   icon?: string;
   tag?: string;
@@ -129,24 +127,22 @@ export const GAME_CORNER_PRIZES: GameCornerPrizeDef[] = [
     desc: '玉虹终极大奖！必得闪光多边兽',
   },
   {
-    id: 'life_orb',
-    name: '生命宝珠（携带道具）',
+    id: 'stardust_pack',
+    name: '星尘礼袋 ×500',
     cost: 650,
-    kind: 'held_item',
-    itemId: 'life_orb',
-    qty: 1,
-    icon: '🔮',
-    desc: '大幅提升携带者招式伤害输出',
+    kind: 'stardust',
+    qty: 500,
+    icon: '✨',
+    desc: '直接获得 500 星尘，可用于孵化奇迹蛋与突破强化',
   },
   {
-    id: 'amulet_coin',
-    name: '护符金币（携带道具）',
-    cost: 550,
-    kind: 'held_item',
-    itemId: 'amulet_coin',
+    id: 'master_ball',
+    name: '大师球 ×1',
+    cost: 950,
+    kind: 'master_ball',
     qty: 1,
-    icon: '🪙',
-    desc: '显著提升战斗胜利金币收益',
+    icon: '🔮',
+    desc: '100% 必中捕获任意野生或传说宝可梦',
   },
   {
     id: 'rare_candy_3',
@@ -441,6 +437,7 @@ export function redeemGameCornerPrize(
     return {
       ...state,
       daycare: {
+        ...state.daycare,
         slotUids: Array.isArray(state.daycare?.slotUids) ? [...state.daycare.slotUids] : [],
         eggProgressBattles: state.daycare?.eggProgressBattles ?? 0,
         eggs: [...existingEggs, egg],
@@ -455,15 +452,31 @@ export function redeemGameCornerPrize(
     };
   }
 
-  if (prize.kind === 'held_item' && prize.itemId) {
-    const qty = Math.max(1, prize.qty ?? 1);
-    const prevQty = state.heldItems?.[prize.itemId] ?? 0;
-    const message = `🎁 花费 ${prize.cost} 代币兑换了【${prize.name}】（当前拥有 ${prevQty + qty} 件）！`;
+  if (prize.kind === 'stardust') {
+    const qty = Math.max(1, prize.qty ?? 500);
+    const nextStardust = state.stardust + qty;
+    const message = `✨ 花费 ${prize.cost} 代币兑换了【${prize.name}】（当前星尘 ${nextStardust}）！`;
     return {
       ...state,
-      heldItems: {
-        ...(state.heldItems ?? {}),
-        [prize.itemId]: prevQty + qty,
+      stardust: nextStardust,
+      gameCorner: {
+        ...gc,
+        tokens: gc.tokens - prize.cost,
+        lastMessage: message,
+      },
+      logs: appendLog(state.logs, 'system', `🎁 玉虹奖品屋：${message}`, now),
+    };
+  }
+
+  if (prize.kind === 'master_ball') {
+    const qty = Math.max(1, prize.qty ?? 1);
+    const nextMaster = (state.balls?.master ?? 0) + qty;
+    const message = `🔮 花费 ${prize.cost} 代币兑换了【${prize.name}】（当前拥有 ${nextMaster} 颗）！`;
+    return {
+      ...state,
+      balls: {
+        ...state.balls,
+        master: nextMaster,
       },
       gameCorner: {
         ...gc,

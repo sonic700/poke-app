@@ -317,9 +317,11 @@ export function GameCornerPanel({
         : 'border-white/12 bg-slate-900/80 text-slate-200';
 
   const getOwnedCountLabel = (prize: GameCornerPrizeDef): string | null => {
-    if (prize.kind === 'held_item' && prize.itemId) {
-      const cnt = state.heldItems?.[prize.itemId] ?? 0;
-      return `拥有 ${cnt}`;
+    if (prize.kind === 'stardust') {
+      return `拥有 ${state.stardust.toLocaleString()}`;
+    }
+    if (prize.kind === 'master_ball') {
+      return `拥有 ${state.balls.master ?? 0}`;
     }
     if (prize.kind === 'candy') {
       const cnt = state.candyFactory?.rareCandies ?? 0;

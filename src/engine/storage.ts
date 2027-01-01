@@ -1,8 +1,50 @@
-import type { GameState } from '../types/game';
+import { HELD_ITEMS } from '../data/heldItems';
+import type { GameState, HeldItemId } from '../types/game';
 import { createEmptyDailyProgress } from './missions';
 import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
+
+function migrateLegacyHeldItems(state: GameState): GameState {
+  let refund = 0;
+  const inv = state.heldItems ?? {};
+  for (const [rawId, rawQty] of Object.entries(inv)) {
+    const qty = typeof rawQty === 'number' && Number.isFinite(rawQty) ? Math.max(0, Math.floor(rawQty)) : 0;
+    if (qty > 0) {
+      refund += qty * (HELD_ITEMS[rawId as HeldItemId]?.price ?? 2500);
+    }
+  }
+  let hadEquipped = false;
+  const nextCollection = state.collection.map((p) => {
+    if (p.heldItem) {
+      hadEquipped = true;
+      refund += HELD_ITEMS[p.heldItem]?.price ?? 2500;
+      return { ...p, heldItem: null };
+    }
+    return p;
+  });
+  if (refund <= 0 && !hadEquipped && Object.keys(inv).length === 0) return state;
+  const now = Date.now();
+  const nextLogs =
+    refund > 0
+      ? [
+          {
+            id: nextUid('log_refund'),
+            ts: now,
+            kind: 'system' as const,
+            text: `💰 携带道具系统已精简移除，原有道具已全额退还 +${refund.toLocaleString()} 金币！`,
+          },
+          ...state.logs,
+        ].slice(0, 60)
+      : state.logs;
+  return {
+    ...state,
+    coins: state.coins + refund,
+    heldItems: {},
+    collection: nextCollection,
+    logs: nextLogs,
+  };
+}
 
 export function createInitialGameState(now = Date.now()): GameState {
   const starter1 = {
@@ -137,6 +179,8 @@ export function createInitialGameState(now = Date.now()): GameState {
 
     daycare: {
       slotUids: [],
+      dittoUid: null,
+      helperUids: [],
       eggProgressBattles: 0,
       eggs: [],
       totalHatched: 0,
@@ -209,6 +253,8 @@ export function createInitialGameState(now = Date.now()): GameState {
     ],
     pendingOfflineReport: null,
     lastOfflineReport: null,
+    autoRefillBerry: false,
+    jirachiWishDateKey: '',
     soundEnabled: true,
     soundVolume: 0.7,
   };
@@ -361,7 +407,11 @@ export function loadGameState(): GameState {
       daycare: {
         ...fresh.daycare,
         ...(parsed.daycare ?? {}),
-        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 2) : [],
+        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 4) : [],
+        dittoUid: typeof parsed.daycare?.dittoUid === 'string' ? parsed.daycare.dittoUid : null,
+        helperUids: Array.isArray(parsed.daycare?.helperUids)
+          ? parsed.daycare.helperUids.filter((u): u is string => typeof u === 'string').slice(0, 2)
+          : [],
         eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
       },
       safari: {
@@ -434,9 +484,12 @@ export function loadGameState(): GameState {
           : 0.7,
       pendingOfflineReport: null,
       lastOfflineReport: parsed.lastOfflineReport ?? null,
+      autoRefillBerry: Boolean(parsed.autoRefillBerry),
+      jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    if (!merged.battle) merged.battle = spawnWildBattle(merged);
-    return merged;
+    const migrated = migrateLegacyHeldItems(merged);
+    if (!migrated.battle) migrated.battle = spawnWildBattle(migrated);
+    return migrated;
   } catch {
     return createInitialGameState();
   }
@@ -584,7 +637,11 @@ export function importSaveCode(code: string): GameState | null {
       daycare: {
         ...fresh.daycare,
         ...(parsed.daycare ?? {}),
-        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 2) : [],
+        slotUids: Array.isArray(parsed.daycare?.slotUids) ? parsed.daycare.slotUids.slice(0, 4) : [],
+        dittoUid: typeof parsed.daycare?.dittoUid === 'string' ? parsed.daycare.dittoUid : null,
+        helperUids: Array.isArray(parsed.daycare?.helperUids)
+          ? parsed.daycare.helperUids.filter((u): u is string => typeof u === 'string').slice(0, 2)
+          : [],
         eggs: Array.isArray(parsed.daycare?.eggs) ? parsed.daycare.eggs.slice(0, 6) : [],
       },
       safari: {
@@ -657,9 +714,12 @@ export function importSaveCode(code: string): GameState | null {
           : 0.7,
       pendingOfflineReport: null,
       lastOfflineReport: parsed.lastOfflineReport ?? null,
+      autoRefillBerry: Boolean(parsed.autoRefillBerry),
+      jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    merged.battle = spawnWildBattle(merged);
-    return merged;
+    const migrated = migrateLegacyHeldItems(merged);
+    migrated.battle = spawnWildBattle(migrated);
+    return migrated;
   } catch {
     return null;
   }

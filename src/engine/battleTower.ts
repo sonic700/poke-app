@@ -177,6 +177,7 @@ interface TowerEnemy {
   spDefense: number;
   speed: number;
   megaId?: string | null;
+  shiny?: boolean;
   isBoss: boolean;
   bonusMult: number;
 }
@@ -266,6 +267,8 @@ function ensureDaycare(state: GameState): DaycareState {
   return {
     slotUids: Array.isArray(dc?.slotUids) ? [...dc.slotUids] : [],
     unlockedSlots: dc?.unlockedSlots,
+    dittoUid: dc?.dittoUid ?? null,
+    helperUids: Array.isArray(dc?.helperUids) ? [...dc.helperUids] : [],
     candyTimersMs: dc?.candyTimersMs ? { ...dc.candyTimersMs } : undefined,
     eggProgressBattles: dc?.eggProgressBattles ?? 0,
     eggs: Array.isArray(dc?.eggs) ? [...dc.eggs] : [],
@@ -305,11 +308,13 @@ const POOL_ELITE = NON_LEGENDARY_POOL.filter((sp) => sp.bst >= 490 && sp.bst <= 
 function buildTowerEnemy(
   speciesId: number,
   level: number,
-  options: { megaId?: string; hpMult: number; isBoss: boolean; bonusMult: number }
+  options: { megaId?: string; hpMult: number; isBoss: boolean; bonusMult: number; shiny?: boolean }
 ): TowerEnemy {
   const safeLevel = Math.max(1, Math.min(MAX_TOWER_LEVEL, level));
   const sp = POKEDEX[speciesId] ?? POKEDEX[25];
   const mega = options.megaId ? MEGA_FORMS[options.megaId] : null;
+  const isShiny = Boolean(options.shiny);
+  const shinyStatMult = isShiny ? 1.15 : 1;
   const fakeMon: OwnedPokemon = {
     uid: 'bt_enemy',
     speciesId,
@@ -324,7 +329,7 @@ function buildTowerEnemy(
     locked: false,
   };
   const st = getStats(fakeMon, 0);
-  const maxHp = Math.max(24, Math.round(st.maxHp * options.hpMult));
+  const maxHp = Math.max(24, Math.round(st.maxHp * options.hpMult * shinyStatMult));
   return {
     speciesId,
     name: mega ? mega.name : sp.name,
@@ -332,12 +337,13 @@ function buildTowerEnemy(
     level: safeLevel,
     hp: maxHp,
     maxHp,
-    attack: st.attack,
-    defense: st.defense,
-    spAttack: st.spAttack,
-    spDefense: st.spDefense,
-    speed: st.speed,
+    attack: Math.round(st.attack * shinyStatMult),
+    defense: Math.round(st.defense * shinyStatMult),
+    spAttack: Math.round(st.spAttack * shinyStatMult),
+    spDefense: Math.round(st.spDefense * shinyStatMult),
+    speed: Math.round(st.speed * shinyStatMult),
     megaId: mega ? mega.id : null,
+    shiny: isShiny,
     isBoss: options.isBoss,
     bonusMult: options.bonusMult,
   };
@@ -354,6 +360,10 @@ function buildFloorEnemies(floor: number, rngOrWeekKey: (() => number) | string)
 
   const teamSize = floor >= 25 ? 3 : floor >= 8 ? 2 : 1;
   const regularCount = isBossFloor ? Math.max(0, teamSize - 1) : teamSize;
+  const shinyTarget =
+    floor >= 221 ? 3 : floor >= 211 ? 2 : floor >= 201 ? 1 : 0;
+  const totalCount = regularCount + (isBossFloor ? 1 : 0);
+  const shinyStartIdx = Math.max(0, totalCount - Math.min(totalCount, shinyTarget));
 
   const pool =
     floor < 15
@@ -374,6 +384,7 @@ function buildFloorEnemies(floor: number, rngOrWeekKey: (() => number) | string)
         hpMult: regularHpMult,
         isBoss: false,
         bonusMult: endlessScale,
+        shiny: i >= shinyStartIdx,
       })
     );
   }
@@ -389,6 +400,7 @@ function buildFloorEnemies(floor: number, rngOrWeekKey: (() => number) | string)
         hpMult: bossHpMult,
         isBoss: true,
         bonusMult: endlessScale,
+        shiny: regularCount >= shinyStartIdx,
       })
     );
   }
@@ -507,6 +519,7 @@ export function fightBattleTowerFloor(
   const weekKey = bt.weekKey ?? getCurrentWeekKey(now);
   const enemies = buildFloorEnemies(floor, weekKey);
   const bossUnit = enemies.find((e) => e.isBoss) ?? null;
+  const hasShinyEnemy = enemies.some((e) => e.shiny);
 
   let playerIdx = 0;
   while (
@@ -695,15 +708,18 @@ export function fightBattleTowerFloor(
       lastLog: '',
     };
     const aliveAfter = countAlive(updatedRun);
+    const shinyTag = hasShinyEnemy ? ' · ✨异色强敌' : '';
     const bossTag = bossUnit ? `（Boss：${bossUnit.name}）` : '';
     const msTag = milestoneNotes.length > 0 ? ` · 里程碑 ${milestoneNotes.join('/')}` : '';
-    updatedRun.lastLog = `攻克第 ${floor} 层${bossTag}！存活 ${aliveAfter}/${run.rosterUids.length}，+${totalBpGained} BP${msTag}`;
+    updatedRun.lastLog = `攻克第 ${floor} 层${bossTag}${shinyTag}！存活 ${aliveAfter}/${run.rosterUids.length}，+${totalBpGained} BP${msTag}`;
 
-    if (bossUnit && milestoneNotes.length === 0) {
+    if ((bossUnit || hasShinyEnemy) && milestoneNotes.length === 0) {
       logs = appendLog(
         logs,
-        'battle',
-        `🗼 击破对战塔第 ${floor} 层 Boss「${bossUnit.name}」！+${floorBp} BP`,
+        hasShinyEnemy ? 'shiny' : 'battle',
+        bossUnit
+          ? `🗼 击破对战塔第 ${floor} 层 Boss「${bossUnit.name}」${shinyTag}！+${floorBp} BP`
+          : `🗼 攻克对战塔第 ${floor} 层（✨异色强敌）！+${floorBp} BP`,
         now
       );
     }
@@ -733,7 +749,8 @@ export function fightBattleTowerFloor(
   }
 
   // All roster Pokémon fainted
-  const lossMsg = `🗼 对战塔止步第 ${floor} 层${bossUnit ? `（Boss：${bossUnit.name}）` : ''}，历史最高第 ${bt.bestFloor} 层。`;
+  const shinyLossTag = hasShinyEnemy ? ' · ✨异色强敌' : '';
+  const lossMsg = `🗼 对战塔止步第 ${floor} 层${bossUnit ? `（Boss：${bossUnit.name}）` : ''}${shinyLossTag}，历史最高第 ${bt.bestFloor} 层。`;
   return {
     state: {
       ...working,

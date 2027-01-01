@@ -1,8 +1,6 @@
 import { BookOpen, CloudDownload, Download, RefreshCw, Settings, ShoppingBag, Sparkles, Star, Upload, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import {
-  BALL_ORDER,
   BALLS,
   BERRIES,
   BERRY_ORDER,
@@ -57,11 +55,11 @@ interface ShopDexTabProps {
   onToggleSound: () => void;
   onSetSoundVolume: (vol: number) => void;
   onRenameTrainer: (name: string) => void;
-  onBuyBall: (ballId: BallId, qty: number) => void;
+  onBuyBall?: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
-  onBuyHeldItem: (itemId: HeldItemId) => void;
+  onBuyHeldItem?: (itemId: HeldItemId) => void;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
@@ -97,7 +95,6 @@ export function ShopDexTab({
   onBuyBerry,
   onActivateBerry,
   onBuyUpgrade,
-  onBuyHeldItem,
   onUpgradeFactory,
   onFeedCandy,
   onFeedCandyBulk,
@@ -158,59 +155,61 @@ export function ShopDexTab({
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
       {/* 5 Sub-Tabs */}
-      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
-        <button
-          type="button"
-          onClick={() => setSub('shop')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
-            sub === 'shop' ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100' : 'text-slate-400'
-          }`}
-        >
-          <ShoppingBag className="w-2.5 h-2.5 shrink-0" />
-          商店
-        </button>
-        <button
-          type="button"
-          onClick={() => setSub('candy')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
-            sub === 'candy' ? 'bg-pink-500/22 border border-pink-400/55 text-pink-100' : 'text-slate-400'
-          }`}
-        >
-          🍬糖果
-        </button>
-        <button
-          type="button"
-          onClick={() => setSub('dex')}
-          title={`全国图鉴 ${totalDex.caught}/${totalDex.total}`}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
-            sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
-          }`}
-        >
-          <BookOpen className="w-2.5 h-2.5 shrink-0" />
-          图鉴
-        </button>
-        <button
-          type="button"
-          onClick={() => setSub('celebrity')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
-            sub === 'celebrity'
-              ? 'bg-gradient-to-r from-rose-500/30 to-amber-400/25 border border-rose-300/65 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.22)]'
-              : 'text-slate-400'
-          }`}
-        >
-          <Star className="w-2.5 h-2.5 shrink-0 text-amber-300" />
-          名人
-        </button>
-        <button
-          type="button"
-          onClick={() => setSub('settings')}
-          className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
-            sub === 'settings' ? 'bg-purple-500/22 border border-purple-400/55 text-purple-100' : 'text-slate-400'
-          }`}
-        >
-          <Settings className="w-2.5 h-2.5 shrink-0" />
-          设置
-        </button>
+      <div className="sticky top-0 z-20 bg-[#0b101b]/95 backdrop-blur-md py-1 -mx-2.5 px-2.5">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+          <button
+            type="button"
+            onClick={() => setSub('shop')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              sub === 'shop' ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100' : 'text-slate-400'
+            }`}
+          >
+            <ShoppingBag className="w-2.5 h-2.5 shrink-0" />
+            商店
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('candy')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              sub === 'candy' ? 'bg-pink-500/22 border border-pink-400/55 text-pink-100' : 'text-slate-400'
+            }`}
+          >
+            🍬糖果
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('dex')}
+            title={`全国图鉴 ${totalDex.caught}/${totalDex.total}`}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              sub === 'dex' ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100' : 'text-slate-400'
+            }`}
+          >
+            <BookOpen className="w-2.5 h-2.5 shrink-0" />
+            图鉴
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('celebrity')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              sub === 'celebrity'
+                ? 'bg-gradient-to-r from-rose-500/30 to-amber-400/25 border border-rose-300/65 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.22)]'
+                : 'text-slate-400'
+            }`}
+          >
+            <Star className="w-2.5 h-2.5 shrink-0 text-amber-300" />
+            名人
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('settings')}
+            className={`py-2 px-0.5 rounded-xl text-[9.5px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              sub === 'settings' ? 'bg-purple-500/22 border border-purple-400/55 text-purple-100' : 'text-slate-400'
+            }`}
+          >
+            <Settings className="w-2.5 h-2.5 shrink-0" />
+            设置
+          </button>
+        </div>
       </div>
 
       {/* ===== CELEBRITY DEX & BOND ===== */}
@@ -239,69 +238,39 @@ export function ShopDexTab({
       {sub === 'shop' && (
         <>
           {/* Pokéballs */}
-          <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-amber-200 mb-0.5">🔴 精灵球补给</div>
-            <div className="text-[10px] text-emerald-300/90 mb-2 leading-snug">
-              普通精灵球已免费无限自动投掷，无需购买；以下为可选进阶球（提升捕获率）
+          <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+            <div className="text-xs font-black text-amber-200">🔴 精灵球补给</div>
+            <div className="px-2.5 py-2 rounded-xl bg-emerald-500/14 border border-emerald-400/45 text-[10.5px] font-bold text-emerald-200 leading-snug">
+              🔴 普通精灵球已全面免费无限自动投掷
             </div>
-            <div className="flex flex-col gap-1.5">
-              {BALL_ORDER.map((bid) => {
-                const b = BALLS[bid];
-                const isPoke = bid === 'poke';
-                const isMaster = bid === 'master';
-                const qty = state.balls[bid] ?? 0;
-                const price1 = isMaster ? 220 : b.price;
-                const can1 = isMaster ? state.stardust >= price1 : state.coins >= price1;
-                const can10 = !isMaster && state.coins >= price1 * 10;
-                return (
-                  <div
-                    key={bid}
-                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <PokeballIcon ballId={bid} size={26} />
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                          <span>{b.name}</span>
-                          {!isPoke && (
-                            <span className="text-[10px] text-emerald-300 tabular-nums">持有 {qty}</span>
-                          )}
-                        </div>
-                        <div className="text-[9.5px] text-slate-400 truncate">{b.desc}</div>
+            {(() => {
+              const b = BALLS.master;
+              const qty = state.balls.master ?? 0;
+              const price1 = 220;
+              const can1 = state.stardust >= price1 && Boolean(onBuyBall);
+              return (
+                <div className="p-2 rounded-xl bg-gradient-to-r from-purple-950/60 via-slate-900/80 to-fuchsia-950/50 border border-purple-400/40 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <PokeballIcon ballId="master" size={28} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <span>🔮 {b.name}（星尘兑换）</span>
+                        <span className="text-[10px] text-purple-200 tabular-nums">持有 {qty}</span>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isPoke ? (
-                        <span className="px-2 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/55 text-[9.5px] font-black text-emerald-200 whitespace-nowrap">
-                          免费无限 ∞（默认自动投掷）
-                        </span>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!can1}
-                            onClick={() => onBuyBall(bid, 1)}
-                            className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
-                          >
-                            ×1 ({price1}{isMaster ? '星尘' : '金'})
-                          </button>
-                          {!isMaster && (
-                            <button
-                              type="button"
-                              disabled={!can10}
-                              onClick={() => onBuyBall(bid, 10)}
-                              className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 disabled:opacity-35 text-[9.5px] font-black tabular-nums active:scale-95"
-                            >
-                              ×10
-                            </button>
-                          )}
-                        </>
-                      )}
+                      <div className="text-[9.5px] text-slate-300 truncate">{b.desc}</div>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    disabled={!can1}
+                    onClick={() => onBuyBall?.('master', 1)}
+                    className="px-2.5 py-1.5 min-h-[30px] rounded-xl bg-gradient-to-r from-purple-500/40 to-fuchsia-500/40 border border-purple-300/60 disabled:opacity-35 text-[10px] font-black text-purple-100 tabular-nums shrink-0 active:scale-95"
+                  >
+                    兑换 ({price1}星尘)
+                  </button>
+                </div>
+              );
+            })()}
           </section>
 
           {/* Berries */}
@@ -314,33 +283,51 @@ export function ShopDexTab({
                 return (
                   <div
                     key={bid}
-                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex flex-col gap-1.5"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
-                        <span>{b.icon}</span>
-                        <span>{b.name}</span>
-                        <span className="text-[10px] text-sky-300 tabular-nums">持有 {qty}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-extrabold text-white flex items-center gap-1 flex-wrap">
+                          <span>{b.icon}</span>
+                          <span>{b.name}</span>
+                          <span className="text-[10px] text-sky-300 tabular-nums">持有 {qty}</span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 leading-snug">{b.desc}</div>
                       </div>
-                      <div className="text-[9.5px] text-slate-400 leading-snug">{b.desc}</div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
                       {qty > 0 && (
                         <button
                           type="button"
                           onClick={() => onActivateBerry(bid)}
-                          className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] font-bold text-emerald-200 active:scale-95"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] font-bold text-emerald-200 shrink-0 active:scale-95"
                         >
                           使用
                         </button>
                       )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
                         disabled={state.coins < b.price}
                         onClick={() => onBuyBerry(bid, 1)}
-                        className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                        className="py-1 px-1.5 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
                       >
-                        买({b.price}金)
+                        买1 ({b.price}金)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={state.coins < b.price * 5}
+                        onClick={() => onBuyBerry(bid, 5)}
+                        className="py-1 px-1.5 rounded-lg bg-amber-400/20 border border-amber-400/50 disabled:opacity-35 text-[9.5px] font-bold text-amber-200 tabular-nums active:scale-95"
+                      >
+                        ×5 ({b.price * 5}金)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={state.coins < b.price * 20}
+                        onClick={() => onBuyBerry(bid, 20)}
+                        className="py-1 px-1.5 rounded-lg bg-amber-400/25 border border-amber-400/60 disabled:opacity-35 text-[9.5px] font-black text-amber-100 tabular-nums active:scale-95"
+                      >
+                        ×20 ({b.price * 20}金)
                       </button>
                     </div>
                   </div>
@@ -385,40 +372,6 @@ export function ShopDexTab({
                       className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-35 text-slate-950 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
                     >
                       {maxed ? '已满级' : `${cost}${u.currency === 'coins' ? '金' : '星尘'}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-          {/* Held Items Boutique */}
-          <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-sky-200 mb-2">🎒 携带道具专柜（前往队伍装备）</div>
-            <div className="flex flex-col gap-1.5">
-              {HELD_ITEM_ORDER.map((hid) => {
-                const it = HELD_ITEMS[hid];
-                const qty = state.heldItems?.[hid] ?? 0;
-                const canAfford = state.coins >= it.price;
-                return (
-                  <div
-                    key={hid}
-                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
-                        <span>{it.icon}</span>
-                        <span>{it.name}</span>
-                        <span className="text-[10px] text-sky-300 tabular-nums">库存 {qty}</span>
-                      </div>
-                      <div className="text-[9.5px] text-slate-400 leading-snug">{it.desc}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => onBuyHeldItem(hid)}
-                      className="px-2.5 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/55 disabled:opacity-35 text-sky-100 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
-                    >
-                      {it.price}金
                     </button>
                   </div>
                 );
@@ -751,13 +704,15 @@ export function ShopDexTab({
 
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">
             <div className="font-black text-amber-200">🤖 自动挂机抓宠规则</div>
+            <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-bold text-emerald-200 leading-snug">
+              所有野外与团战投球均为全自动免费无限投掷；🔮 大师球将自动留用于 100 保底团战或闪光传说。
+            </div>
             {(
               [
                 ['enabled', '开启自动投球抓宠'],
-                ['autoBuyBalls', '进阶球不足时自动用金币补购（默认关，标准精灵球免费无限）'],
                 ['catchUncaught', '自动抓未收录新图鉴'],
                 ['catchDuplicates', '自动抓重复宠（自动融合升 ★星 + 星尘）'],
-                ['alwaysCatchShiny', '遇到 ✨闪光必用稀有球抓捕'],
+                ['alwaysCatchShiny', '遇到 ✨闪光必抓'],
                 ['autoEvolve', '达到进化等级自动进化'],
               ] as const
             ).map(([key, label]) => (
@@ -770,37 +725,6 @@ export function ShopDexTab({
                 />
               </label>
             ))}
-
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-300">自动补球保留金币底线：</span>
-              <select
-                value={state.autoCatch.autoBuyReserveCoins ?? 0}
-                onChange={(e) =>
-                  onUpdateAutoCatch({ autoBuyReserveCoins: Number(e.target.value) })
-                }
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-amber-200 font-bold"
-              >
-                <option value={0}>不保留 (0金)</option>
-                <option value={500}>保留 500 金</option>
-                <option value={2000}>保留 2,000 金</option>
-                <option value={5000}>保留 5,000 金</option>
-              </select>
-            </div>
-
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-300">稀有/闪光/传说优先球：</span>
-              <select
-                value={state.autoCatch.rareBall}
-                onChange={(e) => onUpdateAutoCatch({ rareBall: e.target.value as BallId })}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-amber-200 font-bold"
-              >
-                {BALL_ORDER.map((bid) => (
-                  <option key={bid} value={bid}>
-                    {BALLS[bid].name} ({state.balls[bid]})
-                  </option>
-                ))}
-              </select>
-            </div>
           </section>
 
           <section className="poke-card rounded-2xl p-3 flex flex-col gap-2 text-xs">

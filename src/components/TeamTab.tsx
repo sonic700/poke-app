@@ -1,6 +1,5 @@
 import { ArrowUpCircle, Crown, Gem, Globe, Shield, Sparkles, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { HELD_ITEM_ORDER, HELD_ITEMS } from '../data/heldItems';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
@@ -51,9 +50,11 @@ interface TeamTabProps {
   onConsolidateDuplicates?: () => void;
   onWonderTrade: (uid: string, tier: 'normal' | 'premium') => WonderTradeRecord | null;
   onToggleDaycareSlot: (uid: string) => void;
+  onSetDaycareDitto?: (uid: string | null) => void;
+  onToggleDaycareHelper?: (uid: string) => void;
   onBuyEgg: (kind: 'baby' | 'rare' | 'shiny') => void;
   onHatchEgg: (eggId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
-  onEquipHeldItem: (uid: string, itemId: HeldItemId | null) => void;
+  onEquipHeldItem?: (uid: string, itemId: HeldItemId | null) => void;
   onUseMint: (uid: string, nature: NatureId) => void;
   onUseBottleCap: (uid: string) => void;
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
@@ -84,7 +85,6 @@ export function TeamTab({
   onUpgradeSupremeRank,
   onUnlockDaycareSlot,
   onAutoCounterTeam,
-  onAutoEquipItems,
   onSavePreset,
   onApplyPreset,
   onDeletePreset,
@@ -97,9 +97,10 @@ export function TeamTab({
   onConsolidateDuplicates,
   onWonderTrade,
   onToggleDaycareSlot,
+  onSetDaycareDitto,
+  onToggleDaycareHelper,
   onBuyEgg,
   onHatchEgg,
-  onEquipHeldItem,
   onUseMint,
   onUseBottleCap,
   onUseVitamin,
@@ -107,7 +108,7 @@ export function TeamTab({
   onResetEvs,
   onToggleEvLock,
 }: TeamTabProps) {
-  const [selectedUid, setSelectedUid] = useState<string | null>(state.partyUids[0] ?? null);
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [internalFilter, setInternalFilter] = useState<BoxFilter>('all');
   const [sortBy, setSortBy] = useState<BoxSort>('power');
   const [presetManageOpen, setPresetManageOpen] = useState(false);
@@ -135,7 +136,7 @@ export function TeamTab({
   const nextGym = getNextUndefeatedGym(state);
 
   const selectedMon: OwnedPokemon | null =
-    state.collection.find((p) => p.uid === selectedUid) ?? party[0] ?? null;
+    selectedUid ? (state.collection.find((p) => p.uid === selectedUid) ?? null) : null;
   const partyIdx = selectedMon ? party.findIndex((p) => p.uid === selectedMon.uid) : -1;
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
@@ -203,60 +204,62 @@ export function TeamTab({
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
       {/* Sub-tab Switcher: Party/Box vs Mega Studio vs Daycare vs Wonder Trade */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
-        <button
-          type="button"
-          onClick={() => onChangeSubTab('team')}
-          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
-            subTab === 'team'
-              ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
-              : 'text-slate-400'
-          }`}
-        >
-          ⚔️ 队伍
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeSubTab('mega')}
-          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
-            subTab === 'mega'
-              ? 'bg-purple-500/25 border border-purple-400/60 text-purple-100'
-              : 'text-slate-400'
-          }`}
-        >
-          💎 Mega
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeSubTab('daycare')}
-          className={`relative py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
-            subTab === 'daycare'
-              ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
-              : 'text-slate-400'
-          }`}
-        >
-          🥚 孵蛋
-          {readyEggs > 0 && (
-            <span className="px-1 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black tabular-nums">
-              {readyEggs}
+      <div className="sticky top-0 z-20 bg-[#0b101b]/95 backdrop-blur-md py-1 -mx-2.5 px-2.5">
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('team')}
+            className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+              subTab === 'team'
+                ? 'bg-amber-400/22 border border-amber-400/55 text-amber-100'
+                : 'text-slate-400'
+            }`}
+          >
+            ⚔️ 队伍
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('mega')}
+            className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+              subTab === 'mega'
+                ? 'bg-purple-500/25 border border-purple-400/60 text-purple-100'
+                : 'text-slate-400'
+            }`}
+          >
+            💎 Mega
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('daycare')}
+            className={`relative py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+              subTab === 'daycare'
+                ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
+                : 'text-slate-400'
+            }`}
+          >
+            🥚 孵蛋
+            {readyEggs > 0 && (
+              <span className="px-1 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black tabular-nums">
+                {readyEggs}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('trade')}
+            className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
+              subTab === 'trade'
+                ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
+                : 'text-slate-400'
+            }`}
+          >
+            <Globe className="w-3 h-3" />
+            交换
+            <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
+              {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
             </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeSubTab('trade')}
-          className={`py-2 px-0.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-0.5 transition ${
-            subTab === 'trade'
-              ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
-              : 'text-slate-400'
-          }`}
-        >
-          <Globe className="w-3 h-3" />
-          交换
-          <span className="px-1 rounded-full bg-sky-400/25 text-sky-100 text-[8px] font-black tabular-nums">
-            {state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES}
-          </span>
-        </button>
+          </button>
+        </div>
       </div>
 
       {subTab === 'trade' ? (
@@ -274,6 +277,8 @@ export function TeamTab({
           state={state}
           onToggleDaycareSlot={onToggleDaycareSlot}
           onUnlockDaycareSlot={onUnlockDaycareSlot}
+          onSetDaycareDitto={onSetDaycareDitto}
+          onToggleDaycareHelper={onToggleDaycareHelper}
           onBuyEgg={onBuyEgg}
           onHatchEgg={onHatchEgg}
         />
@@ -304,16 +309,6 @@ export function TeamTab({
                 className="px-2 py-1 rounded-xl bg-amber-400/20 border border-amber-400/50 text-[10px] font-black text-amber-200 flex items-center gap-0.5 active:scale-95"
               >
                 🧠 胜率/推荐
-              </button>
-            )}
-            {onAutoEquipItems && (
-              <button
-                type="button"
-                onClick={onAutoEquipItems}
-                className="px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-200 flex items-center gap-0.5 active:scale-95"
-                title="自动为当前出战小队分配最佳携带道具"
-              >
-                ⚡一键配装
               </button>
             )}
             {nextGym && (
@@ -541,10 +536,35 @@ export function TeamTab({
         )}
       </section>
 
-      {/* 2. Selected Pokémon Inspector Card */}
+      {/* 2. Selected Pokémon Inspector Bottom-Sheet Drawer */}
       {selectedMon && selectedStats && selectedSp && (
-        <section className="poke-card rounded-2xl p-3">
-          <div className="flex items-start gap-2.5">
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-2"
+          onClick={() => setSelectedUid(null)}
+        >
+          <section
+            className="w-full max-w-[410px] max-h-[80vh] overflow-y-auto poke-scroll rounded-2xl border border-amber-400/50 bg-[#0f1624] p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky -top-3 z-10 -mx-3 -mt-3 mb-2.5 flex items-center justify-between gap-2 border-b border-white/10 bg-[#0f1624]/95 px-3 pt-2.5 pb-2 backdrop-blur-md">
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="text-xs font-black text-amber-200 truncate">
+                  {selectedMon.shiny ? '✨ ' : ''}
+                  {selectedStats.name}
+                </span>
+                <span className="text-[10px] font-bold text-slate-300 tabular-nums shrink-0">
+                  Lv.{selectedMon.level} · ★{selectedMon.stars}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedUid(null)}
+                className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-black text-slate-100 shrink-0 active:scale-95"
+              >
+                × 关闭
+              </button>
+            </div>
+            <div className="flex items-start gap-2.5">
             <div className="flex flex-col items-center gap-1 shrink-0">
               <div className="p-1.5 rounded-2xl bg-black/45 border border-white/10">
                 <PokemonSprite
@@ -617,11 +637,6 @@ export function TeamTab({
                 {selectedMon.pokerus && (
                   <span className="px-1.5 py-[0.5px] rounded bg-fuchsia-500/25 border border-fuchsia-400/45 text-fuchsia-200 text-[8.5px] font-bold">
                     🦠 病毒(EXP+50%/攻防+6%)
-                  </span>
-                )}
-                {selectedMon.heldItem && (
-                  <span className="px-1.5 py-[0.5px] rounded bg-sky-500/20 border border-sky-400/45 text-sky-200 text-[8.5px] font-bold">
-                    {HELD_ITEMS[selectedMon.heldItem].icon} {HELD_ITEMS[selectedMon.heldItem].name}
                   </span>
                 )}
                 {(selectedSp.isLegendary || selectedSp.isMythical) && (
@@ -860,45 +875,6 @@ export function TeamTab({
             );
           })()}
 
-          {/* Held Item Equipment Row */}
-          <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-bold text-sky-300">🎒 携带道具：</span>
-            <select
-              value={selectedMon.heldItem ?? ''}
-              onChange={(e) =>
-                onEquipHeldItem(
-                  selectedMon.uid,
-                  e.target.value ? (e.target.value as HeldItemId) : null
-                )
-              }
-              aria-label="选择携带道具"
-              className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[10px] font-bold text-amber-200"
-            >
-              <option value="">（未携带道具）</option>
-              {selectedMon.heldItem && (
-                <option value={selectedMon.heldItem}>
-                  已装备：{HELD_ITEMS[selectedMon.heldItem].icon} {HELD_ITEMS[selectedMon.heldItem].name}（{HELD_ITEMS[selectedMon.heldItem].shortTag}）
-                </option>
-              )}
-              {HELD_ITEM_ORDER.filter(
-                (id) => id !== selectedMon.heldItem && (state.heldItems?.[id] ?? 0) > 0
-              ).map((id) => (
-                <option key={id} value={id}>
-                  {HELD_ITEMS[id].icon} {HELD_ITEMS[id].name} ×{state.heldItems?.[id]}（{HELD_ITEMS[id].shortTag}）
-                </option>
-              ))}
-            </select>
-            {selectedMon.heldItem && (
-              <button
-                type="button"
-                onClick={() => onEquipHeldItem(selectedMon.uid, null)}
-                className="px-2 py-1 rounded-lg bg-white/8 border border-white/15 text-[9.5px] font-bold text-slate-300 active:scale-95"
-              >
-                卸下
-              </button>
-            )}
-          </div>
-
           {/* Mega Stone Equipment Row */}
           {availableMegas.length > 0 ? (
             <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
@@ -993,7 +969,8 @@ export function TeamTab({
               onToggleEvLock={onToggleEvLock}
             />
           </div>
-        </section>
+          </section>
+        </div>
       )}
 
       {/* 3. Unlimited PC Box */}

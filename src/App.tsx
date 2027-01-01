@@ -19,8 +19,10 @@ import {
   buyBerry,
   buyRaidTicket,
   buyUpgrade,
+  canClaimJirachiWish,
   chooseStarterPokemon,
   claimAllMissionRewards,
+  claimJirachiWish,
   claimMissionReward,
   consolidateDuplicatePokemon,
   deleteTeamPreset,
@@ -40,6 +42,7 @@ import {
   summonRegionWeather,
   switchPokemonForm,
   toggleAutoBuyRaidTickets,
+  toggleAutoRefillBerry,
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
@@ -70,7 +73,14 @@ import {
   setShowcaseCelebrity,
   summonCelebrityAssist,
 } from './engine/celebrities';
-import { buyHatcheryEgg, hatchEgg, toggleDaycareSlot, unlockDaycareSlot } from './engine/daycare';
+import {
+  buyHatcheryEgg,
+  hatchEgg,
+  setDaycareDitto,
+  toggleDaycareHelper,
+  toggleDaycareSlot,
+  unlockDaycareSlot,
+} from './engine/daycare';
 import { startEliteChallenge } from './engine/eliteTiers';
 import {
   buyGameCornerTokens,
@@ -87,7 +97,7 @@ import {
   useGoldBottleCap as applyGoldBottleCap,
   useNatureMint as applyNatureMint,
 } from './engine/genetics';
-import { buyHeldItem, equipHeldItem } from './engine/heldItems';
+import { buyHeldItem } from './engine/heldItems';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
 import { enterSafariZone, safariAction } from './engine/safari';
 import {
@@ -100,6 +110,7 @@ import {
 import {
   abandonPausedShiny,
   computeOfflineProgress,
+  dismissVictoryPhase,
   pushLog,
   resetBattleTelemetry,
   startGymBattle,
@@ -139,7 +150,7 @@ import {
   type UpdateCheckResult,
 } from './engine/updater';
 import { performWonderTrade } from './engine/wonderTrade';
-import { attackWorldBoss, throwWorldBossBall } from './engine/worldBoss';
+import { attackWorldBoss, challengeArceusElite, throwWorldBossBall } from './engine/worldBoss';
 import type { GameState, RaidJumpTarget, WonderTradeRecord } from './types/game';
 
 type TabId = 'adventure' | 'map' | 'team' | 'raids' | 'shop';
@@ -165,6 +176,7 @@ export default function App() {
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [raidJumpTarget, setRaidJumpTarget] = useState<RaidJumpTarget | null>(null);
   const [selectedTierByRaid, setSelectedTierByRaid] = useState<Record<string, number>>({});
+  const [jirachiToast, setJirachiToast] = useState<string | null>(null);
 
   const openRaidsWithTarget = (target?: RaidJumpTarget) => {
     setRaidJumpTarget(target ?? null);
@@ -596,7 +608,12 @@ export default function App() {
   return (
     <div className="h-[100dvh] w-full flex justify-center bg-[#05070c] overflow-hidden">
       {/* Xiaomi 14 400x890 Portrait Frame */}
-      <div className="w-full max-w-[412px] h-full flex flex-col bg-[#0b101b] border-x border-white/8 shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-[412px] h-full flex flex-col bg-[#0b101b] border-x border-white/8 shadow-2xl overflow-hidden">
+        {jirachiToast && (
+          <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-[360px] w-[calc(100%-24px)] px-3.5 py-2 rounded-2xl border border-amber-300/80 bg-gradient-to-r from-indigo-950/95 via-amber-900/95 to-fuchsia-950/95 text-center text-[11.5px] font-black text-amber-100 shadow-[0_10px_30px_rgba(251,191,36,0.35)]">
+            🌠 基拉祈许愿达成：{jirachiToast}
+          </div>
+        )}
         {/* Top Trainer HUD */}
         <header
           className="relative shrink-0 px-3 pb-2 bg-gradient-to-r from-[#121a2d] via-[#152038] to-[#1a1830] border-b border-white/10"
@@ -811,25 +828,29 @@ export default function App() {
                 setTeamBoxFilter('evolve');
                 setActiveTab('team');
               }}
-              onToggleAutoBuyBalls={() =>
-                setState((prev) =>
-                  updateAutoCatch(prev, {
-                    autoBuyBalls: prev.autoCatch.autoBuyBalls === false,
-                  })
-                )
-              }
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}
-              onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
               onAbandonPausedShiny={() => setState((prev) => abandonPausedShiny(prev))}
               onChallengeGym={(gid) => setState((prev) => startGymBattle(prev, gid))}
               onAutoCounterTeam={(gid) => setState((prev) => autoBuildPartyForNextGym(prev, gid))}
-              onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}
-              onSetPreferredBall={(bid) => setState((prev) => updateAutoCatch(prev, { preferredBall: bid }))}
+              onActivateBerry={(bid, qty) => setState((prev) => activateBerry(prev, bid, qty))}
+              onToggleAutoRefillBerry={() => setState((prev) => toggleAutoRefillBerry(prev))}
+              canClaimJirachiWish={canClaimJirachiWish(state)}
+              onClaimJirachiWish={() => {
+                const res = claimJirachiWish(stateRef.current);
+                if (res) {
+                  stateRef.current = res.state;
+                  setState(res.state);
+                  setJirachiToast(res.rewardText);
+                  window.setTimeout(() => setJirachiToast(null), 3500);
+                }
+              }}
               onToggleSpeed={() =>
                 setState((prev) => ({ ...prev, gameSpeed: prev.gameSpeed === 1 ? 2 : 1 }))
               }
               onOpenMap={() => setActiveTab('map')}
               onOpenRaids={openRaidsWithTarget}
+              onTravelRoute={(rid) => setState((prev) => travelToRoute(prev, rid))}
+              onDismissVictoryPhase={() => setState((prev) => dismissVictoryPhase(prev))}
               onSetHuntingTarget={(speciesId) => setState((prev) => setHuntingTarget(prev, speciesId))}
               onResetTelemetry={() => setState((prev) => resetBattleTelemetry(prev))}
               onOpenCelebrityDex={() => {
@@ -888,6 +909,12 @@ export default function App() {
                   return res ? res.state : prev;
                 })
               }
+              onToggleRegionLock={() =>
+                setState((prev) => ({
+                  ...prev,
+                  hardcoreRegionLock: !prev.hardcoreRegionLock,
+                }))
+              }
             />
           )}
 
@@ -911,7 +938,6 @@ export default function App() {
               onUpgradeSupremeRank={(uid) => setState((prev) => upgradeSupremeRank(prev, uid))}
               onUnlockDaycareSlot={() => setState((prev) => unlockDaycareSlot(prev))}
               onAutoCounterTeam={() => setState((prev) => autoBuildPartyForNextGym(prev))}
-              onAutoEquipItems={() => setState((prev) => autoEquipBestHeldItems(prev))}
               onSavePreset={(slotIndex) => setState((prev) => saveTeamPreset(prev, slotIndex))}
               onApplyPreset={(slotIndex) => setState((prev) => applyTeamPreset(prev, slotIndex))}
               onDeletePreset={(slotIndex) => setState((prev) => deleteTeamPreset(prev, slotIndex))}
@@ -924,9 +950,10 @@ export default function App() {
               onConsolidateDuplicates={() => setState((prev) => consolidateDuplicatePokemon(prev))}
               onWonderTrade={handleWonderTrade}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
+              onSetDaycareDitto={(uid) => setState((prev) => setDaycareDitto(prev, uid))}
+              onToggleDaycareHelper={(uid) => setState((prev) => toggleDaycareHelper(prev, uid))}
               onBuyEgg={(kind) => setState((prev) => buyHatcheryEgg(prev, kind))}
               onHatchEgg={handleHatchEgg}
-              onEquipHeldItem={(uid, itemId) => setState((prev) => equipHeldItem(prev, uid, itemId))}
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
               onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
@@ -989,6 +1016,9 @@ export default function App() {
               }
               onThrowWorldBossBall={() =>
                 setState((prev) => throwWorldBossBall(prev).state)
+              }
+              onChallengeArceusElite={(tier) =>
+                setState((prev) => challengeArceusElite(prev, tier).state)
               }
             />
           )}

@@ -21,6 +21,18 @@ export const DAYCARE_CANDY_INTERVAL_NORMAL_MS = 120_000;
 export const DAYCARE_CANDY_INTERVAL_LEGENDARY_MS = 1_800_000;
 export const HATCHERY_MAX_EGGS = 6;
 export const DAYCARE_EGG_BATTLES = 12;
+export const DAYCARE_MYTHICAL_HELPER_IDS: readonly number[] = [151, 251, 492, 494, 719];
+
+export interface DaycareHelperBonuses {
+  offlineCapHours: number;
+  berryChargeMult: number;
+  autoFeedBerry: boolean;
+  rewardMult: number;
+  shinyEggMult: number;
+  undergroundBonus: number;
+  hasDitto: boolean;
+  helperSummary: string[];
+}
 
 export const EGG_SHOP_COSTS = {
   baby: { currency: 'coins' as const, amount: 600 },
@@ -104,11 +116,25 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
     typeof unlockedRaw === 'number' && Number.isFinite(unlockedRaw)
       ? Math.max(2, Math.min(DAYCARE_MAX_SLOTS, Math.floor(unlockedRaw)))
       : 2;
+  const dittoUid =
+    typeof daycare?.dittoUid === 'string' && daycare.dittoUid.length > 0
+      ? daycare.dittoUid
+      : null;
+  const rawHelpers = Array.isArray(daycare?.helperUids) ? daycare.helperUids : [];
+  const helperUids: string[] = [];
+  for (const id of rawHelpers) {
+    if (typeof id === 'string' && id.length > 0 && !helperUids.includes(id)) {
+      helperUids.push(id);
+      if (helperUids.length >= 2) break;
+    }
+  }
   return {
     slotUids: Array.isArray(daycare?.slotUids)
       ? daycare.slotUids.slice(0, DAYCARE_MAX_SLOTS)
       : [],
     unlockedSlots,
+    dittoUid,
+    helperUids,
     candyTimersMs: sanitizeCandyTimers(daycare?.candyTimersMs),
     eggProgressBattles:
       typeof daycare?.eggProgressBattles === 'number' && Number.isFinite(daycare.eggProgressBattles)
@@ -119,6 +145,193 @@ function ensureDaycare(daycare?: DaycareState): DaycareState {
       typeof daycare?.totalHatched === 'number' && Number.isFinite(daycare.totalHatched)
         ? Math.max(0, Math.floor(daycare.totalHatched))
         : 0,
+  };
+}
+
+export function getDaycareHelperBonuses(state: GameState): DaycareHelperBonuses {
+  const daycare = ensureDaycare(state.daycare);
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+
+  let hasDitto = false;
+  let shinyEggMult = 1.0;
+  let offlineCapHours = 8;
+  let berryChargeMult = 1.0;
+  let autoFeedBerry = false;
+  let rewardMult = 1.0;
+  let undergroundBonus = 0;
+  const helperSummary: string[] = [];
+
+  if (daycare.dittoUid) {
+    const ditto = byUid.get(daycare.dittoUid);
+    if (ditto && ditto.speciesId === 132 && !ditto.megaId) {
+      hasDitto = true;
+      if (ditto.shiny) {
+        shinyEggMult =
+          1.05 +
+          Math.min(0.15, Math.max(0, ditto.stars - 1) * 0.015 + (ditto.supremeRank ?? 0) * 0.02);
+        helperSummary.push(`✨闪光百变怪: 闪蛋率×${shinyEggMult.toFixed(2)}`);
+      } else {
+        helperSummary.push('百变怪: 产蛋+50%');
+      }
+    }
+  }
+
+  const helpers = (daycare.helperUids ?? [])
+    .map((id) => byUid.get(id))
+    .filter(
+      (p): p is OwnedPokemon =>
+        Boolean(p && DAYCARE_MYTHICAL_HELPER_IDS.includes(p.speciesId) && !p.megaId)
+    )
+    .slice(0, 2);
+
+  if (helpers.length > 0) {
+    const hasMew = helpers.some((h) => h.speciesId === 151);
+    const mewDouble = hasMew ? 2 : 1;
+    const victiniRankBonus = helpers.some((h) => h.speciesId === 494) ? 1 : 0;
+
+    if (hasMew) {
+      helperSummary.push('梦幻: 辅助效果×2');
+    }
+
+    for (const h of helpers) {
+      const rank = Math.min(
+        6,
+        Math.floor(Math.max(0, h.stars - 1) / 2) + (h.supremeRank ?? 0) + victiniRankBonus
+      );
+      if (h.speciesId === 251) {
+        offlineCapHours = 16;
+        helperSummary.push('雪拉比: 离线上限16h');
+      } else if (h.speciesId === 492) {
+        autoFeedBerry = true;
+        berryChargeMult = 1 + Math.min(2.0, (0.5 + rank * 0.25) * mewDouble);
+        helperSummary.push(`谢米: 自动续吃+场次+${Math.round((berryChargeMult - 1) * 100)}%`);
+      } else if (h.speciesId === 494) {
+        rewardMult = 1 + Math.min(0.5, (0.15 + rank * 0.04) * mewDouble);
+        helperSummary.push(
+          `比克提尼: 辅助等阶+1 & 收益+${Math.round((rewardMult - 1) * 100)}%`
+        );
+      } else if (h.speciesId === 719) {
+        undergroundBonus = Math.min(1.5, (0.3 + rank * 0.14) * mewDouble);
+        helperSummary.push(`蒂安希: 地下掉落+${Math.round(undergroundBonus * 100)}%`);
+      }
+    }
+  }
+
+  return {
+    offlineCapHours,
+    berryChargeMult,
+    autoFeedBerry,
+    rewardMult,
+    shinyEggMult,
+    undergroundBonus,
+    hasDitto,
+    helperSummary,
+  };
+}
+
+export function setDaycareDitto(
+  state: GameState,
+  uid: string | null,
+  now = Date.now()
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  if (uid === null) {
+    if (!daycare.dittoUid) return state;
+    const prevMon = state.collection.find((p) => p.uid === daycare.dittoUid);
+    const nextTimers = { ...(daycare.candyTimersMs ?? {}) };
+    delete nextTimers[daycare.dittoUid];
+    const name = prevMon ? POKEDEX[prevMon.speciesId]?.name ?? '百变怪' : '百变怪';
+    return {
+      ...state,
+      daycare: {
+        ...daycare,
+        dittoUid: null,
+        candyTimersMs: nextTimers,
+      },
+      logs: appendLog(state.logs, 'system', `🧬 已撤下培育屋【${name}】。`, now),
+    };
+  }
+
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon || mon.speciesId !== 132 || mon.megaId) return state;
+  if (
+    state.partyUids.includes(uid) ||
+    daycare.slotUids.includes(uid) ||
+    (daycare.helperUids ?? []).includes(uid)
+  ) {
+    return state;
+  }
+
+  const nextTimers = { ...(daycare.candyTimersMs ?? {}) };
+  if (daycare.dittoUid && daycare.dittoUid !== uid) {
+    delete nextTimers[daycare.dittoUid];
+  }
+
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      dittoUid: uid,
+      candyTimersMs: nextTimers,
+    },
+    logs: appendLog(
+      state.logs,
+      mon.shiny ? 'shiny' : 'system',
+      `🧬 已派驻【${mon.shiny ? '✨闪光 ' : ''}百变怪】进入培育屋专用槽（产蛋+50%${mon.shiny ? '·闪蛋率提升' : ''}）！`,
+      now
+    ),
+  };
+}
+
+export function toggleDaycareHelper(
+  state: GameState,
+  uid: string,
+  now = Date.now()
+): GameState {
+  const daycare = ensureDaycare(state.daycare);
+  const currentHelpers = daycare.helperUids ?? [];
+
+  if (currentHelpers.includes(uid)) {
+    const nextHelpers = currentHelpers.filter((id) => id !== uid);
+    const nextTimers = { ...(daycare.candyTimersMs ?? {}) };
+    delete nextTimers[uid];
+    const mon = state.collection.find((p) => p.uid === uid);
+    const name = mon ? POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}` : uid;
+    return {
+      ...state,
+      daycare: {
+        ...daycare,
+        helperUids: nextHelpers,
+        candyTimersMs: nextTimers,
+      },
+      logs: appendLog(state.logs, 'system', `🌟 已将幻之助手【${name}】从培育屋撤回。`, now),
+    };
+  }
+
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon || !DAYCARE_MYTHICAL_HELPER_IDS.includes(mon.speciesId) || mon.megaId) return state;
+  if (
+    state.partyUids.includes(uid) ||
+    daycare.slotUids.includes(uid) ||
+    daycare.dittoUid === uid ||
+    currentHelpers.length >= 2
+  ) {
+    return state;
+  }
+
+  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  return {
+    ...state,
+    daycare: {
+      ...daycare,
+      helperUids: [...currentHelpers, uid],
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `🌟 已派驻幻之助手【${mon.shiny ? '✨' : ''}${name}】入驻培育屋（${currentHelpers.length + 1}/2）！`,
+      now
+    ),
   };
 }
 
@@ -159,7 +372,7 @@ export function getDaycareCandyIntervalMs(mon: OwnedPokemon): number {
     sp?.isLegendary || sp?.isMythical
       ? DAYCARE_CANDY_INTERVAL_LEGENDARY_MS
       : DAYCARE_CANDY_INTERVAL_NORMAL_MS;
-  return mon.shiny ? baseMs / 10 : baseMs;
+  return mon.shiny ? baseMs / 5 : baseMs;
 }
 
 export function tickDaycareCandies(
@@ -169,14 +382,21 @@ export function tickDaycareCandies(
 ): GameState {
   if (!Number.isFinite(dtMs) || dtMs <= 0) return state;
   const daycare = ensureDaycare(state.daycare);
-  if (daycare.slotUids.length === 0) return state;
+  const candyUids = Array.from(
+    new Set([
+      ...daycare.slotUids,
+      ...(daycare.dittoUid ? [daycare.dittoUid] : []),
+      ...(daycare.helperUids ?? []),
+    ])
+  );
+  if (candyUids.length === 0) return state;
 
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
   const prevTimers = daycare.candyTimersMs ?? {};
   const nextTimers: Record<string, number> = {};
   let harvested = 0;
 
-  for (const uid of daycare.slotUids) {
+  for (const uid of candyUids) {
     const mon = byUid.get(uid);
     if (!mon) continue;
     const intervalMs = getDaycareCandyIntervalMs(mon);
@@ -302,6 +522,17 @@ export function toggleDaycareSlot(state: GameState, uid: string): GameState {
 
   const mon = state.collection.find((p) => p.uid === uid);
   if (!mon) return state;
+  if (daycare.dittoUid === uid || (daycare.helperUids ?? []).includes(uid)) {
+    return {
+      ...state,
+      logs: appendLog(
+        state.logs,
+        'system',
+        '⚠️ 该宝可梦正在担任百变怪或幻之助手，无法同时放入普通寄养槽！',
+        now
+      ),
+    };
+  }
   if (daycare.slotUids.length >= getUnlockedDaycareSlots(state)) return state;
 
   const monName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
@@ -448,6 +679,7 @@ export function advanceDaycareProgress(
   if (battlesWon <= 0) return state;
 
   const daycare = ensureDaycare(state.daycare);
+  const helperBonuses = getDaycareHelperBonuses(state);
   const slotSet = new Set(daycare.slotUids);
   const slottedMons = getSlottedPokemon(state, daycare);
   const levelCap = getCurrentLevelCap(state);
@@ -528,7 +760,10 @@ export function advanceDaycareProgress(
   let nextEggProgress = daycare.eggProgressBattles;
 
   if (slottedMons.length >= 1) {
-    nextEggProgress += battlesWon;
+    const eggStepGain = helperBonuses.hasDitto
+      ? Math.max(battlesWon, Math.round(battlesWon * 1.5))
+      : battlesWon;
+    nextEggProgress += eggStepGain;
     const parentBasePool = slottedMons.map((p) => findBaseForm(p.speciesId));
 
     while (nextEggProgress >= DAYCARE_EGG_BATTLES) {
@@ -572,9 +807,10 @@ export function hatchEgg(
   if (!egg || egg.steps < egg.stepsRequired) return null;
 
   const slotted = getSlottedPokemon(state, daycare);
+  const helperBonuses = getDaycareHelperBonuses(state);
   const hasShinyParent = slotted.some((p) => p.shiny);
-  const shinyOdds =
-    egg.kind === 'normal' && hasShinyParent ? 1 / 12 : 1 / 24;
+  const baseShinyOdds = egg.kind === 'normal' && hasShinyParent ? 1 / 12 : 1 / 24;
+  const shinyOdds = Math.min(1, baseShinyOdds * helperBonuses.shinyEggMult);
   const hatchedShiny = egg.guaranteedShiny ? true : rng() < shinyOdds;
 
   const level = Math.max(5, Math.min(getCurrentLevelCap(state), 5));

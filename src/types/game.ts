@@ -190,6 +190,20 @@ export interface ActiveBattle {
   raidTier?: number;
   bossRage?: number;
   bossRageMoveName?: string;
+  isHorde?: boolean;
+  lastMoveType?: PokemonType;
+  lastMoveName?: string;
+  lastMoveDamage?: number;
+  lastMoveEff?: number;
+  lastMoveTarget?: 'enemy' | 'player';
+  lastMoveSeq?: number;
+  victoryPhase?: null | {
+    title: string;
+    subtitle: string;
+    rewardLine: string;
+    timerMs: number;
+    nextGymId?: string | null;
+  };
 }
 
 export interface LogEntry {
@@ -284,6 +298,8 @@ export interface EggItem {
 export interface DaycareState {
   slotUids: string[];
   unlockedSlots?: number;
+  dittoUid?: string | null;
+  helperUids?: string[];
   candyTimersMs?: Record<string, number>;
   eggProgressBattles: number;
   eggs: EggItem[];
@@ -344,6 +360,12 @@ export interface WorldBossState {
   captureThrowsToday: number;
   totalShieldsBroken: number;
   lastBattleLog?: string;
+  phase?: 1 | 2;
+  secondPlateType?: PokemonType;
+  secondShieldMax?: number;
+  secondShieldHp?: number;
+  secondShieldBroken?: boolean;
+  arceusEliteCleared?: number;
 }
 
 export interface EliteState {
@@ -558,6 +580,8 @@ export interface GameState {
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
   lastOfflineReport?: OfflineReport | null;
+  autoRefillBerry?: boolean;
+  jirachiWishDateKey?: string;
   soundEnabled: boolean;
   soundVolume: number;
 }

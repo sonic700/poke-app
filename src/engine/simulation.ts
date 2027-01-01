@@ -4,12 +4,13 @@ import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { GYM_MAP, REGION_MAP, REGIONS, ROUTE_MAP } from '../data/regions';
 import { SPECIAL_FORMS } from '../data/specialForms';
+import { TYPE_META, typeEffectiveness } from '../data/types';
 import { getShinyDexBonus, tickCandyFactory } from './candyFactory';
 import { getCelebrityBonuses, grantPassiveShowcaseAffinity } from './celebrities';
-import { advanceDaycareProgress, tickDaycareCandies } from './daycare';
+import { advanceDaycareProgress, getDaycareHelperBonuses, tickDaycareCandies } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
 import { awardBattleEvs, mergeIvs, rollIvs, rollNature } from './genetics';
-import { partyHasAmuletCoin, rollAndSpreadPokerus } from './heldItems';
+import { rollAndSpreadPokerus } from './heldItems';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
 import { getMoonPhaseState } from './moonCycle';
 import { SHINY_RAID_POOL } from './shinyRaids';
@@ -35,6 +36,7 @@ import type {
   StatTuple,
 } from '../types/game';
 import {
+  applyPrimalAbilityMult,
   calculateDamage,
   COMBAT_DIFFICULTY,
   computeCaptureChancePct,
@@ -42,13 +44,22 @@ import {
   computeShinyChance,
   expForLevel,
   getCurrentLevelCap,
+  getNextUndefeatedGym,
   getPokedexMilestoneBonus,
   getRegionBadges,
   getRouteMasteryBonus,
   isRegionUnlocked,
   RAID_TIER_CONFIG,
+  REGION_DIFFICULTY_SCALE,
   validateBossParty,
+  weatherDamageMult,
 } from './stats';
+
+const ALL_POKEMON_TYPES = Object.keys(TYPE_META) as PokemonType[];
+
+function combineAdditiveMult(...mults: number[]): number {
+  return Math.max(1, 1 + mults.reduce((s, m) => s + (m - 1), 0));
+}
 
 const MAX_LOGS = 60;
 export const WEATHER_DURATION_MS = 30 * 60 * 1000; // 30 min dynamic region weather cycle
@@ -272,6 +283,7 @@ function makeBattleShell(
       | 'raidTier'
       | 'bossRage'
       | 'bossRageMoveName'
+      | 'isHorde'
     >
   > = {}
 ): ActiveBattle {
@@ -303,6 +315,7 @@ function makeBattleShell(
     raidTier: extra.raidTier,
     bossRage: extra.bossRage,
     bossRageMoveName: extra.bossRageMoveName,
+    isHorde: extra.isHorde,
   };
 }
 
@@ -353,6 +366,29 @@ export function spawnWildBattle(
     route.minLevel + Math.floor(rng() * Math.max(1, route.maxLevel - route.minLevel + 1));
   const chainBonus =
     huntSpeciesId === pickedId ? getHuntingChainBonus(state.hunting?.chain ?? 0).shinyMult : 1;
+  const hordeChance = nanabActive ? 0.16 : 0.08;
+  const isHorde = rng() < hordeChance;
+  if (isHorde) {
+    const queue: EnemyUnit[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const hLevel =
+        route.minLevel + Math.floor(rng() * Math.max(1, route.maxLevel - route.minLevel + 1));
+      const hShiny =
+        rng() <
+        Math.min(1, computeShinyChance(state, route.regionId, { moonNow: now }) * chainBonus * 1.5);
+      const hTag = hShiny ? '✨ 群战闪光' : '群战';
+      queue.push(
+        buildEnemyUnit(pickedId, hLevel, hTag, {
+          shiny: hShiny,
+          hpMult: COMBAT_DIFFICULTY.wildHpMult,
+        })
+      );
+    }
+    return makeBattleShell(state, 'wild', `${route.name} · 群战波次 (×5)`, queue, {
+      routeId: route.id,
+      isHorde: true,
+    });
+  }
   const shiny = rng() < Math.min(1, computeShinyChance(state, route.regionId, { moonNow: now }) * chainBonus);
   const tag = shiny ? '✨ 野生闪光' : wSpawns.includes(pickedId) ? `${WEATHER_META[weather].icon} 天气限定` : '野生';
 
@@ -398,8 +434,15 @@ export function autoRestockBalls(state: GameState, now = Date.now()): GameState 
 }
 
 function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
+  if (
+    enemy.shiny &&
+    state.autoCatch.alwaysCatchShiny &&
+    (enemy.isLegendary || enemy.isMythical) &&
+    (state.balls.master ?? 0) > 0
+  ) {
+    return 'master';
+  }
   const isUncaught = !state.pokedex[enemy.speciesId]?.caught;
-  const isSpecial = enemy.shiny || enemy.isLegendary || enemy.isMythical || isUncaught;
 
   if (!state.autoCatch.enabled && !enemy.isLegendary && !enemy.isMythical) return null;
   if (enemy.shiny && !state.autoCatch.alwaysCatchShiny) return null;
@@ -408,22 +451,6 @@ function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
     if (!isUncaught && !state.autoCatch.catchDuplicates) return null;
   }
 
-  if (isSpecial) {
-    const paidOrder: BallId[] = [state.autoCatch.rareBall, 'ultra', 'dusk', 'timer', 'great'];
-    for (const bid of paidOrder) {
-      if (bid === 'poke') continue;
-      if (bid === 'master' && !enemy.shiny && !enemy.isLegendary && !enemy.isMythical) continue;
-      if ((state.balls[bid] ?? 0) > 0) return bid;
-    }
-    return 'poke';
-  }
-
-  if (
-    state.autoCatch.preferredBall !== 'poke' &&
-    (state.balls[state.autoCatch.preferredBall] ?? 0) > 0
-  ) {
-    return state.autoCatch.preferredBall;
-  }
   return 'poke';
 }
 
@@ -677,13 +704,12 @@ function awardPartyExp(
 
     if (level < cap) {
       const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
-      const heldExpMult = mon.heldItem === 'lucky_egg_item' ? 1.5 : 1.0;
       const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
       exp =
         mon.exp +
         Math.max(
           4,
-          Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * heldExpMult * pokerusExpMult)
+          Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * pokerusExpMult)
         );
 
       while (level < cap && exp >= expForLevel(level)) {
@@ -725,13 +751,41 @@ function awardPartyExp(
   return { ...state, collection: nextCollection, pokedex: nextPokedex, logs: nextLogs };
 }
 
-function consumeBerryCharge(state: GameState): GameState {
+function consumeBerryCharge(state: GameState, now: number = Date.now()): GameState {
   if (!state.activeBerry || state.activeBerryRemaining <= 0) return state;
+  const prevBerry = state.activeBerry;
   const rem = state.activeBerryRemaining - 1;
+  if (rem > 0) {
+    return {
+      ...state,
+      activeBerry: prevBerry,
+      activeBerryRemaining: rem,
+    };
+  }
+  const helperBonuses = getDaycareHelperBonuses(state);
+  const owned = state.berries[prevBerry] ?? 0;
+  if ((state.autoRefillBerry || helperBonuses.autoFeedBerry) && owned > 0) {
+    const def = BERRIES[prevBerry];
+    const perBerry = Math.max(1, Math.round(def.charges * helperBonuses.berryChargeMult));
+    const d = ensureTodayDailyProgress(state.daily, now);
+    return {
+      ...state,
+      berries: { ...state.berries, [prevBerry]: owned - 1 },
+      activeBerry: prevBerry,
+      activeBerryRemaining: perBerry,
+      daily: { ...d, berriesUsed: d.berriesUsed + 1 },
+      logs: pushLog(
+        state.logs,
+        'system',
+        `${def.icon} 自动续喂 1 个【${def.name}】（剩余 ${perBerry} 场 · 库存 ${owned - 1}）`,
+        now
+      ),
+    };
+  }
   return {
     ...state,
-    activeBerry: rem > 0 ? state.activeBerry : null,
-    activeBerryRemaining: rem,
+    activeBerry: null,
+    activeBerryRemaining: 0,
   };
 }
 
@@ -871,6 +925,21 @@ export function stepGameState(
 
   let state: GameState = { ...prev, lastTickAt: now };
   state = tickDaycareCandies(state, clampedDtMs, now);
+
+  if (state.battle?.victoryPhase) {
+    const nextTimerMs = state.battle.victoryPhase.timerMs - rawDeltaMs;
+    if (nextTimerMs > 0) {
+      state.battle = {
+        ...state.battle,
+        victoryPhase: {
+          ...state.battle.victoryPhase,
+          timerMs: nextTimerMs,
+        },
+      };
+      return state;
+    }
+    return { ...state, battle: spawnWildBattle(state, rng, now) };
+  }
 
   // 1. Dynamic Weather Rotation across all 6 regions
   state.weatherTimerMs -= rawDeltaMs;
@@ -1071,9 +1140,14 @@ export function stepGameState(
       ? 1.22
       : 1.0;
 
-  battle.elapsedMs += deltaMs;
-  battle.nextPlayerAttackMs -= deltaMs;
-  battle.nextEnemyAttackMs -= deltaMs;
+  const effectiveDeltaMs =
+    battle.kind === 'gym' || battle.kind === 'league' || battle.kind === 'elite'
+      ? Math.min(clampedDtMs * 1.15, deltaMs)
+      : deltaMs;
+
+  battle.elapsedMs += effectiveDeltaMs;
+  battle.nextPlayerAttackMs -= effectiveDeltaMs;
+  battle.nextEnemyAttackMs -= effectiveDeltaMs;
 
   const activeEnemy = battle.enemyQueue[battle.enemyIndex];
   const weather = state.weatherByRegion[state.activeRegionId] ?? 'clear';
@@ -1094,9 +1168,7 @@ export function stepGameState(
     const activeMon = party[battle.activeSlot] ?? party[0];
     const pStats = computePokemonStats(activeMon, eliteTier, shinyDexMult);
     const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
-    const baseCd = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
-    const nextPlayerCd =
-      activeMon.heldItem === 'quick_claw' ? Math.max(280, Math.round(baseCd * 0.8)) : baseCd;
+    const nextPlayerCd = Math.max(380, 760 - Math.min(260, pStats.speed * 0.7));
 
     const pStatus = battle.playerStatus;
     let playerSkipped = false;
@@ -1122,7 +1194,6 @@ export function stepGameState(
       // In Raids, all alive teammates contribute 8% assist damage alongside the active attacker!
       const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
       const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct : 1.0;
-      const lifeOrbMult = activeMon.heldItem === 'life_orb' ? 1.3 : 1.0;
       const playerAbility = getPokemonAbility(
         activeMon.speciesId,
         pStats.types,
@@ -1136,37 +1207,90 @@ export function stepGameState(
         activeEnemy.formId
       ).id;
 
-      const hit = calculateDamage(
-        {
-          speciesId: activeMon.speciesId,
-          types: pStats.types,
-          attack: pStats.attack,
-          spAttack: pStats.spAttack,
-          level: activeMon.level,
-          abilityId: playerAbility,
-          status: battle.playerStatus,
-        },
-        {
-          types: activeEnemy.types,
-          defense: activeEnemy.defense,
-          spDefense: activeEnemy.spDefense,
-          megaId: activeEnemy.megaId,
-          abilityId: enemyAbility,
-          status: battle.enemyStatus,
-        },
-        weather,
+      const totalExtraMult =
         raidMult *
-          teamAssistMult *
-          lifeOrbMult *
-          celebBonuses.powerMult *
-          (isRaid ? celebBonuses.raidMult : 1.0) *
-          assistMult,
-        rng
-      );
-      const finalDmg =
-        activeMon.heldItem === 'expert_belt' && hit.mult >= 2
-          ? Math.round(hit.damage * 1.2)
-          : hit.damage;
+        teamAssistMult *
+        celebBonuses.powerMult *
+        (isRaid ? celebBonuses.raidMult : 1.0) *
+        assistMult;
+
+      let hit: ReturnType<typeof calculateDamage>;
+      if (activeMon.speciesId === 493) {
+        let bestType: PokemonType = 'normal';
+        let bestEff = -1;
+        for (const t of ALL_POKEMON_TYPES) {
+          if (enemyAbility === 'levitate' && t === 'ground') continue;
+          if (enemyAbility === 'water_absorb' && t === 'water') continue;
+          if (enemyAbility === 'flash_fire' && t === 'fire') continue;
+          if (enemyAbility === 'volt_absorb' && t === 'electric') continue;
+          const eff =
+            typeEffectiveness(t, activeEnemy.types) *
+            applyPrimalAbilityMult(t, activeEnemy.types, activeEnemy.megaId).mult;
+          if (eff > bestEff) {
+            bestEff = eff;
+            bestType = t;
+          }
+        }
+        const safeEff = Math.max(0, bestEff);
+        const useSpecial = pStats.spAttack >= pStats.attack;
+        const offStat = useSpecial ? pStats.spAttack : pStats.attack;
+        let defStat = useSpecial
+          ? (activeEnemy.spDefense ?? activeEnemy.defense)
+          : activeEnemy.defense;
+        let modExtraMult =
+          totalExtraMult * (1 + (state.worldBoss?.arceusEliteCleared ?? 0) * 0.02);
+        if (enemyAbility === 'thick_fat' && (bestType === 'fire' || bestType === 'ice')) {
+          modExtraMult *= 0.5;
+        }
+        if (enemyAbility === 'intimidate' && !useSpecial) {
+          modExtraMult *= 0.85;
+        }
+        if (enemyAbility === 'marvel_scale' && battle.enemyStatus) {
+          defStat *= 1.25;
+        }
+        const lv = Math.max(1, activeMon.level);
+        const base = (((2 * lv) / 5 + 2) * 100 * (offStat / Math.max(1, defStat))) / 50 + 2;
+        const isCrit = rng() < 0.0625;
+        const critMult = isCrit ? 1.5 : 1.0;
+        const wMult = weatherDamageMult(bestType, weather);
+        const rand = 0.85 + rng() * 0.15;
+        const damage =
+          safeEff === 0
+            ? 0
+            : Math.max(1, Math.round(base * 1.5 * critMult * safeEff * wMult * rand * modExtraMult));
+        hit = {
+          damage,
+          mult: safeEff,
+          moveName: '制裁光砾',
+          attackType: bestType,
+          isCrit,
+          drainPct: 0,
+        };
+      } else {
+        hit = calculateDamage(
+          {
+            speciesId: activeMon.speciesId,
+            types: pStats.types,
+            attack: pStats.attack,
+            spAttack: pStats.spAttack,
+            level: activeMon.level,
+            abilityId: playerAbility,
+            status: battle.playerStatus,
+          },
+          {
+            types: activeEnemy.types,
+            defense: activeEnemy.defense,
+            spDefense: activeEnemy.spDefense,
+            megaId: activeEnemy.megaId,
+            abilityId: enemyAbility,
+            status: battle.enemyStatus,
+          },
+          weather,
+          totalExtraMult,
+          rng
+        );
+      }
+      const finalDmg = hit.damage;
       activeEnemy.hp = Math.max(0, activeEnemy.hp - finalDmg);
       if (finalDmg > 0) {
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
@@ -1181,17 +1305,12 @@ export function stepGameState(
           (battle.partyHp[battle.activeSlot] ?? 0) + heal
         );
       }
-      if (activeMon.heldItem === 'leftovers') {
-        const heal = Math.max(1, Math.round(maxHpCur * 0.0625));
-        battle.partyHp[battle.activeSlot] = Math.min(
-          maxHpCur,
-          (battle.partyHp[battle.activeSlot] ?? 0) + heal
-        );
-      }
-      if (activeMon.heldItem === 'life_orb' && (battle.partyHp[battle.activeSlot] ?? 0) > 1) {
-        const recoil = Math.max(1, Math.round(maxHpCur * 0.1));
-        battle.partyHp[battle.activeSlot] = Math.max(1, (battle.partyHp[battle.activeSlot] ?? 1) - recoil);
-      }
+      battle.lastMoveType = hit.attackType;
+      battle.lastMoveName = hit.moveName;
+      battle.lastMoveDamage = finalDmg;
+      battle.lastMoveEff = hit.mult;
+      battle.lastMoveTarget = 'enemy';
+      battle.lastMoveSeq = (battle.lastMoveSeq ?? 0) + 1;
       battle.lastPlayerHitAt = now;
       battle.nextPlayerAttackMs = nextPlayerCd;
 
@@ -1289,11 +1408,16 @@ export function stepGameState(
               : battle.kind === 'league'
                 ? COMBAT_DIFFICULTY.leagueEnemyDmg
                 : COMBAT_DIFFICULTY.gymEnemyDmg;
+      const gymRegion = battle.gymId ? GYM_MAP[battle.gymId]?.regionId : undefined;
+      const regionDmgMult =
+        (battle.kind === 'gym' || battle.kind === 'league') && gymRegion
+          ? (REGION_DIFFICULTY_SCALE[gymRegion]?.dmgMult ?? 1)
+          : 1;
       const enemyDmgScale =
-        battle.kind === 'raid_legendary'
+        (battle.kind === 'raid_legendary'
           ? baseEnemyDmgScale *
             RAID_TIER_CONFIG[Math.max(0, Math.min(5, battle.raidTier ?? 0))].dmgMult
-          : baseEnemyDmgScale;
+          : baseEnemyDmgScale) * regionDmgMult;
       const enemyAbility = getPokemonAbility(
         activeEnemy.speciesId,
         activeEnemy.types,
@@ -1329,6 +1453,7 @@ export function stepGameState(
         rng
       );
       let finalEnemyDmg = hit.damage;
+      let isRageAttack = false;
       if (hit.blockedText) {
         finalEnemyDmg = 0;
         battle.lastEffectText = hit.blockedText;
@@ -1347,6 +1472,7 @@ export function stepGameState(
         if (nextRage >= 100) {
           battle.bossRage = 0;
           if (!hit.blockedText) {
+            isRageAttack = true;
             finalEnemyDmg = Math.round(finalEnemyDmg * 1.95);
             battle.lastEffectText = `🔥 狂暴大招【${battle.bossRageMoveName || '毁灭冲击'}】! -${finalEnemyDmg}`;
             battle.lastEffectColor = '#fb7185';
@@ -1357,11 +1483,16 @@ export function stepGameState(
       }
       const curHp = battle.partyHp[battle.activeSlot] ?? 0;
       const maxHpCur = battle.partyMaxHp[battle.activeSlot] ?? pStats.maxHp;
-      let nextHp = Math.max(0, curHp - finalEnemyDmg);
-      if (activeMon.heldItem === 'focus_sash' && curHp >= maxHpCur && nextHp <= 0) {
-        nextHp = 1;
-      }
+      const nextHp = Math.max(0, curHp - finalEnemyDmg);
       battle.partyHp[battle.activeSlot] = nextHp;
+      battle.lastMoveType = hit.attackType;
+      battle.lastMoveName = isRageAttack
+        ? battle.bossRageMoveName || '毁灭冲击'
+        : hit.moveName;
+      battle.lastMoveDamage = finalEnemyDmg;
+      battle.lastMoveEff = hit.mult;
+      battle.lastMoveTarget = 'player';
+      battle.lastMoveSeq = (battle.lastMoveSeq ?? 0) + 1;
       battle.lastEnemyHitAt = now;
       battle.nextEnemyAttackMs = nextEnemyCd;
 
@@ -1465,11 +1596,75 @@ export function stepGameState(
 
   // Check Enemy Defeated
   if (activeEnemy && activeEnemy.hp <= 0) {
+    // Wild Horde non-final enemy KO: award x1.25 coins/EXP, roll instant auto-capture, advance queue
+    if (battle.kind === 'wild' && battle.isHorde && battle.enemyIndex + 1 < battle.enemyQueue.length) {
+      const hHelperBonuses = getDaycareHelperBonuses(state);
+      const hHardcoreCoinMult = state.hardcoreRegionLock ? 1.3 : 1.0;
+      const hRouteMastery = getRouteMasteryBonus(state);
+      const hDexMilestone = getPokedexMilestoneBonus(state);
+      const hCoinProgressMult = hRouteMastery.coinMult * hDexMilestone.coinExpMult;
+      const hExpProgressMult = combineAdditiveMult(
+        hRouteMastery.expMult,
+        hDexMilestone.coinExpMult,
+        celebBonuses.expMult
+      );
+      const coinGain = Math.round(
+        (14 + activeEnemy.level * 3.8) *
+          1.25 *
+          getEliteBonuses(state).coinMult *
+          celebBonuses.coinMult *
+          hCoinProgressMult *
+          hHardcoreCoinMult *
+          hHelperBonuses.rewardMult
+      );
+      const expGain = Math.round((8 + activeEnemy.level * 2.4) * 1.25 * hExpProgressMult);
+      state.coins += coinGain;
+      const nextTelemetry = ensureTelemetry(state.telemetry, now);
+      nextTelemetry.coinsEarned += coinGain;
+      nextTelemetry.expEarned += expGain;
+      nextTelemetry.battlesWon += 1;
+      state.telemetry = nextTelemetry;
+      state.stats = { ...state.stats, totalBattles: state.stats.totalBattles + 1 };
+      const dNow = ensureTodayDailyProgress(state.daily, now);
+      state.daily = { ...dNow, battlesWon: dNow.battlesWon + 1 };
+      state = awardPartyExp(state, expGain, now);
+      if (state.hunting?.speciesId === activeEnemy.speciesId) {
+        const nextChain = state.hunting.chain + 1;
+        state.hunting = {
+          speciesId: state.hunting.speciesId,
+          chain: nextChain,
+          bestChain: Math.max(state.hunting.bestChain, nextChain),
+        };
+      }
+      const ballId = chooseBallForEnemy(state, activeEnemy);
+      if (ballId) {
+        if (ballId === 'master' && (state.balls.master ?? 0) > 0) {
+          state.balls = { ...state.balls, master: state.balls.master - 1 };
+        }
+        const chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, ballId, {
+          weather,
+          isNight: getMoonPhaseState(now).isNight,
+          shiny: activeEnemy.shiny,
+        });
+        if (rng() * 100 < chancePct) {
+          state = registerCapture(state, activeEnemy, now).state;
+        }
+      }
+      battle.enemyIndex += 1;
+      battle.enemyStatus = null;
+      battle.nextEnemyAttackMs = 750;
+      battle.lastEffectText = `👥 群战击破 (${battle.enemyIndex}/${battle.enemyQueue.length}) +${coinGain}金`;
+      battle.lastEffectColor = '#fde047';
+      state.battle = battle;
+      return state;
+    }
+
     // Advance multi-Pokémon queue (Gym / League)
     if (battle.enemyIndex + 1 < battle.enemyQueue.length) {
       battle.enemyIndex += 1;
       battle.enemyStatus = null;
-      battle.nextEnemyAttackMs = 750;
+      battle.nextPlayerAttackMs = 700;
+      battle.nextEnemyAttackMs = 950;
       state.battle = battle;
       return state;
     }
@@ -1485,23 +1680,29 @@ export function stepGameState(
     state = awardBattleEvs(state, activeEnemy.speciesId);
     state = rollAndSpreadPokerus(state, rng, now);
     state = consumeCelebrityAssist(state);
+    const helperBonuses = getDaycareHelperBonuses(state);
+    const hardcoreCoinMult = state.hardcoreRegionLock ? 1.3 : 1.0;
+    const rewardExtraMult = hardcoreCoinMult * helperBonuses.rewardMult;
     const routeMastery = getRouteMasteryBonus(state);
     const dexMilestone = getPokedexMilestoneBonus(state);
     const coinProgressMult = routeMastery.coinMult * dexMilestone.coinExpMult;
-    const expProgressMult = routeMastery.expMult * dexMilestone.coinExpMult;
+    const expProgressMult = combineAdditiveMult(
+      routeMastery.expMult,
+      dexMilestone.coinExpMult,
+      celebBonuses.expMult
+    );
 
     if (battle.kind === 'wild') {
-      const amuletMult = partyHasAmuletCoin(state) ? 2.0 : 1.0;
+      const hordeMult = battle.isHorde ? 1.25 : 1.0;
       const coinGain = Math.round(
         (14 + activeEnemy.level * 3.8) *
+          hordeMult *
           getEliteBonuses(state).coinMult *
-          amuletMult *
           celebBonuses.coinMult *
-          coinProgressMult
+          coinProgressMult *
+          rewardExtraMult
       );
-      const expGain = Math.round(
-        (8 + activeEnemy.level * 2.4) * celebBonuses.expMult * expProgressMult
-      );
+      const expGain = Math.round((8 + activeEnemy.level * 2.4) * hordeMult * expProgressMult);
       state.coins += coinGain;
       const nextTelemetry = ensureTelemetry(state.telemetry, now);
       nextTelemetry.coinsEarned += coinGain;
@@ -1516,7 +1717,7 @@ export function stepGameState(
         };
       }
       state = awardPartyExp(state, expGain, now);
-      state = consumeBerryCharge(state);
+      state = consumeBerryCharge(state, now);
       const partyTypes = Array.from(
         new Set<PokemonType>(
           party.flatMap((mon) => computePokemonStats(mon, eliteTier, shinyDexMult).types)
@@ -1569,6 +1770,7 @@ export function stepGameState(
 
     if (battle.kind === 'gym' || battle.kind === 'league') {
       const gym = battle.gymId ? GYM_MAP[battle.gymId] : null;
+      let gymVictoryPhase: ActiveBattle['victoryPhase'] = null;
       if (gym) {
         const firstClear = !state.defeatedGymIds.includes(gym.id);
         const alreadyWon = !firstClear;
@@ -1580,7 +1782,7 @@ export function stepGameState(
           nextCleared = [...nextCleared, gym.regionId];
           extraMsg = ' 🎉 已解禁下一大地区冒险！';
         }
-        const totalCoinMult = celebBonuses.coinMult * coinProgressMult;
+        const totalCoinMult = celebBonuses.coinMult * coinProgressMult * rewardExtraMult;
         const gymCoins = alreadyWon
           ? Math.max(150, Math.round(gym.rewardCoins * 0.35 * totalCoinMult))
           : Math.round(gym.rewardCoins * totalCoinMult);
@@ -1644,14 +1846,20 @@ export function stepGameState(
           },
           logs: nextLogs,
         };
-        const gymExpGain = Math.round(
-          gym.levelCapBefore * 6 * celebBonuses.expMult * expProgressMult
-        );
+        const gymExpGain = Math.round(gym.levelCapBefore * 6 * expProgressMult);
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += gymCoins;
         nextTelemetry.expEarned += gymExpGain;
         state.telemetry = nextTelemetry;
         state = awardPartyExp(state, gymExpGain, now);
+        const nextGym = getNextUndefeatedGym(state);
+        gymVictoryPhase = {
+          title: `🏆 击败【${gym.leaderName}】！`,
+          subtitle: `赢得【${gym.badgeName}】 · 等级上限 Lv.${gym.levelCapBefore} → Lv.${gym.levelCapAfter}`,
+          rewardLine: `+${gymCoins.toLocaleString()}金币 · +${gym.rewardStardust}星尘${firstClear && gym.isLeague ? ' · +1大师球' : ''}`,
+          timerMs: 3200,
+          nextGymId: nextGym?.id ?? null,
+        };
       }
       if (state.farmLoopGymId && battle.gymId && state.farmLoopGymId === battle.gymId) {
         const loopGym = GYM_MAP[battle.gymId];
@@ -1670,6 +1878,11 @@ export function stepGameState(
           );
         }
       }
+      if (gymVictoryPhase) {
+        battle.victoryPhase = gymVictoryPhase;
+        state.battle = battle;
+        return state;
+      }
       state.battle = spawnWildBattle(state, rng, now);
       return state;
     }
@@ -1685,7 +1898,14 @@ export function stepGameState(
           state.telemetry = nextTelemetry;
         }
       }
-      state.battle = spawnWildBattle(state, rng, now);
+      battle.victoryPhase = {
+        title: '👑 终局精英通关！',
+        subtitle: battle.title,
+        rewardLine: '丰厚星尘与至尊奖励已发放！',
+        timerMs: 3200,
+        nextGymId: null,
+      };
+      state.battle = battle;
       return state;
     }
 
@@ -1695,8 +1915,10 @@ export function stepGameState(
         const megaDef = MEGA_FORMS[raid.megaId];
         const newStone = !state.ownedMegaStones.includes(raid.megaId);
         const dNow = ensureTodayDailyProgress(state.daily, now);
-        const raidCoins = Math.round(raid.rewardCoins * celebBonuses.coinMult * coinProgressMult);
-        const raidExpGain = Math.round(raid.level * 6 * celebBonuses.expMult * expProgressMult);
+        const raidCoins = Math.round(
+          raid.rewardCoins * celebBonuses.coinMult * coinProgressMult * rewardExtraMult
+        );
+        const raidExpGain = Math.round(raid.level * 6 * expProgressMult);
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += raidCoins;
         nextTelemetry.expEarned += raidExpGain;
@@ -1726,8 +1948,10 @@ export function stepGameState(
       const raid = SHINY_RAID_POOL.find((r) => r.id === battle.shinyRaidId);
       if (raid) {
         const dNow = ensureTodayDailyProgress(state.daily, now);
-        const raidCoins = Math.round(raid.rewardCoins * celebBonuses.coinMult * coinProgressMult);
-        const raidExpGain = Math.round(raid.level * 6 * celebBonuses.expMult * expProgressMult);
+        const raidCoins = Math.round(
+          raid.rewardCoins * celebBonuses.coinMult * coinProgressMult * rewardExtraMult
+        );
+        const raidExpGain = Math.round(raid.level * 6 * expProgressMult);
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += raidCoins;
         nextTelemetry.expEarned += raidExpGain;
@@ -1746,7 +1970,7 @@ export function stepGameState(
           ),
         };
         state = awardPartyExp(state, raidExpGain, now);
-        state = consumeBerryCharge(state);
+        state = consumeBerryCharge(state, now);
 
         let chosenBall: BallId;
         let chancePct: number;
@@ -1760,14 +1984,24 @@ export function stepGameState(
             `🟣 大师球保底槽满格触发！100% 必中捕获【${activeEnemy.name}】！`,
             now
           );
+        } else if (
+          activeEnemy.shiny &&
+          state.autoCatch.alwaysCatchShiny &&
+          (activeEnemy.isLegendary || activeEnemy.isMythical) &&
+          (state.balls.master ?? 0) > 0
+        ) {
+          chosenBall = 'master';
+          state.balls = { ...state.balls, master: state.balls.master - 1 };
+          chancePct = 100;
+          state.logs = pushLog(
+            state.logs,
+            'shiny',
+            `🟣 自动投掷【大师球】！100% 必中捕获【✨闪光 ${activeEnemy.name}】！`,
+            now
+          );
         } else {
-          state = autoRestockBalls(state, now);
-          const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
-          chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
-          if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
-            state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
-          }
-          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
+          chosenBall = 'poke';
+          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, 'poke', {
             isRaid: true,
             weather,
             isNight: getMoonPhaseState(now).isNight,
@@ -1799,15 +2033,14 @@ export function stepGameState(
             dailyBonus.rewardMult *
             cfg.coinMult *
             celebBonuses.coinMult *
-            coinProgressMult
+            coinProgressMult *
+            rewardExtraMult
         );
         const rDust = Math.round(
           raid.rewardStardust * dailyBonus.rewardMult * (1 + cfg.tier * 0.25)
         );
         const rGems = raid.rewardSupremeGems + cfg.gemBonus;
-        const raidExpGain = Math.round(
-          raid.level * 7 * celebBonuses.expMult * expProgressMult
-        );
+        const raidExpGain = Math.round(raid.level * 7 * expProgressMult);
         const nextTierCleared = {
           ...(state.raidTierCleared ?? {}),
           [raid.id]: Math.max(state.raidTierCleared?.[raid.id] ?? -1, cfg.tier),
@@ -1840,7 +2073,7 @@ export function stepGameState(
           ),
         };
         state = awardPartyExp(state, raidExpGain, now);
-        state = consumeBerryCharge(state);
+        state = consumeBerryCharge(state, now);
 
         let chosenBall: BallId;
         let chancePct: number;
@@ -1854,15 +2087,24 @@ export function stepGameState(
             `🟣 大师球保底槽满格触发！100% 必中捕获【${activeEnemy.name}】！`,
             now
           );
+        } else if (
+          activeEnemy.shiny &&
+          state.autoCatch.alwaysCatchShiny &&
+          (activeEnemy.isLegendary || activeEnemy.isMythical) &&
+          (state.balls.master ?? 0) > 0
+        ) {
+          chosenBall = 'master';
+          state.balls = { ...state.balls, master: state.balls.master - 1 };
+          chancePct = 100;
+          state.logs = pushLog(
+            state.logs,
+            'shiny',
+            `🟣 自动投掷【大师球】！100% 必中捕获【✨闪光 ${activeEnemy.name}】！`,
+            now
+          );
         } else {
-          // Automatically restock & throw best ball for Legendary Capture!
-          state = autoRestockBalls(state, now);
-          const ballOrder: BallId[] = [state.autoCatch.rareBall, 'timer', 'dusk', 'ultra', 'great'];
-          chosenBall = ballOrder.find((b) => b !== 'poke' && (state.balls[b] ?? 0) > 0) ?? 'poke';
-          if (chosenBall !== 'poke' && (state.balls[chosenBall] ?? 0) > 0) {
-            state.balls = { ...state.balls, [chosenBall]: state.balls[chosenBall] - 1 };
-          }
-          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, chosenBall, {
+          chosenBall = 'poke';
+          chancePct = computeCaptureChancePct(state, activeEnemy.speciesId, 'poke', {
             isRaid: true,
             weather,
             isNight: getMoonPhaseState(now).isNight,
@@ -1896,7 +2138,8 @@ export function computeOfflineProgress(
   rng: () => number = Math.random,
   now: number = Date.now()
 ): { nextState: GameState; report: OfflineReport } | null {
-  const cappedSec = Math.min(8 * 3600, Math.floor(rawElapsedSec));
+  const helperBonuses = getDaycareHelperBonuses(state);
+  const cappedSec = Math.min(helperBonuses.offlineCapHours * 3600, Math.floor(rawElapsedSec));
   if (cappedSec < 30) return null;
 
   const route = ROUTE_MAP[state.activeRouteId] ?? ROUTE_MAP.kanto_r1;
@@ -1948,29 +2191,28 @@ export function computeOfflineProgress(
     }
   }
   const avgLv = Math.round((route.minLevel + route.maxLevel) / 2);
-  const amuletMult = partyHasAmuletCoin(cur) ? 2.0 : 1.0;
   const celebBonuses = getCelebrityBonuses(cur);
   const routeMastery = getRouteMasteryBonus(cur);
   const dexMilestone = getPokedexMilestoneBonus(cur);
+  const hardcoreCoinMult = cur.hardcoreRegionLock ? 1.3 : 1.0;
+  const rewardExtraMult = hardcoreCoinMult * helperBonuses.rewardMult;
+  const expProgressMult = combineAdditiveMult(
+    routeMastery.expMult,
+    dexMilestone.coinExpMult,
+    celebBonuses.expMult
+  );
   const coinsGained = Math.round(
     battlesWon *
       (14 + avgLv * 3.8) *
       getEliteBonuses(cur).coinMult *
-      amuletMult *
       celebBonuses.coinMult *
       routeMastery.coinMult *
-      dexMilestone.coinExpMult
+      dexMilestone.coinExpMult *
+      rewardExtraMult
   );
   cur.coins += coinsGained;
 
-  const expPerParty = Math.round(
-    battlesWon *
-      (8 + avgLv * 2.4) *
-      0.75 *
-      celebBonuses.expMult *
-      routeMastery.expMult *
-      dexMilestone.coinExpMult
-  );
+  const expPerParty = Math.round(battlesWon * (8 + avgLv * 2.4) * 0.75 * expProgressMult);
   cur = awardPartyExp(cur, expPerParty, now);
   const partyAfterByUid = new Map(cur.collection.map((m) => [m.uid, m]));
   const partyLevelUps: NonNullable<OfflineReport['partyLevelUps']> = [];
@@ -2114,6 +2356,10 @@ export function computeOfflineProgress(
 }
 
 function buildGymBattleShell(state: GameState, gym: NonNullable<(typeof GYM_MAP)[string]>): ActiveBattle {
+  const regionScale = REGION_DIFFICULTY_SCALE[gym.regionId] ?? { hpMult: 1, dmgMult: 1 };
+  const hpMult =
+    (gym.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult) *
+    regionScale.hpMult;
   const queue = gym.team.map((m) =>
     buildEnemyUnit(
       m.speciesId,
@@ -2121,7 +2367,7 @@ function buildGymBattleShell(state: GameState, gym: NonNullable<(typeof GYM_MAP)
       gym.isLeague ? `冠军·${gym.leaderName}` : `馆主·${gym.leaderName}`,
       {
         megaId: m.megaId ?? null,
-        hpMult: gym.isLeague ? COMBAT_DIFFICULTY.leagueHpMult : COMBAT_DIFFICULTY.gymHpMult,
+        hpMult,
       }
     )
   );
@@ -2305,6 +2551,17 @@ export function startShinyRaid(
       now
     ),
   };
+}
+
+export function dismissVictoryPhase(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  if (state.battle?.victoryPhase) {
+    return { ...state, battle: spawnWildBattle(state, rng, now) };
+  }
+  return state;
 }
 
 export function getActiveBerryLabel(state: GameState): string | null {
