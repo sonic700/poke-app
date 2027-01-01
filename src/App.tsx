@@ -103,6 +103,7 @@ import {
   spinGameCornerSlots,
 } from './engine/gameCorner';
 import {
+  applyRecommendedEvsWithVitamins,
   maxEvStatWithVitamins,
   resetPokemonEvs,
   togglePokemonEvLock,
@@ -163,7 +164,7 @@ import {
   triggerDownloadAndInstall,
   type UpdateCheckResult,
 } from './engine/updater';
-import { performWonderTrade } from './engine/wonderTrade';
+import { performWonderTradeBySpecies } from './engine/wonderTrade';
 import { attackWorldBoss, challengeArceusElite, throwWorldBossBall } from './engine/worldBoss';
 import type { GameState, RaidJumpTarget, WonderTradeRecord } from './types/game';
 
@@ -517,14 +518,14 @@ export default function App() {
     (m) => !m.claimed && m.current >= m.target
   ).length;
 
-  const handleWonderTrade = (
-    uid: string,
+  const handleWonderTradeSpecies = (
+    speciesId: number,
     tier: 'normal' | 'premium',
     useShinySpare?: boolean
   ): WonderTradeRecord | null => {
-    const res = performWonderTrade(
+    const res = performWonderTradeBySpecies(
       stateRef.current,
-      uid,
+      speciesId,
       tier,
       Math.random,
       Date.now(),
@@ -1016,7 +1017,7 @@ export default function App() {
               onTogglePartyPin={(uid) => setState((prev) => togglePartyPin(prev, uid))}
               onEvolveAllReady={() => setState((prev) => evolveAllReadyPokemon(prev))}
               onConsolidateDuplicates={() => setState((prev) => consolidateDuplicatePokemon(prev))}
-              onWonderTrade={handleWonderTrade}
+              onWonderTradeSpecies={handleWonderTradeSpecies}
               onToggleDaycareSlot={(uid) => setState((prev) => toggleDaycareSlot(prev, uid))}
               onSetDaycareDitto={(uid) => setState((prev) => setDaycareDitto(prev, uid))}
               onToggleDaycareHelper={(uid) => setState((prev) => toggleDaycareHelper(prev, uid))}
@@ -1069,6 +1070,9 @@ export default function App() {
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
               onMaxEvStat={(uid, statIdx) =>
                 setState((prev) => maxEvStatWithVitamins(prev, uid, statIdx))
+              }
+              onApplyRecommendedEvs={(uid) =>
+                setState((prev) => applyRecommendedEvsWithVitamins(prev, uid))
               }
               onResetEvs={(uid) => setState((prev) => resetPokemonEvs(prev, uid))}
               onToggleEvLock={(uid) => setState((prev) => togglePokemonEvLock(prev, uid))}

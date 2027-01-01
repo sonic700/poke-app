@@ -49,8 +49,8 @@ interface TeamTabProps {
   onTogglePartyPin?: (uid: string) => void;
   onEvolveAllReady?: () => void;
   onConsolidateDuplicates?: () => void;
-  onWonderTrade: (
-    uid: string,
+  onWonderTradeSpecies: (
+    speciesId: number,
     tier: 'normal' | 'premium',
     useShinySpare?: boolean
   ) => WonderTradeRecord | null;
@@ -74,6 +74,7 @@ interface TeamTabProps {
   onUseBottleCap: (uid: string) => void;
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
+  onApplyRecommendedEvs?: (uid: string) => void;
   onResetEvs: (uid: string) => void;
   onToggleEvLock?: (uid: string) => void;
 }
@@ -111,7 +112,7 @@ export function TeamTab({
   onTogglePartyPin,
   onEvolveAllReady,
   onConsolidateDuplicates,
-  onWonderTrade,
+  onWonderTradeSpecies,
   onToggleDaycareSlot,
   onSetDaycareDitto,
   onToggleDaycareHelper,
@@ -132,6 +133,7 @@ export function TeamTab({
   onUseBottleCap,
   onUseVitamin,
   onMaxEvStat,
+  onApplyRecommendedEvs,
   onResetEvs,
   onToggleEvLock,
 }: TeamTabProps) {
@@ -292,7 +294,7 @@ export function TeamTab({
       {subTab === 'trade' ? (
         <WonderTradePanel
           state={state}
-          onWonderTrade={onWonderTrade}
+          onWonderTradeSpecies={onWonderTradeSpecies}
         />
       ) : subTab === 'mega' ? (
         <MegaStudioPanel
@@ -1059,6 +1061,7 @@ export function TeamTab({
               onUseBottleCap={onUseBottleCap}
               onUseVitamin={onUseVitamin}
               onMaxEvStat={onMaxEvStat}
+              onApplyRecommendedEvs={onApplyRecommendedEvs}
               onResetEvs={onResetEvs}
               onToggleEvLock={onToggleEvLock}
             />

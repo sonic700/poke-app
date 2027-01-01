@@ -1,5 +1,6 @@
 import { NATURE_ORDER, NATURES } from '../data/natures';
-import { POKEDEX } from '../data/pokedex';
+import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
+import { SPECIAL_FORMS } from '../data/specialForms';
 import type { GameState, LogEntry, NatureId, OwnedPokemon, StatTuple } from '../types/game';
 
 const MAX_LOGS = 60;
@@ -350,6 +351,158 @@ export function togglePokemonEvLock(state: GameState, uid: string): GameState {
       nextLocked
         ? `🔒 已锁定【${getSpeciesName(mon)}】野生战斗EV增长（可安心用营养剂精调）`
         : `🔓 已解锁【${getSpeciesName(mon)}】野生战斗EV增长`
+    ),
+  };
+}
+
+export interface RecommendedBuild {
+  role: string;
+  primaryNature: NatureId;
+  altNature: NatureId;
+  evTargets: Array<{ statIdx: 0 | 1 | 2 | 3 | 4 | 5; target: number }>;
+  evSummary: string;
+  reason: string;
+}
+
+export function getRecommendedBuild(mon: OwnedPokemon): RecommendedBuild {
+  const mega = mon.megaId ? MEGA_FORMS[mon.megaId] : null;
+  const specialForm = !mega && mon.formId ? SPECIAL_FORMS[mon.formId] : null;
+  const base =
+    mega?.stats ??
+    specialForm?.stats ??
+    POKEDEX[mon.speciesId]?.stats ?? [70, 70, 70, 70, 70, 70];
+  const [hp, atk, def, spa, spd, spe] = base;
+
+  let role: string;
+  let primaryNature: NatureId;
+  let altNature: NatureId;
+  let evTargets: Array<{ statIdx: 0 | 1 | 2 | 3 | 4 | 5; target: number }>;
+  let reason: string;
+
+  if (Math.max(atk, spa) < 80 && hp + (def + spd) * 0.65 >= 185) {
+    if (def >= spd) {
+      role = '物理盾牌';
+      primaryNature = atk >= spa ? 'impish' : 'bold';
+      altNature = atk >= spa ? 'careful' : 'calm';
+      evTargets = [
+        { statIdx: 0, target: 252 },
+        { statIdx: 2, target: 252 },
+        { statIdx: 4, target: 6 },
+      ];
+      reason = `耐久突出（HP ${hp} / 物防 ${def}），优先拉满耐久承伤`;
+    } else {
+      role = '特防盾牌';
+      primaryNature = atk >= spa ? 'careful' : 'calm';
+      altNature = atk >= spa ? 'impish' : 'bold';
+      evTargets = [
+        { statIdx: 0, target: 252 },
+        { statIdx: 4, target: 252 },
+        { statIdx: 2, target: 6 },
+      ];
+      reason = `耐久突出（HP ${hp} / 特防 ${spd}），优先拉满特防承伤`;
+    }
+  } else if (atk >= spa) {
+    if (spe >= 70) {
+      role = spe >= 95 ? '物理速攻' : '物理输出';
+      primaryNature = 'adamant';
+      altNature = 'jolly';
+      evTargets = [
+        { statIdx: 1, target: 252 },
+        { statIdx: 5, target: 252 },
+        { statIdx: 0, target: 6 },
+      ];
+      reason = `物攻种族 ${atk} 突出，优先拉满物攻与速度`;
+    } else {
+      const bulkIdx: 2 | 4 = def >= spd ? 2 : 4;
+      role = '重装物攻';
+      primaryNature = 'adamant';
+      altNature = 'brave';
+      evTargets = [
+        { statIdx: 1, target: 252 },
+        { statIdx: 0, target: 252 },
+        { statIdx: bulkIdx, target: 6 },
+      ];
+      reason = `物攻种族 ${atk} 高但速度较慢（${spe}），优先拉满物攻与 HP`;
+    }
+  } else {
+    if (spe >= 70) {
+      role = spe >= 95 ? '特攻速攻' : '特攻输出';
+      primaryNature = 'modest';
+      altNature = 'timid';
+      evTargets = [
+        { statIdx: 3, target: 252 },
+        { statIdx: 5, target: 252 },
+        { statIdx: 0, target: 6 },
+      ];
+      reason = `特攻种族 ${spa} 突出，优先拉满特攻与速度`;
+    } else {
+      const bulkIdx: 2 | 4 = spd >= def ? 4 : 2;
+      role = '重装特攻';
+      primaryNature = 'modest';
+      altNature = 'quiet';
+      evTargets = [
+        { statIdx: 3, target: 252 },
+        { statIdx: 0, target: 252 },
+        { statIdx: bulkIdx, target: 6 },
+      ];
+      reason = `特攻种族 ${spa} 高但速度较慢（${spe}），优先拉满特攻与 HP`;
+    }
+  }
+
+  const evSummary = evTargets
+    .map((t) => `${STAT_LABELS[t.statIdx]} ${t.target}`)
+    .join(' · ');
+
+  return { role, primaryNature, altNature, evTargets, evSummary, reason };
+}
+
+export function applyRecommendedEvsWithVitamins(
+  state: GameState,
+  uid: string,
+  now = Date.now()
+): GameState {
+  const mon = state.collection.find((m) => m.uid === uid);
+  if (!mon) return state;
+
+  const rec = getRecommendedBuild(mon);
+  const evs = cloneEvs(mon.evs);
+  let remainingCoins = state.coins;
+  let total = sumTuple(evs);
+  let used = 0;
+
+  for (const { statIdx, target } of rec.evTargets) {
+    while (evs[statIdx] < target && evs[statIdx] < EV_SINGLE_CAP && total < EV_TOTAL_CAP) {
+      if (remainingCoins < VITAMIN_COIN_COST) break;
+      const roomTarget = target - evs[statIdx];
+      const roomSingle = EV_SINGLE_CAP - evs[statIdx];
+      const roomTotal = EV_TOTAL_CAP - total;
+      const delta = Math.min(10, roomTarget, roomSingle, roomTotal);
+      if (delta <= 0) break;
+      evs[statIdx] += delta;
+      total += delta;
+      remainingCoins -= VITAMIN_COIN_COST;
+      used += 1;
+    }
+  }
+
+  if (used <= 0) return state;
+
+  const nextEvLocked = total >= EV_TOTAL_CAP ? true : mon.evLocked;
+  const nextCollection = state.collection.map((m) =>
+    m.uid === uid ? { ...m, evs, evLocked: nextEvLocked } : m
+  );
+
+  return {
+    ...state,
+    coins: remainingCoins,
+    collection: nextCollection,
+    logs: pushLog(
+      state.logs,
+      'system',
+      `⚡ 已按【${rec.role}】推荐为【${getSpeciesName(mon)}】喂入 ${used} 份营养剂（${rec.evSummary}，-${(
+        used * VITAMIN_COIN_COST
+      ).toLocaleString()} 金币）${nextEvLocked ? '，已自动锁野生EV' : ''}！`,
+      now
     ),
   };
 }

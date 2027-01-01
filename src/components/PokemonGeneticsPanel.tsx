@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getRecommendedBuild } from '../engine/genetics';
 import type { NatureId, OwnedPokemon, StatTuple } from '../types/game';
 
 export interface PokemonGeneticsPanelProps {
@@ -9,6 +10,7 @@ export interface PokemonGeneticsPanelProps {
   onUseBottleCap: (uid: string) => void;
   onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
+  onApplyRecommendedEvs?: (uid: string) => void;
   onResetEvs: (uid: string) => void;
   onToggleEvLock?: (uid: string) => void;
 }
@@ -78,6 +80,7 @@ export function PokemonGeneticsPanel({
   onUseBottleCap,
   onUseVitamin,
   onMaxEvStat,
+  onApplyRecommendedEvs,
   onResetEvs,
   onToggleEvLock,
 }: PokemonGeneticsPanelProps) {
@@ -104,6 +107,21 @@ export function PokemonGeneticsPanel({
   const canUseBottleCap = !isSixV && stardust >= BOTTLE_CAP_COST;
   const canResetEvs = totalEv > 0 && coins >= RESET_EV_COST;
 
+  const rec = getRecommendedBuild(mon);
+  const recNature = NATURE_BY_ID[rec.primaryNature] ?? NATURE_LIST[0];
+  const altNature = NATURE_BY_ID[rec.altNature] ?? NATURE_LIST[0];
+  const isRecommendedNature =
+    currentNatureId === rec.primaryNature || currentNatureId === rec.altNature;
+  const recPrimaryStatSet = new Set<StatIdx>(
+    rec.evTargets.slice(0, 2).map((t) => t.statIdx)
+  );
+  const hasRecEvRoom =
+    totalEv < MAX_TOTAL_EV &&
+    rec.evTargets.some((t) => evs[t.statIdx] < t.target);
+  const matchesRecEv = rec.evTargets.every((t) => evs[t.statIdx] >= t.target);
+  const canApplyRecMint = currentNatureId !== rec.primaryNature && stardust >= MINT_COST;
+  const canApplyRecEvs = Boolean(onApplyRecommendedEvs) && hasRecEvRoom && coins >= VITAMIN_COST;
+
   return (
     <div className="rounded-xl bg-slate-950/65 border border-white/10 overflow-hidden">
       {/* Always-visible summary row */}
@@ -111,6 +129,15 @@ export function PokemonGeneticsPanel({
         <div className="flex items-center gap-1 min-w-0 flex-wrap">
           <span className="px-1.5 py-0.5 rounded-md bg-slate-800/90 border border-white/10 text-[9.5px] font-bold text-slate-100 truncate">
             性格：{nature.name}({nature.summary})
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border shrink-0 ${
+              isRecommendedNature
+                ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200'
+                : 'bg-amber-400/18 border-amber-400/45 text-amber-200'
+            }`}
+          >
+            {isRecommendedNature ? '✓推荐性格' : `荐:${recNature.name}`}
           </span>
           <span
             title={`个体值 ${ivTotal}/${MAX_IV * 6} (${vCount}V)`}
@@ -147,6 +174,67 @@ export function PokemonGeneticsPanel({
       {/* Expanded genetics & training view */}
       {expanded && (
         <div className="border-t border-white/10 px-2 py-2 flex flex-col gap-2">
+          {/* Recommended Nature & EV Box */}
+          <div className="rounded-lg p-2 bg-gradient-to-r from-amber-500/12 via-slate-900/90 to-sky-500/12 border border-amber-400/35 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <span className="text-[9.5px] font-black text-amber-200 flex items-center gap-1">
+                <span>✨ 培养推荐</span>
+                <span className="px-1.5 py-[0.5px] rounded bg-amber-400/20 border border-amber-400/45 text-[8.5px] text-amber-100">
+                  {rec.role}
+                </span>
+              </span>
+              <span className="text-[8.5px] text-slate-300 leading-tight">{rec.reason}</span>
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[9px] text-slate-200 min-w-0 truncate">
+                {`推荐性格：${recNature.name}(${recNature.summary}) / 备选 ${altNature.name}`}
+              </span>
+              {currentNatureId !== rec.primaryNature ? (
+                <button
+                  type="button"
+                  disabled={!canApplyRecMint}
+                  onClick={() => onUseMint(mon.uid, rec.primaryNature)}
+                  className={`px-1.5 py-1 rounded-md text-[8px] font-black border shrink-0 whitespace-nowrap transition active:scale-95 ${
+                    canApplyRecMint
+                      ? 'bg-fuchsia-500/25 border-fuchsia-400/55 text-fuchsia-100'
+                      : 'bg-slate-800/60 border-white/10 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  一键推荐薄荷(300尘)
+                </button>
+              ) : (
+                <span className="text-[8.5px] font-black text-emerald-300 shrink-0">✓已匹配</span>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[9px] text-slate-200 min-w-0 truncate">
+                {`推荐EV：${rec.evSummary}`}
+              </span>
+              {matchesRecEv ? (
+                <span className="text-[8.5px] font-black text-emerald-300 shrink-0">✓已达标</span>
+              ) : totalEv >= MAX_TOTAL_EV ? (
+                <span className="text-[8px] font-bold text-amber-200 shrink-0">
+                  EV已满510，可先重置EV
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!canApplyRecEvs}
+                  onClick={() => onApplyRecommendedEvs?.(mon.uid)}
+                  className={`px-1.5 py-1 rounded-md text-[8px] font-black border shrink-0 whitespace-nowrap transition active:scale-95 ${
+                    canApplyRecEvs
+                      ? 'bg-amber-400/25 border-amber-400/60 text-amber-100'
+                      : 'bg-slate-800/60 border-white/10 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  ⚡ 一键按推荐喂EV
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 1-tap Wild EV lock toggle */}
           <button
             type="button"
@@ -185,7 +273,7 @@ export function PokemonGeneticsPanel({
                   key={statIdx}
                   className="grid grid-cols-[40px_24px_1fr_auto] items-center gap-1 px-1 py-1 rounded-lg bg-slate-900/75 border border-white/6"
                 >
-                  {/* Stat name + nature arrow */}
+                  {/* Stat name + nature arrow + recommended badge */}
                   <div className="flex items-center gap-0.5 text-[9.5px] font-bold text-slate-100 leading-none">
                     <span>{STAT_LABELS[statIdx]}</span>
                     {isUp ? (
@@ -193,6 +281,14 @@ export function PokemonGeneticsPanel({
                     ) : isDown ? (
                       <span className="text-[8px] text-rose-400 font-black">▼</span>
                     ) : null}
+                    {recPrimaryStatSet.has(statIdx) && (
+                      <span
+                        title="推荐主拉努力值"
+                        className="px-0.5 rounded bg-amber-400/25 text-amber-200 text-[7px] font-black leading-tight"
+                      >
+                        荐
+                      </span>
+                    )}
                   </div>
 
                   {/* IV value or gold V pill */}

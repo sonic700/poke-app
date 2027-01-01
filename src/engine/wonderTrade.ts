@@ -148,20 +148,41 @@ export function canWonderTradePokemon(
   return { ok: true };
 }
 
-export function performWonderTrade(
+export function canWonderTradeSpecies(
   state: GameState,
-  uid: string,
-  tier: 'normal' | 'premium',
-  rng: () => number = Math.random,
-  now: number = Date.now(),
+  speciesId: number,
   useShinySpare = false
-): { state: GameState; record: WonderTradeRecord } | null {
-  const check = canWonderTradePokemon(state, uid, useShinySpare);
-  if (!check.ok) return null;
+): { ok: boolean; reason?: string } {
+  if (!POKEDEX[speciesId]) {
+    return { ok: false, reason: '未找到该宝可梦图鉴数据' };
+  }
+  if (useShinySpare) {
+    if ((state.tradeShinyCopies?.[speciesId] ?? 0) < 1) {
+      return {
+        ok: false,
+        reason: '该宝可梦暂无闪光多余体',
+      };
+    }
+  } else if ((state.tradeCopies?.[speciesId] ?? 0) < 1) {
+    return {
+      ok: false,
+      reason: '该宝可梦暂无普通多余体（★10满星后重复捕获自动存1只，绝不扣本体星级）',
+    };
+  }
+  return { ok: true };
+}
 
-  const sentMon = state.collection.find((p) => p.uid === uid);
-  if (!sentMon) return null;
-  const sentSp = POKEDEX[sentMon.speciesId];
+function executeWonderTradeCore(
+  state: GameState,
+  sentSpeciesId: number,
+  sentLevel: number,
+  sentShiny: boolean,
+  tier: 'normal' | 'premium',
+  rng: () => number,
+  now: number,
+  useShinySpare: boolean
+): { state: GameState; record: WonderTradeRecord } | null {
+  const sentSp = POKEDEX[sentSpeciesId];
   if (!sentSp) return null;
 
   // Handle payment
@@ -187,7 +208,7 @@ export function performWonderTrade(
   const sentBst = sentSp.stats.reduce((sum, v) => sum + v, 0);
   const sentCatchRate = sentSp.catchRate;
   const nonLegendary = POKEDEX_LIST.filter(
-    (sp) => sp.id !== sentMon.speciesId && !sp.isLegendary && !sp.isMythical
+    (sp) => sp.id !== sentSpeciesId && !sp.isLegendary && !sp.isMythical
   );
   const topRareNonLegendary = nonLegendary
     .filter(
@@ -213,7 +234,7 @@ export function performWonderTrade(
   const baseShiny = tier === 'premium' ? 0.075 : 0.025;
   const shinyChance = Math.min(
     0.65,
-    baseShiny * (isPity ? 3 : 1) + (sentMon.shiny ? 0.28 : 0)
+    baseShiny * (isPity ? 3 : 1) + (sentShiny ? 0.28 : 0)
   );
 
   let chosenPool =
@@ -223,7 +244,7 @@ export function performWonderTrade(
         ? topRareNonLegendary
         : nonLegendary.map((sp) => sp.id);
 
-  if (isPity || tier === 'premium' || sentMon.shiny || sentIsLegendary || useShinySpare) {
+  if (isPity || tier === 'premium' || sentShiny || sentIsLegendary || useShinySpare) {
     if (rarerTopIntersect.length > 0) {
       chosenPool = rarerTopIntersect;
     } else if (topRareNonLegendary.length > 0) {
@@ -241,7 +262,7 @@ export function performWonderTrade(
   const incomingNature = rollNature(rng);
 
   const cap = getCurrentLevelCap(state);
-  const rawLv = Math.round(sentMon.level * (0.85 + rng() * 0.35));
+  const rawLv = Math.round(sentLevel * (0.85 + rng() * 0.35));
   const receivedLevel = Math.max(5, Math.min(cap, rawLv));
 
   const partner = TRADE_PARTNERS[Math.floor(rng() * TRADE_PARTNERS.length)] ?? TRADE_PARTNERS[0];
@@ -250,18 +271,18 @@ export function performWonderTrade(
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
   const nextTradeShinyCopies = { ...(state.tradeShinyCopies ?? {}) };
   if (useShinySpare) {
-    const remShinyCopies = (nextTradeShinyCopies[sentMon.speciesId] ?? 0) - 1;
+    const remShinyCopies = (nextTradeShinyCopies[sentSpeciesId] ?? 0) - 1;
     if (remShinyCopies > 0) {
-      nextTradeShinyCopies[sentMon.speciesId] = remShinyCopies;
+      nextTradeShinyCopies[sentSpeciesId] = remShinyCopies;
     } else {
-      delete nextTradeShinyCopies[sentMon.speciesId];
+      delete nextTradeShinyCopies[sentSpeciesId];
     }
   } else {
-    const remSentCopies = (nextTradeCopies[sentMon.speciesId] ?? 0) - 1;
+    const remSentCopies = (nextTradeCopies[sentSpeciesId] ?? 0) - 1;
     if (remSentCopies > 0) {
-      nextTradeCopies[sentMon.speciesId] = remSentCopies;
+      nextTradeCopies[sentSpeciesId] = remSentCopies;
     } else {
-      delete nextTradeCopies[sentMon.speciesId];
+      delete nextTradeCopies[sentSpeciesId];
     }
   }
 
@@ -331,9 +352,9 @@ export function performWonderTrade(
   const record: WonderTradeRecord = {
     id: nextUid('wtr'),
     ts: now,
-    sentSpeciesId: sentMon.speciesId,
-    sentShiny: useShinySpare || sentMon.shiny,
-    sentLevel: sentMon.level,
+    sentSpeciesId,
+    sentShiny: useShinySpare || sentShiny,
+    sentLevel,
     receivedSpeciesId,
     receivedShiny,
     receivedLevel,
@@ -353,7 +374,9 @@ export function performWonderTrade(
     .join('·');
   const logKind = receivedShiny ? 'shiny' : 'system';
   const spareLabel = useShinySpare ? '闪光多余体×1' : '多余体×1';
-  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】${spareLabel}（保留本体 ★${sentMon.stars}），换回【${
+  const ownedSent = state.collection.find((p) => p.speciesId === sentSpeciesId);
+  const keepNote = ownedSent ? `保留本体 ★${ownedSent.stars}` : '不扣本体星级';
+  const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】${spareLabel}（${keepNote}），换回【${
     receivedShiny ? '✨' : ''
   }${receivedSp.name}】Lv.${receivedLevel}${tagText ? `（${tagText}）` : ''} +${bonusStardust}星尘！`;
 
@@ -378,4 +401,60 @@ export function performWonderTrade(
       logs: pushLog(state.logs, logKind, logText, now),
     },
   };
+}
+
+export function performWonderTradeBySpecies(
+  state: GameState,
+  speciesId: number,
+  tier: 'normal' | 'premium',
+  rng: () => number = Math.random,
+  now: number = Date.now(),
+  useShinySpare = false
+): { state: GameState; record: WonderTradeRecord } | null {
+  const check = canWonderTradeSpecies(state, speciesId, useShinySpare);
+  if (!check.ok) return null;
+
+  const ownedMon = state.collection.find((p) => p.speciesId === speciesId);
+  const cap = getCurrentLevelCap(state);
+  const sentLevel = ownedMon
+    ? ownedMon.level
+    : Math.max(10, Math.min(cap, Math.round(cap * 0.65)));
+  const sentShiny = useShinySpare || Boolean(ownedMon?.shiny);
+
+  return executeWonderTradeCore(
+    state,
+    speciesId,
+    sentLevel,
+    sentShiny,
+    tier,
+    rng,
+    now,
+    useShinySpare
+  );
+}
+
+export function performWonderTrade(
+  state: GameState,
+  uid: string,
+  tier: 'normal' | 'premium',
+  rng: () => number = Math.random,
+  now: number = Date.now(),
+  useShinySpare = false
+): { state: GameState; record: WonderTradeRecord } | null {
+  const check = canWonderTradePokemon(state, uid, useShinySpare);
+  if (!check.ok) return null;
+
+  const sentMon = state.collection.find((p) => p.uid === uid);
+  if (!sentMon) return null;
+
+  return executeWonderTradeCore(
+    state,
+    sentMon.speciesId,
+    sentMon.level,
+    sentMon.shiny,
+    tier,
+    rng,
+    now,
+    useShinySpare
+  );
 }

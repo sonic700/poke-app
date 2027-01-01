@@ -90,6 +90,8 @@ import {
 import {
   awardBattleEvs,
   getIvSummary,
+  applyRecommendedEvsWithVitamins,
+  getRecommendedBuild,
   maxEvStatWithVitamins,
   mergeIvs,
   resetPokemonEvs,
@@ -222,8 +224,10 @@ import {
 } from './underground';
 import {
   canWonderTradePokemon,
+  canWonderTradeSpecies,
   NORMAL_TRADE_COPY_CAP,
   performWonderTrade,
+  performWonderTradeBySpecies,
   SHINY_TRADE_COPY_CAP,
   WONDER_TRADE_MAX_CHARGES,
   WONDER_TRADE_PITY_TARGET,
@@ -2593,6 +2597,31 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(shinyWt.state.tradeShinyCopies?.[16]).toBe(1);
     expect(shinyWt.state.collection.find((p) => p.uid === 'spare_pidgey')?.stars).toBe(3);
 
+    // 2b. Species-based Wonder Trade works even when pre-evo evolved or main mon is locked/in party!
+    let evState = createInitialGameState(1000);
+    const partyMon = { ...evState.collection[0], speciesId: 130, shiny: true, locked: true, stars: 5 };
+    evState = {
+      ...evState,
+      coins: 5000,
+      collection: [partyMon],
+      partyUids: [partyMon.uid],
+      tradeShinyCopies: { 129: 5 },
+      tradeCopies: { 130: 1 },
+    };
+    expect(canWonderTradeSpecies(evState, 129, true).ok).toBe(true);
+    const evShiny = performWonderTradeBySpecies(evState, 129, 'normal', () => 0.5, 3000, true)!;
+    expect(evShiny).not.toBeNull();
+    expect(evShiny.record.sentSpeciesId).toBe(129);
+    expect(evShiny.record.receivedShiny).toBe(true);
+    expect(evShiny.state.tradeShinyCopies?.[129]).toBe(4);
+    expect(evShiny.state.collection.find((p) => p.uid === partyMon.uid)?.stars).toBe(5);
+
+    expect(canWonderTradeSpecies(evShiny.state, 130, false).ok).toBe(true);
+    const evNormal = performWonderTradeBySpecies(evShiny.state, 130, 'normal', () => 0.5, 4000, false)!;
+    expect(evNormal).not.toBeNull();
+    expect(evNormal.state.tradeCopies?.[130]).toBeUndefined();
+    expect(evNormal.state.collection.find((p) => p.uid === partyMon.uid)?.stars).toBe(5);
+
     // 3. ball_saver excluded from UPGRADE_ORDER & legacy saves refund ball_saver coins + pending market orders
     expect(UPGRADE_ORDER).not.toContain('ball_saver');
     const legacy = {
@@ -2661,5 +2690,43 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const ratio = computePokemonStats(maxedChar, 5, 1.2).maxHp / computePokemonStats(baseChar, 0, 1.0).maxHp;
     expect(ratio).toBeGreaterThan(2.4);
     expect(ratio).toBeLessThan(2.7);
+  });
+
+  it('recommends form-aware Nature/EV builds (Mega Mewtwo X vs Y) and 1-tap applies vitamins', () => {
+    const baseMewtwo = {
+      uid: 'mw_1',
+      speciesId: 150,
+      level: 100,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      megaId: 'mega_mewtwo_x',
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: true,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+      evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
+    };
+    const recX = getRecommendedBuild(baseMewtwo);
+    expect(recX.primaryNature).toBe('adamant');
+    expect(recX.evTargets.slice(0, 2).map((t) => t.statIdx)).toEqual([1, 5]);
+
+    const recY = getRecommendedBuild({ ...baseMewtwo, megaId: 'mega_mewtwo_y' });
+    expect(recY.primaryNature).toBe('modest');
+    expect(recY.evTargets.slice(0, 2).map((t) => t.statIdx)).toEqual([3, 5]);
+
+    let s = createInitialGameState(1000);
+    s = {
+      ...s,
+      coins: 50_000,
+      collection: [...s.collection, baseMewtwo],
+    };
+    // 252 (26 vitamins) + 252 (26 vitamins) + 6 (1 vitamin) = 53 vitamins * 400 = 21,200 coins
+    const applied = applyRecommendedEvsWithVitamins(s, 'mw_1', 2000);
+    const updated = applied.collection.find((p) => p.uid === 'mw_1')!;
+    expect(updated.evs).toEqual([6, 252, 0, 0, 0, 252]);
+    expect(updated.evLocked).toBe(true);
+    expect(applied.coins).toBe(50_000 - 53 * 400);
   });
 });

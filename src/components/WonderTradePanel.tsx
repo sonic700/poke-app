@@ -6,7 +6,6 @@ import {
   playCatchSuccessSfx,
   playShinySparkleSfx,
 } from '../engine/soundFx';
-import { computePokemonStats } from '../engine/stats';
 import {
   NORMAL_TRADE_COPY_CAP,
   SHINY_TRADE_COPY_CAP,
@@ -20,8 +19,8 @@ import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
 interface WonderTradePanelProps {
   state: GameState;
-  onWonderTrade: (
-    uid: string,
+  onWonderTradeSpecies: (
+    speciesId: number,
     tier: 'normal' | 'premium',
     useShinySpare?: boolean
   ) => WonderTradeRecord | null;
@@ -36,10 +35,10 @@ function formatCountdown(ms: number): string {
 
 export function WonderTradePanel({
   state,
-  onWonderTrade,
+  onWonderTradeSpecies,
 }: WonderTradePanelProps) {
   const [useShinySpare, setUseShinySpare] = useState(false);
-  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [selectedSpeciesId, setSelectedSpeciesId] = useState<number | null>(null);
   const [trading, setTrading] = useState(false);
   const [lastRecord, setLastRecord] = useState<WonderTradeRecord | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -50,49 +49,66 @@ export function WonderTradePanel({
     };
   }, []);
 
-  const tradeCopies = state.tradeCopies ?? {};
-  const tradeShinyCopies = state.tradeShinyCopies ?? {};
-
   const totalNormalCopies = useMemo(
-    () => Object.values(tradeCopies).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
-    [tradeCopies]
+    () =>
+      Object.values(state.tradeCopies ?? {}).reduce(
+        (sum, n) => sum + (n > 0 ? n : 0),
+        0
+      ),
+    [state.tradeCopies]
   );
   const totalShinyCopies = useMemo(
-    () => Object.values(tradeShinyCopies).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
-    [tradeShinyCopies]
+    () =>
+      Object.values(state.tradeShinyCopies ?? {}).reduce(
+        (sum, n) => sum + (n > 0 ? n : 0),
+        0
+      ),
+    [state.tradeShinyCopies]
   );
 
-  const activeCopyMap = useShinySpare ? tradeShinyCopies : tradeCopies;
   const activeTotalCopies = useShinySpare ? totalShinyCopies : totalNormalCopies;
 
-  // Wonder Trade box eligibility
-  const partySet = useMemo(() => new Set(state.partyUids), [state.partyUids]);
-  const daycareSet = useMemo(
-    () =>
-      new Set([
-        ...(state.daycare?.slotUids ?? []),
-        ...(state.daycare?.dittoUid ? [state.daycare.dittoUid] : []),
-        ...(state.daycare?.helperUids ?? []),
-      ]),
-    [state.daycare?.slotUids, state.daycare?.dittoUid, state.daycare?.helperUids]
-  );
+  const ownedBySpecies = useMemo(() => {
+    const map = new Map<number, (typeof state.collection)[number]>();
+    for (const p of state.collection) {
+      if (!map.has(p.speciesId)) map.set(p.speciesId, p);
+    }
+    return map;
+  }, [state.collection]);
 
-  const eligibleBox = useMemo(() => {
-    return state.collection
-      .filter((p) => !partySet.has(p.uid) && !daycareSet.has(p.uid) && !p.locked)
+  // Build spare inventory directly from tradeShinyCopies / tradeCopies
+  // (works even if the main Pokémon evolved, is locked, in party, or in daycare!)
+  const spareEntries = useMemo(() => {
+    const copyMap = (useShinySpare ? state.tradeShinyCopies : state.tradeCopies) ?? {};
+    return Object.entries(copyMap)
+      .map(([rawId, rawCount]) => {
+        const speciesId = Number(rawId);
+        const count = Number(rawCount);
+        const species = POKEDEX[speciesId];
+        if (!species || !Number.isFinite(count) || count < 1) return null;
+        const bst = species.stats.reduce((sum, v) => sum + v, 0);
+        return {
+          speciesId,
+          count,
+          species,
+          bst,
+          ownedMon: ownedBySpecies.get(speciesId) ?? null,
+        };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null)
       .sort((a, b) => {
-        const aHas = (activeCopyMap[a.speciesId] ?? 0) > 0 ? 1 : 0;
-        const bHas = (activeCopyMap[b.speciesId] ?? 0) > 0 ? 1 : 0;
-        if (aHas !== bHas) return bHas - aHas;
-        return computePokemonStats(a).power - computePokemonStats(b).power;
+        if (b.count !== a.count) return b.count - a.count;
+        return a.bst - b.bst;
       });
-  }, [state.collection, partySet, daycareSet, activeCopyMap]);
+  }, [useShinySpare, state.tradeShinyCopies, state.tradeCopies, ownedBySpecies]);
 
-  const selectedMon = useMemo(
-    () => eligibleBox.find((p) => p.uid === selectedUid) ?? eligibleBox[0] ?? null,
-    [eligibleBox, selectedUid]
+  const selectedEntry = useMemo(
+    () =>
+      spareEntries.find((e) => e.speciesId === selectedSpeciesId) ??
+      spareEntries[0] ??
+      null,
+    [spareEntries, selectedSpeciesId]
   );
-  const selectedMonCopies = selectedMon ? (activeCopyMap[selectedMon.speciesId] ?? 0) : 0;
 
   const charges = state.wonderTradeCharges ?? WONDER_TRADE_MAX_CHARGES;
   const pity = state.wonderTradePity ?? 0;
@@ -102,25 +118,28 @@ export function WonderTradePanel({
   const canPayNormal = charges > 0 || state.coins >= WONDER_TRADE_COIN_COST;
   const canPayPremium = state.coins >= WONDER_TRADE_PREMIUM_COIN_COST;
 
-  const handleSelectLowest = () => {
-    const firstWithCopy = eligibleBox.find((p) => (activeCopyMap[p.speciesId] ?? 0) > 0);
-    const pick = firstWithCopy ?? eligibleBox[0];
-    if (pick) setSelectedUid(pick.uid);
+  const handleSelectLowestBst = () => {
+    if (spareEntries.length === 0) return;
+    const pick = [...spareEntries].sort((a, b) => {
+      if (a.bst !== b.bst) return a.bst - b.bst;
+      return b.count - a.count;
+    })[0];
+    if (pick) setSelectedSpeciesId(pick.speciesId);
   };
 
   const handleTrade = (tier: 'normal' | 'premium') => {
-    if (trading || !selectedMon || selectedMonCopies < 1) return;
+    if (trading || !selectedEntry || selectedEntry.count < 1) return;
     if (tier === 'normal' && !canPayNormal) return;
     if (tier === 'premium' && !canPayPremium) return;
 
-    const uidToTrade = selectedMon.uid;
+    const speciesToTrade = selectedEntry.speciesId;
     const shinyMode = useShinySpare;
     setTrading(true);
     setLastRecord(null);
     playBallShakeSfx(state.soundEnabled);
 
     timerRef.current = window.setTimeout(() => {
-      const rec = onWonderTrade(uidToTrade, tier, shinyMode);
+      const rec = onWonderTradeSpecies(speciesToTrade, tier, shinyMode);
       setTrading(false);
       if (rec) {
         setLastRecord(rec);
@@ -134,7 +153,6 @@ export function WonderTradePanel({
   };
 
   const receivedSp = lastRecord ? POKEDEX[lastRecord.receivedSpeciesId] : null;
-  const sentStats = selectedMon ? computePokemonStats(selectedMon) : null;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -224,21 +242,21 @@ export function WonderTradePanel({
               </span>
             )}
           </span>
-          {eligibleBox.length > 0 && (
+          {spareEntries.length > 0 && (
             <button
               type="button"
               disabled={trading}
-              onClick={handleSelectLowest}
+              onClick={handleSelectLowestBst}
               className="px-2 py-1 rounded-lg bg-amber-400/18 border border-amber-400/45 disabled:opacity-40 text-[9.5px] font-black text-amber-200 flex items-center gap-1 active:scale-95"
             >
               <Zap className="w-3 h-3" />
-              {useShinySpare ? '优先选闪光多余体' : '优先选有多余体'}
+              优先选低稀有度多余体
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Left: Outgoing Pokémon */}
+          {/* Left: Outgoing Spare Copy */}
           <div
             className={`p-2 rounded-2xl border min-h-[118px] flex flex-col items-center justify-center text-center ${
               useShinySpare
@@ -246,41 +264,33 @@ export function WonderTradePanel({
                 : 'bg-black/40 border-white/10'
             }`}
           >
-            {selectedMon && sentStats ? (
+            {selectedEntry ? (
               <>
                 <span
                   className={`text-[8.5px] font-bold mb-0.5 tabular-nums ${
-                    selectedMonCopies > 0
-                      ? useShinySpare
-                        ? 'text-amber-300'
-                        : 'text-emerald-300'
-                      : 'text-rose-300'
+                    useShinySpare ? 'text-amber-300' : 'text-emerald-300'
                   }`}
                 >
-                  {selectedMonCopies > 0
-                    ? `${useShinySpare ? '✨闪光多余体' : '多余体'} ×${selectedMonCopies}（耗1）`
-                    : useShinySpare
-                      ? '暂无闪光多余体'
-                      : '暂无多余体'}
+                  {`${useShinySpare ? '✨闪光多余体' : '多余体'} ×${selectedEntry.count}（耗1）`}
                 </span>
                 <PokemonSprite
-                  speciesId={selectedMon.speciesId}
-                  megaId={selectedMon.megaId}
-                  formId={selectedMon.formId}
-                  shiny={useShinySpare || Boolean(selectedMon.shiny && !selectedMon.useNormalVisual)}
+                  speciesId={selectedEntry.speciesId}
+                  shiny={useShinySpare || Boolean(selectedEntry.ownedMon?.shiny)}
                   size={56}
                 />
                 <div className="text-[11px] font-black text-white truncate max-w-full">
-                  {useShinySpare || selectedMon.shiny ? '✨ ' : ''}
-                  {sentStats.name}
+                  {useShinySpare ? '✨ ' : ''}
+                  {selectedEntry.species.name}
                 </div>
                 <div className="text-[9px] text-slate-300 tabular-nums">
-                  Lv.{selectedMon.level} · ★{selectedMon.stars} 不扣星
+                  {selectedEntry.ownedMon
+                    ? `本体 ★${selectedEntry.ownedMon.stars} 不扣星`
+                    : '本体已进化 · 可直接换'}
                 </div>
               </>
             ) : (
               <div className="text-[10px] text-slate-500 leading-relaxed px-1">
-                暂无可选宝可梦
+                {useShinySpare ? '暂无闪光多余体' : '暂无普通多余体'}
               </div>
             )}
           </div>
@@ -385,13 +395,13 @@ export function WonderTradePanel({
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={trading || !selectedMon || selectedMonCopies < 1 || !canPayNormal}
+            disabled={trading || !selectedEntry || selectedEntry.count < 1 || !canPayNormal}
             onClick={() => handleTrade('normal')}
             className="py-2.5 px-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 disabled:opacity-40 text-slate-950 font-black text-[11px] flex flex-col items-center justify-center gap-0.5 active:scale-95"
           >
             <span>{useShinySpare ? '✨ 闪光标准交换' : '🌐 标准奇迹交换'}</span>
             <span className="text-[9px] font-bold opacity-85 tabular-nums">
-              {selectedMonCopies < 1
+              {!selectedEntry || selectedEntry.count < 1
                 ? useShinySpare
                   ? '需闪光多余体 ≥1'
                   : '需多余体 ≥1'
@@ -403,13 +413,13 @@ export function WonderTradePanel({
 
           <button
             type="button"
-            disabled={trading || !selectedMon || selectedMonCopies < 1 || !canPayPremium}
+            disabled={trading || !selectedEntry || selectedEntry.count < 1 || !canPayPremium}
             onClick={() => handleTrade('premium')}
             className="py-2.5 px-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-40 text-slate-950 font-black text-[11px] flex flex-col items-center justify-center gap-0.5 active:scale-95"
           >
             <span>{useShinySpare ? '🌟 闪光高级精选' : '🌟 高级精选交换'}</span>
             <span className="text-[9px] font-bold opacity-85 tabular-nums">
-              {selectedMonCopies < 1
+              {!selectedEntry || selectedEntry.count < 1
                 ? useShinySpare
                   ? '需闪光多余体 ≥1'
                   : '需多余体 ≥1'
@@ -419,78 +429,65 @@ export function WonderTradePanel({
         </div>
       </section>
 
-      {/* Eligible Box Grid */}
+      {/* Spare Inventory Grid */}
       <section className="poke-card rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-xs font-extrabold text-white">
-            多余体参照箱 ({eligibleBox.length} 只)
-          </span>
-          <span className="text-[9.5px] font-bold text-amber-300 tabular-nums">
             {useShinySpare
-              ? `✨闪光多余体 ×${activeTotalCopies}`
-              : `普通多余体 ×${activeTotalCopies}`}
+              ? `✨ 闪光多余体库存 (${spareEntries.length} 种 · 共 ${activeTotalCopies} 只)`
+              : `普通多余体库存 (${spareEntries.length} 种 · 共 ${activeTotalCopies} 只)`}
           </span>
         </div>
         <p className="text-[9.5px] text-slate-400 mb-2 leading-snug">
           {useShinySpare
-            ? `闪光多余体最多可存 ${SHINY_TRADE_COPY_CAP} 只/种，交换必出闪光且不扣本体星级！`
-            : `普通宠最多保留 ${NORMAL_TRADE_COPY_CAP} 只多余体（超出自动转为家族经验/糖果），不扣本体星级！`}
+            ? `闪光多余体最多存 ${SHINY_TRADE_COPY_CAP} 只/种；即使本体已进化、锁定或出战中，多余体也可直接交换，必出闪光且不扣星！`
+            : `普通宠最多存 ${NORMAL_TRADE_COPY_CAP} 只/种（超出自动转为家族经验/糖果）；多余体可直接交换，不扣本体星级！`}
         </p>
 
-        {eligibleBox.length === 0 ? (
+        {spareEntries.length === 0 ? (
           <div className="py-6 px-3 text-center text-[10.5px] text-slate-400 rounded-xl bg-black/30 border border-dashed border-white/10 leading-relaxed">
-            暂无空闲未锁定宝可梦可供参照（请先解锁一只箱子里的宝可梦或从队伍/培育屋移出）
+            {useShinySpare
+              ? '当前没有闪光多余体库存（重复捕获已拥有的闪光宝可梦后会自动存入）'
+              : '当前没有普通多余体库存（★10满星后重复捕获会自动存入 1 只）'}
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-1.5 max-h-[220px] overflow-y-auto poke-scroll">
-            {eligibleBox.map((mon) => {
-              const st = computePokemonStats(mon);
-              const active = selectedMon?.uid === mon.uid;
-              const copies = activeCopyMap[mon.speciesId] ?? 0;
+            {spareEntries.map((entry) => {
+              const active = selectedEntry?.speciesId === entry.speciesId;
               return (
                 <button
-                  key={mon.uid}
+                  key={entry.speciesId}
                   type="button"
                   disabled={trading}
-                  onClick={() => setSelectedUid(mon.uid)}
+                  onClick={() => setSelectedSpeciesId(entry.speciesId)}
                   className={`p-1.5 rounded-xl border flex flex-col items-center transition active:scale-95 disabled:opacity-50 ${
                     active
                       ? useShinySpare
                         ? 'bg-amber-400/22 border-amber-400'
                         : 'bg-sky-400/20 border-sky-400'
-                      : copies > 0
-                        ? useShinySpare
-                          ? 'bg-amber-400/12 border-amber-400/45'
-                          : 'bg-emerald-500/10 border-emerald-400/35'
-                        : 'bg-black/35 border-white/8 opacity-75'
+                      : useShinySpare
+                        ? 'bg-amber-400/12 border-amber-400/45'
+                        : 'bg-emerald-500/10 border-emerald-400/35'
                   }`}
                 >
                   <PokemonSprite
-                    speciesId={mon.speciesId}
-                    megaId={mon.megaId}
-                    formId={mon.formId}
-                    shiny={useShinySpare || Boolean(mon.shiny && !mon.useNormalVisual)}
+                    speciesId={entry.speciesId}
+                    shiny={useShinySpare}
                     size={38}
                   />
                   <span className="text-[9px] font-bold text-slate-100 truncate max-w-full leading-tight">
-                    {st.name}
-                  </span>
-                  <span className="text-[8px] text-slate-400 tabular-nums">
-                    Lv.{mon.level} ★{mon.stars}
+                    {entry.species.name}
                   </span>
                   <span
-                    className={`text-[7.5px] font-bold tabular-nums ${
-                      copies > 0
-                        ? useShinySpare
-                          ? 'text-amber-300'
-                          : 'text-emerald-300'
-                        : 'text-slate-500'
+                    className={`text-[8px] font-black tabular-nums ${
+                      useShinySpare ? 'text-amber-300' : 'text-emerald-300'
                     }`}
                   >
-                    {copies > 0
-                      ? `${useShinySpare ? '✨×' : '多余体 ×'}${copies}`
-                      : '无多余体'}
+                    {useShinySpare ? `✨×${entry.count}` : `×${entry.count}`}
                   </span>
+                  {!entry.ownedMon && (
+                    <span className="text-[7px] text-slate-400 leading-tight">已进化</span>
+                  )}
                 </button>
               );
             })}
