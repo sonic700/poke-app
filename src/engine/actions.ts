@@ -611,7 +611,7 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
     logs: pushLog(
       state.logs,
       'raid',
-      `💠 至尊突破！【${name}】升至 Rank ${roman}（全属性 +${nextRank * 15}%）！`
+      `💠 至尊突破！【${name}】升至 Rank ${roman}（全属性 +${nextRank * 10}%）！`
     ),
   };
 }
@@ -726,7 +726,7 @@ export function upgradeGemRank(state: GameState, uid: string): GameState {
     logs: pushLog(
       state.logs,
       'raid',
-      `💎 【${name}】宝石升阶至 Rank ${roman}（全属性 +${nextRank * 8}%）！`
+      `💎 【${name}】宝石升阶至 Rank ${roman}（全属性 +${nextRank * 6}%）！`
     ),
   };
 }

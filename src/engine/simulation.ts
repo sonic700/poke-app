@@ -1284,7 +1284,7 @@ export function stepGameState(
         battle.kind === 'raid_legendary' ||
         battle.kind === 'raid_mega' ||
         battle.kind === 'raid_shiny';
-      const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
+      const raidMult = isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.06 : 1.0;
       // In Raids, all alive teammates contribute 8% assist damage alongside the active attacker!
       const aliveAllies = battle.partyHp.filter((hp) => hp > 0).length;
       const teamAssistMult = isRaid ? 1 + Math.max(0, aliveAllies - 1) * COMBAT_DIFFICULTY.raidAllyAssistPct : 1.0;

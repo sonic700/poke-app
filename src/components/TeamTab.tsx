@@ -916,7 +916,7 @@ export function TeamTab({
               <div className="mt-2 rounded-xl bg-cyan-500/10 border border-cyan-400/45 p-2 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="font-black text-cyan-200">
-                    💎 宝石升阶 Rank I–V (+8%全属性/阶 · 任意等级可用)
+                    💎 宝石升阶 Rank I–V (+6%全属性/阶 · 任意等级可用)
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
@@ -924,7 +924,7 @@ export function TeamTab({
                     当前 Rank {gemRoman} ({gemRank}/5)
                   </span>
                   <span className="font-black text-cyan-300">
-                    +{gemRank * 8}% 全属性
+                    +{gemRank * 6}% 全属性
                   </span>
                 </div>
                 {gemCost === null ? (
@@ -969,16 +969,16 @@ export function TeamTab({
                     💠 至尊突破
                   </span>
                   <span className="font-bold text-amber-200 tabular-nums">
-                    Rank {romanLabel} ({rank}/5) · 全属性 +{rank * 15}%
+                    Rank {romanLabel} ({rank}/5) · 全属性 +{rank * 10}%
                   </span>
                 </div>
                 {selectedMon.level < SUPREME_MIN_LEVEL ? (
                   <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 text-[9.5px] font-bold text-slate-400 text-center">
-                    Lv.{SUPREME_MIN_LEVEL} 解锁至尊突破（每阶全属性 +15%，最高 +75%）
+                    Lv.{SUPREME_MIN_LEVEL} 解锁至尊突破（每阶全属性 +10%，最高 +50%）
                   </div>
                 ) : rank >= 5 ? (
                   <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-orange-500/25 border border-amber-300/70 text-[10px] font-black text-amber-100 text-center shadow-[0_0_12px_rgba(251,191,36,0.25)]">
-                    👑 至尊圆满 Rank V（全属性 +75%）
+                    👑 至尊圆满 Rank V（全属性 +50%）
                   </div>
                 ) : (
                   <button

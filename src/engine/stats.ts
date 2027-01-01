@@ -85,21 +85,21 @@ export const COMBAT_DIFFICULTY = {
 
 export const REGION_DIFFICULTY_SCALE: Record<RegionId, { hpMult: number; dmgMult: number }> = {
   kanto: { hpMult: 1.0, dmgMult: 1.0 },
-  johto: { hpMult: 1.3, dmgMult: 1.12 },
-  hoenn: { hpMult: 1.65, dmgMult: 1.24 },
-  sinnoh: { hpMult: 2.1, dmgMult: 1.38 },
-  unova: { hpMult: 2.6, dmgMult: 1.52 },
-  kalos: { hpMult: 3.2, dmgMult: 1.68 },
-  alola: { hpMult: 3.9, dmgMult: 1.85 },
+  johto: { hpMult: 1.2, dmgMult: 1.08 },
+  hoenn: { hpMult: 1.45, dmgMult: 1.16 },
+  sinnoh: { hpMult: 1.75, dmgMult: 1.26 },
+  unova: { hpMult: 2.05, dmgMult: 1.36 },
+  kalos: { hpMult: 2.35, dmgMult: 1.46 },
+  alola: { hpMult: 2.75, dmgMult: 1.58 },
 };
 
 export const RAID_TIER_CONFIG = [
   { tier: 0, label: '普通', shortLabel: '普通', hpMult: 1.0, dmgMult: 1.0, lvBonus: 0, gemBonus: 0, coinMult: 1.0, unlocksShiny: false },
-  { tier: 1, label: '精英 I', shortLabel: 'E-I', hpMult: 1.35, dmgMult: 1.15, lvBonus: 8, gemBonus: 1, coinMult: 1.4, unlocksShiny: false },
-  { tier: 2, label: '精英 II', shortLabel: 'E-II', hpMult: 1.75, dmgMult: 1.3, lvBonus: 16, gemBonus: 1, coinMult: 1.9, unlocksShiny: false },
-  { tier: 3, label: '精英 III', shortLabel: 'E-III', hpMult: 2.25, dmgMult: 1.45, lvBonus: 24, gemBonus: 2, coinMult: 2.6, unlocksShiny: false },
-  { tier: 4, label: '精英 IV', shortLabel: 'E-IV', hpMult: 2.85, dmgMult: 1.62, lvBonus: 32, gemBonus: 2, coinMult: 3.5, unlocksShiny: false },
-  { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 3.6, dmgMult: 1.82, lvBonus: 42, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
+  { tier: 1, label: '精英 I', shortLabel: 'E-I', hpMult: 1.4, dmgMult: 1.16, lvBonus: 8, gemBonus: 1, coinMult: 1.4, unlocksShiny: false },
+  { tier: 2, label: '精英 II', shortLabel: 'E-II', hpMult: 1.9, dmgMult: 1.32, lvBonus: 16, gemBonus: 1, coinMult: 1.9, unlocksShiny: false },
+  { tier: 3, label: '精英 III', shortLabel: 'E-III', hpMult: 2.6, dmgMult: 1.5, lvBonus: 24, gemBonus: 2, coinMult: 2.6, unlocksShiny: false },
+  { tier: 4, label: '精英 IV', shortLabel: 'E-IV', hpMult: 3.5, dmgMult: 1.72, lvBonus: 32, gemBonus: 2, coinMult: 3.5, unlocksShiny: false },
+  { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 4.8, dmgMult: 1.98, lvBonus: 42, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
 ] as const;
 
 export function applyPrimalAbilityMult(
@@ -228,14 +228,16 @@ export function computePokemonStats(
   const spdRaw = calcOther(4);
   const speRaw = calcOther(5);
 
-  // Authentic Poke'Catch Online multipliers:
-  // Shiny +10% (retained through Evolution & Mega), Fusion stars +3%/star, Supreme +15%/rank, Elite +8%/tier, Shiny Dex aura
-  const shinyMult = p.shiny ? 1.1 : 1.0;
-  const starMult = 1 + Math.max(0, p.stars - 1) * 0.03;
-  const supremeMult = 1 + (p.supremeRank ?? 0) * 0.15;
-  const gemRankMult = 1 + Math.max(0, Math.min(5, p.gemRank ?? 0)) * 0.08;
-  const eliteMult = 1 + Math.max(0, Math.min(5, eliteTier)) * 0.08;
-  const globalMult = shinyMult * starMult * supremeMult * gemRankMult * eliteMult * shinyDexMult;
+  // Calibrated additive bonus pool (eliminates exponential multiplicative explosion; max ~2.575x):
+  // Shiny +10%, Fusion stars +2.5%/star, Gem Rank +6%/rank, Supreme +10%/rank, Elite +5%/tier, Shiny Dex aura
+  const bonusPct =
+    (p.shiny ? 0.1 : 0) +
+    Math.max(0, p.stars - 1) * 0.025 +
+    Math.max(0, Math.min(5, p.gemRank ?? 0)) * 0.06 +
+    Math.max(0, Math.min(5, p.supremeRank ?? 0)) * 0.1 +
+    Math.max(0, Math.min(5, eliteTier)) * 0.05 +
+    Math.max(0, shinyDexMult - 1);
+  const globalMult = 1 + bonusPct;
 
   const pokerusMult = p.pokerus ? 1.06 : 1.0;
 

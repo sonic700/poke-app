@@ -638,7 +638,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     s = completeEliteChallenge(s, 'elite_t1_2', 2100);
     s = completeEliteChallenge(s, 'elite_t1_3', 2200);
     expect(s.elite.highestTierCleared).toBe(1);
-    expect(getEliteBonuses(s).statMult).toBeCloseTo(1.08);
+    expect(getEliteBonuses(s).statMult).toBeCloseTo(1.05);
     expect(getEliteBonuses(s).coinMult).toBeCloseTo(1.2);
     expect(getEliteBonuses(s).shinyMult).toBeCloseTo(1.15);
   });
@@ -2318,7 +2318,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
   it('supports v4.1.0 rebalance, berry stacking/auto-refill, Jirachi wish, Daycare 2.0, Hordes, Move VFX, World Boss 2.0, Tower 201+ Shiny & Gym victory phase', () => {
     // 1. Progressive Region Difficulty Scaling & steeper EXP curve above Lv.30/60
     expect(REGION_DIFFICULTY_SCALE.kanto.hpMult).toBe(1.0);
-    expect(REGION_DIFFICULTY_SCALE.alola.hpMult).toBeGreaterThan(3.0);
+    expect(REGION_DIFFICULTY_SCALE.alola.hpMult).toBe(2.75);
     expect(expForLevel(80)).toBeGreaterThan(expForLevel(40) * 5);
 
     // 2. Berry stacking (qty=5) + auto-refill
@@ -2637,5 +2637,27 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(s.underground.gemShards).toBe(80);
     const rank1Hp = computePokemonStats(s.collection.find((p) => p.uid === uid)!).maxHp;
     expect(rank1Hp).toBeGreaterThan(baseHp);
+
+    // Verify calibrated additive bonus pool caps maxed multipliers around ~2.58x (no 6x explosion!)
+    const baseChar = {
+      uid: 'bal_base',
+      speciesId: 6,
+      level: 100,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      gemRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+      evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
+    };
+    const maxedChar = { ...baseChar, shiny: true, stars: 10, gemRank: 5, supremeRank: 5 };
+    const ratio = computePokemonStats(maxedChar, 5, 1.2).maxHp / computePokemonStats(baseChar, 0, 1.0).maxHp;
+    expect(ratio).toBeGreaterThan(2.4);
+    expect(ratio).toBeLessThan(2.7);
   });
 });

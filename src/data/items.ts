@@ -210,7 +210,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     baseCost: 50,
     costMult: 1.7,
     currency: 'stardust',
-    desc: (lv) => `团体战全队输出 +${lv * 12}% · 传说捕获率 +${(lv * 0.8).toFixed(1)}%`,
+    desc: (lv) => `团体战全队输出 +${lv * 6}% · 传说捕获率 +${(lv * 0.8).toFixed(1)}%`,
   },
 };
 

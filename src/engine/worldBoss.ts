@@ -509,7 +509,7 @@ export function challengeArceusElite(
   const formId = `arceus_${wb.plateType}`;
   const boss = buildEnemyUnit(493, def.bossLevel, `精英阿尔宙斯·${def.label}`, {
     formId,
-    hpMult: 2.2 + tier * 0.45,
+    hpMult: 4.0 + tier * 1.4,
     ivs: [31, 31, 31, 31, 31, 31],
   });
   const bossAbility = getPokemonAbility(boss.speciesId, boss.types, boss.megaId, boss.formId).id;
@@ -581,10 +581,18 @@ export function challengeArceusElite(
         abilityId: target.abilityId,
       },
       weather,
-      1.0 + tier * 0.08,
+      1.25 + tier * 0.15,
       rng
     );
     target.hp = Math.max(0, target.hp - bossHit.damage);
+    if (tier >= 3 && bossHit.damage > 0) {
+      const splash = Math.max(1, Math.round(bossHit.damage * 0.15));
+      for (let i = frontIdx + 1; i < partyUnits.length; i += 1) {
+        if (partyUnits[i].hp > 0) {
+          partyUnits[i].hp = Math.max(0, partyUnits[i].hp - splash);
+        }
+      }
+    }
     if (target.hp <= 0) frontIdx += 1;
   }
 

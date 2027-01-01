@@ -690,7 +690,7 @@ export function simulateMatchupWinRate(
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const weather = state.weatherByRegion[target.regionId] ?? 'clear';
-  const raidPowerMult = target.isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.12 : 1.0;
+  const raidPowerMult = target.isRaid ? 1 + (state.upgrades.raid_power ?? 0) * 0.06 : 1.0;
   const raidTierIdx = Math.max(0, Math.min(5, target.raidTier ?? 0));
   const raidTierDmgMult =
     target.kind === 'raid_legendary' ? RAID_TIER_CONFIG[raidTierIdx].dmgMult : 1.0;

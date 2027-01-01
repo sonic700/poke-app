@@ -63,7 +63,7 @@ export function getEliteBonuses(state: GameState): {
   const tier = Math.min(5, Math.max(0, state.elite?.highestTierCleared ?? 0));
   return {
     tier,
-    statMult: 1 + tier * 0.08,
+    statMult: 1 + tier * 0.05,
     coinMult: 1 + tier * 0.2,
     shinyMult: 1 + tier * 0.15,
   };
@@ -92,7 +92,7 @@ export function startEliteChallenge(state: GameState, challengeId: string): Game
     .slice(0, 6);
   if (party.length === 0) return state;
 
-  const hpMult = 1.55 + challenge.tier * 0.15;
+  const hpMult = 3.0 + challenge.tier * 0.85;
   const tag = `精英${challenge.tier}阶·${challenge.title}`;
   const enemyQueue: EnemyUnit[] = challenge.team.map((member) => {
     const sp = POKEDEX[member.speciesId] ?? POKEDEX[25];
@@ -102,13 +102,13 @@ export function startEliteChallenge(state: GameState, challengeId: string): Game
       level: member.level,
       exp: 0,
       shiny: Boolean(member.shiny),
-      stars: 1,
+      stars: Math.min(10, 2 + challenge.tier * 2),
       megaId: member.megaId ?? null,
       supremeRank: 0,
       caughtAt: 0,
       caughtRegion: 'kalos',
       locked: false,
-      ivs: [28, 28, 28, 28, 28, 28],
+      ivs: [31, 31, 31, 31, 31, 31],
     };
     const st = computePokemonStats(fakeOwned);
     const maxHp = Math.max(20, Math.round(st.maxHp * hpMult));
