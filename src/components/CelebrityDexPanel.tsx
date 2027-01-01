@@ -105,7 +105,6 @@ export function CelebrityDexPanel({
   const [filter, setFilter] = useState<CelebFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
-  const [tapIdx, setTapIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [brokenPortraits, setBrokenPortraits] = useState<Record<string, boolean>>({});
   const [todayKey] = useState(() => getTodayDateKey());
@@ -217,7 +216,6 @@ export function CelebrityDexPanel({
         : (selectedIdx + delta + filteredList.length) % filteredList.length;
     setSelectedId(filteredList[nextIdx].id);
     setPreviewOutfitId(null);
-    setTapIdx(0);
   };
 
   const stepLightboxArtwork = (delta: number) => {
@@ -229,13 +227,11 @@ export function CelebrityDexPanel({
     const next = allArtworks[nextIdx];
     setSelectedId(next.celeb.id);
     setPreviewOutfitId(next.outfit.id);
-    setTapIdx(0);
   };
 
   const openDetail = (celebId: string) => {
     setSelectedId(celebId);
     setPreviewOutfitId(null);
-    setTapIdx(0);
     setLightboxOpen(false);
   };
 
@@ -615,12 +611,6 @@ export function CelebrityDexPanel({
           !assistUsedToday &&
           !isThisAssisting;
 
-        const tapLines = selectedCeleb.quotes.tap;
-        const displayedQuote =
-          tapLines.length > 0
-            ? tapLines[tapIdx % tapLines.length]
-            : selectedCeleb.quotes.intro;
-
         return (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/84 backdrop-blur-sm p-2"
@@ -751,17 +741,15 @@ export function CelebrityDexPanel({
                   </div>
                 )}
 
-                {/* Large Tappable 3/4 Portrait Card */}
+                {/* Large 3/4 Portrait Card (tap to open full-screen view) */}
                 <div
                   role="button"
                   tabIndex={0}
-                  onClick={() => {
-                    setTapIdx((prev) => prev + 1);
-                  }}
+                  onClick={() => setLightboxOpen(true)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      setTapIdx((prev) => prev + 1);
+                      setLightboxOpen(true);
                     }
                   }}
                   className={`relative w-full h-[380px] shrink-0 rounded-2xl overflow-hidden text-left cursor-pointer select-none border-2 ${
@@ -836,23 +824,6 @@ export function CelebrityDexPanel({
                     >
                       {selectedUnlocked ? `♥ Lv.${selectedProgress.level}/10` : '🔒 未解锁'}
                     </span>
-                  </div>
-
-                  {/* Tappable Dialogue Bubble */}
-                  <div className="absolute inset-x-2 bottom-2 rounded-2xl bg-[#0b0e1a]/88 backdrop-blur-md border border-rose-300/35 px-3 py-2 shadow-xl">
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span className="text-[9px] font-black text-rose-200">
-                        轻触立绘切换台词
-                      </span>
-                      {tapLines.length > 0 && (
-                        <span className="text-[8.5px] text-amber-200/80 tabular-nums">
-                          {`${(tapIdx % tapLines.length) + 1}/${tapLines.length}`}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] font-bold text-amber-50 leading-snug">
-                      {`「${displayedQuote}」`}
-                    </p>
                   </div>
                 </div>
 
@@ -976,49 +947,6 @@ export function CelebrityDexPanel({
                     </button>
                   </div>
                 )}
-
-                {/* Unlocked & Preview Quotes */}
-                <div className="rounded-2xl p-2.5 bg-black/38 border border-white/10 flex flex-col gap-1.5">
-                  <div className="text-[10px] font-black text-rose-200 flex items-center gap-1">
-                    <Heart className="w-3 h-3 text-rose-300" />
-                    羁绊物语
-                  </div>
-
-                  <div className="rounded-xl p-2 bg-white/4 border border-white/8 text-[10px]">
-                    <div className="text-[8.5px] font-black text-amber-200 mb-0.5">初次相遇</div>
-                    <div className="text-slate-100 leading-snug">{`「${selectedCeleb.quotes.intro}」`}</div>
-                  </div>
-
-                  {(
-                    [
-                      { lv: 3, label: 'Lv.3 默契初成', text: selectedCeleb.quotes.lv3 },
-                      { lv: 6, label: 'Lv.6 心意相通', text: selectedCeleb.quotes.lv6 },
-                      { lv: 10, label: 'Lv.10 永恒羁绊', text: selectedCeleb.quotes.lv10 },
-                    ] as const
-                  ).map((q) => {
-                    const reached = selectedUnlocked && selectedProgress.level >= q.lv;
-                    return (
-                      <div
-                        key={q.lv}
-                        className={`rounded-xl p-2 border text-[10px] transition ${
-                          reached
-                            ? q.lv === 10
-                              ? 'bg-gradient-to-r from-amber-500/18 to-rose-500/16 border-amber-300/55 text-amber-50'
-                              : 'bg-rose-500/10 border-rose-300/35 text-rose-50'
-                            : 'bg-black/35 border-white/6 text-slate-500 opacity-65'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[8.5px] font-black mb-0.5">
-                          <span className={reached ? 'text-amber-200' : 'text-slate-400'}>
-                            {q.label}
-                          </span>
-                          <span>{reached ? '✓ 已解锁' : `🔒 Lv.${q.lv}解锁`}</span>
-                        </div>
-                        <div className="leading-snug">{`「${q.text}」`}</div>
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
             </div>
           </div>
