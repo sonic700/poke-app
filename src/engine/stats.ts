@@ -198,6 +198,18 @@ export function expForLevel(level: number): number {
   return Math.max(45, Math.round(base * (1 + midSlow + lateSlow)));
 }
 
+/**
+ * Battle base EXP aligned to pokecatch-online.app L^2.4 power-law scaling.
+ * Wild foes give ~1x, trainer/gym/league foes give 1.5x.
+ */
+export function computeBattleBaseExp(enemyLevel: number, isTrainerOrGym = false): number {
+  const safeLv = Math.max(1, Math.floor(enemyLevel));
+  const lowBoost = safeLv < 10 ? 1 + 2 * Math.min(1, (10 - safeLv) / 8) : 1;
+  const levelXp = Math.floor(0.8 * Math.pow(safeLv, 2.4) + 10);
+  const raw = ((lowBoost * levelXp) / 15) * 1.45 * (isTrainerOrGym ? 1.5 : 1.0);
+  return Math.max(12, Math.round(raw));
+}
+
 export function computePokemonStats(
   p: OwnedPokemon,
   eliteTier = 0,

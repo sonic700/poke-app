@@ -42,6 +42,7 @@ import {
   applyPrimalAbilityMult,
   calculateDamage,
   COMBAT_DIFFICULTY,
+  computeBattleBaseExp,
   computeCaptureChancePct,
   computePokemonStats,
   computeShinyChance,
@@ -868,23 +869,40 @@ function consumeBerryCharge(state: GameState, now: number = Date.now()): GameSta
   }
   const helperBonuses = getDaycareHelperBonuses(state);
   const owned = state.berries[prevBerry] ?? 0;
-  if ((state.autoRefillBerry || helperBonuses.autoFeedBerry) && owned > 0) {
+  if (state.autoRefillBerry || state.autoBuyBerry || helperBonuses.autoFeedBerry) {
     const def = BERRIES[prevBerry];
     const perBerry = Math.max(1, Math.round(def.charges * helperBonuses.berryChargeMult));
     const d = ensureTodayDailyProgress(state.daily, now);
-    return {
-      ...state,
-      berries: { ...state.berries, [prevBerry]: owned - 1 },
-      activeBerry: prevBerry,
-      activeBerryRemaining: perBerry,
-      daily: { ...d, berriesUsed: d.berriesUsed + 1 },
-      logs: pushLog(
-        state.logs,
-        'system',
-        `${def.icon} 自动续喂 1 个【${def.name}】（剩余 ${perBerry} 场 · 库存 ${owned - 1}）`,
-        now
-      ),
-    };
+    if (owned > 0) {
+      return {
+        ...state,
+        berries: { ...state.berries, [prevBerry]: owned - 1 },
+        activeBerry: prevBerry,
+        activeBerryRemaining: perBerry,
+        daily: { ...d, berriesUsed: d.berriesUsed + 1 },
+        logs: pushLog(
+          state.logs,
+          'system',
+          `${def.icon} 自动续喂 1 个【${def.name}】（剩余 ${perBerry} 场 · 库存 ${owned - 1}）`,
+          now
+        ),
+      };
+    }
+    if (state.autoBuyBerry && state.coins >= def.price) {
+      return {
+        ...state,
+        coins: state.coins - def.price,
+        activeBerry: prevBerry,
+        activeBerryRemaining: perBerry,
+        daily: { ...d, berriesUsed: d.berriesUsed + 1 },
+        logs: pushLog(
+          state.logs,
+          'system',
+          `${def.icon} 自动购入并续吃 1 个【${def.name}】（-${def.price}金 · 剩余 ${perBerry} 场）`,
+          now
+        ),
+      };
+    }
   }
   return {
     ...state,
@@ -1722,7 +1740,7 @@ export function stepGameState(
           hHardcoreCoinMult *
           hHelperBonuses.rewardMult
       );
-      const expGain = Math.round((8 + activeEnemy.level * 2.4) * 1.25 * hExpProgressMult);
+      const expGain = Math.round(computeBattleBaseExp(activeEnemy.level) * 1.25 * hExpProgressMult);
       state.coins += coinGain;
       const nextTelemetry = ensureTelemetry(state.telemetry, now);
       nextTelemetry.coinsEarned += coinGain;
@@ -1807,7 +1825,7 @@ export function stepGameState(
           coinProgressMult *
           rewardExtraMult
       );
-      const expGain = Math.round((8 + activeEnemy.level * 2.4) * hordeMult * expProgressMult);
+      const expGain = Math.round(computeBattleBaseExp(activeEnemy.level) * hordeMult * expProgressMult);
       state.coins += coinGain;
       const nextTelemetry = ensureTelemetry(state.telemetry, now);
       nextTelemetry.coinsEarned += coinGain;
@@ -1954,7 +1972,9 @@ export function stepGameState(
           },
           logs: nextLogs,
         };
-        const gymExpGain = Math.round(gym.levelCapBefore * 6 * expProgressMult);
+        const gymExpGain = Math.round(
+          computeBattleBaseExp(gym.levelCapBefore, true) * Math.max(1, gym.team.length) * expProgressMult
+        );
         const nextTelemetry = ensureTelemetry(state.telemetry, now);
         nextTelemetry.coinsEarned += gymCoins;
         nextTelemetry.expEarned += gymExpGain;
@@ -2344,7 +2364,7 @@ export function computeOfflineProgress(
   );
   cur.coins += coinsGained;
 
-  const expPerParty = Math.round(battlesWon * (8 + avgLv * 2.4) * 0.75 * expProgressMult);
+  const expPerParty = Math.round(battlesWon * computeBattleBaseExp(avgLv) * 1.0 * expProgressMult);
   cur = awardPartyExp(cur, expPerParty, now);
   const partyAfterByUid = new Map(cur.collection.map((m) => [m.uid, m]));
   const partyLevelUps: NonNullable<OfflineReport['partyLevelUps']> = [];

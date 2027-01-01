@@ -1236,6 +1236,36 @@ export function toggleAutoRefillBerry(state: GameState): GameState {
   };
 }
 
+export function toggleAutoBuyBerry(state: GameState): GameState {
+  const next = !state.autoBuyBerry;
+  return {
+    ...state,
+    autoBuyBerry: next,
+    autoRefillBerry: next ? true : state.autoRefillBerry,
+    logs: pushLog(
+      state.logs,
+      'system',
+      next
+        ? '🛒 树果自动购吃已开启（当前树果耗尽且无库存时，自动金币买1并续吃）'
+        : '🛒 树果自动购吃已关闭'
+    ),
+  };
+}
+
+export function buyAndActivateBerry(
+  state: GameState,
+  berryId: BerryId,
+  now = Date.now()
+): GameState {
+  if ((state.berries[berryId] ?? 0) > 0) {
+    return activateBerry(state, berryId, 1, now);
+  }
+  const def = BERRIES[berryId];
+  if (state.coins < def.price) return state;
+  const bought = buyBerry(state, berryId, 1);
+  return activateBerry(bought, berryId, 1, now);
+}
+
 const JIRACHI_WISH_EGG_POOL = [
   1, 4, 7, 25, 133, 147, 152, 155, 158, 246, 252, 255, 258, 280, 371, 374, 387, 390, 393, 443,
   447, 495, 498, 501, 650, 653, 656, 704,

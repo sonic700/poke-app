@@ -2,9 +2,10 @@ import { POKEDEX } from '../data/pokedex';
 import { ROUTE_MAP } from '../data/regions';
 import type { CandyFactoryState, GameState, LogEntry, OwnedPokemon } from '../types/game';
 import { getCelebrityBonuses } from './celebrities';
-import { expForLevel, getCurrentLevelCap } from './stats';
+import { computeBattleBaseExp, expForLevel, getCurrentLevelCap } from './stats';
 
 export const CANDY_MAX_LEVEL = 10;
+export const EXP_CANDY_COIN_PRICE = 48_000;
 
 export const SHINY_DEX_TIERS: Array<{ threshold: number; bonusPct: number; statMult: number }> = [
   { threshold: 1, bonusPct: 2, statMult: 1.02 },
@@ -117,7 +118,7 @@ export function estimateFarmingRates(state: GameState): {
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1;
   const expPerHour = Math.round(
-    battlesPerHour * (8 + avgLv * 2.4) * expShareMult * luckyEggMult * celebBonuses.expMult
+    battlesPerHour * computeBattleBaseExp(avgLv) * expShareMult * luckyEggMult * celebBonuses.expMult
   );
 
   return { coinsPerHour, expPerHour, battlesPerHour };
@@ -405,5 +406,32 @@ export function feedCandyBulk(
   return {
     ...cur,
     logs: finalLogs,
+  };
+}
+
+export function buyExpCandiesWithCoins(
+  state: GameState,
+  qty: number,
+  now: number = Date.now()
+): GameState {
+  if ((state.defeatedGymIds?.length ?? 0) < 6) return state;
+  const count = Math.max(0, Math.floor(Number.isFinite(qty) ? qty : 0));
+  if (count <= 0) return state;
+  const totalCost = EXP_CANDY_COIN_PRICE * count;
+  if (state.coins < totalCost) return state;
+  const cf = normalizeCandyFactory(state.candyFactory);
+  return {
+    ...state,
+    coins: state.coins - totalCost,
+    candyFactory: {
+      ...cf,
+      expCandies: cf.expCandies + count,
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `🍭 金币直购了 ${count} 颗【经验糖果】（-${totalCost.toLocaleString()}金）`,
+      now
+    ),
   };
 }

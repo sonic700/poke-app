@@ -13,6 +13,7 @@ import {
   activateBerry,
   applyTeamPreset,
   autoBuildPartyForNextGym,
+  buyAndActivateBerry,
   buyBall,
   canClaimJirachiWish,
   chooseStarterPokemon,
@@ -35,6 +36,7 @@ import {
   setHuntingTarget,
   summonExactWeather,
   switchPokemonForm,
+  toggleAutoBuyBerry,
   toggleAutoBuyRaidTickets,
   toggleAutoRefillBerry,
   togglePartyMember,
@@ -105,6 +107,7 @@ import {
   applyPrimalAbilityMult,
   calculateDamage,
   COMBAT_DIFFICULTY,
+  computeBattleBaseExp,
   computeCaptureChancePct,
   computePokemonStats,
   computeShinyChance,
@@ -156,7 +159,9 @@ import {
   summonCelebrityAssist,
 } from './celebrities';
 import {
+  buyExpCandiesWithCoins,
   estimateFarmingRates,
+  EXP_CANDY_COIN_PRICE,
   feedCandyBulk,
   feedCandyToPokemon,
   getCandyStorageCap,
@@ -2799,5 +2804,147 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const blocked = equipMegaStone(withChar, 'chari_test', 'mega_charizard_x');
     expect(blocked.collection.find((p) => p.uid === xUid)?.megaId).toBe('mega_mewtwo_x');
     expect(blocked.collection.find((p) => p.uid === 'chari_test')?.megaId).toBeNull();
+  });
+
+  it('supports v4.5.1 expedition gem/depth progression, migrated Safari spawns, berry auto-buy, L^2.4 EXP curve, and coin EXP candies', () => {
+    // 1. Migrated Safari species are now on regional routes
+    const sinnoh = REGIONS.find((r) => r.id === 'sinnoh')!;
+    const unova = REGIONS.find((r) => r.id === 'unova')!;
+    const sinnohSpawns = new Set(
+      sinnoh.routes.flatMap((r) => [
+        ...r.spawns,
+        ...r.rareSpawns,
+        ...Object.values(r.weatherSpawns ?? {}).flat(),
+      ])
+    );
+    const unovaSpawns = new Set(
+      unova.routes.flatMap((r) => [
+        ...r.spawns,
+        ...r.rareSpawns,
+        ...Object.values(r.weatherSpawns ?? {}).flat(),
+      ])
+    );
+    expect(sinnohSpawns.has(446)).toBe(true);
+    expect(unovaSpawns.has(636)).toBe(true);
+
+    // 2. Expedition claims advance depth and award gemShards / legendaryGems
+    let ex = createInitialGameState(1000);
+    const extraUid = 'exp_mon_1';
+    ex = {
+      ...ex,
+      collection: [
+        ...ex.collection,
+        {
+          uid: extraUid,
+          speciesId: 445,
+          level: 80,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'sinnoh' as const,
+          locked: false,
+        },
+      ],
+    };
+    const startLayer = ex.underground.layer;
+    ex = startUndergroundExpedition(ex, 'exp_relic', [extraUid], 2000);
+    expect(ex.underground.expeditions).toHaveLength(1);
+    ex = advanceUndergroundExpeditions(ex, 1_800_000);
+    const claimed = claimUndergroundExpedition(ex, ex.underground.expeditions![0].id, () => 0.1, 3000);
+    expect(claimed).not.toBeNull();
+    expect(claimed!.state.underground.layer).toBe(startLayer + 1);
+    expect(claimed!.state.underground.gemShards).toBeGreaterThan(0);
+    expect(claimed!.state.underground.legendaryGems).toBeGreaterThanOrEqual(1);
+
+    // 3. Berry auto-buy enables autoRefillBerry, buys+eats when bag hits 0, stops if coins < price
+    let bs = createInitialGameState(1000);
+    bs = { ...bs, coins: 2000, berries: { ...bs.berries, lucky_egg: 0 } };
+    bs = toggleAutoBuyBerry(bs);
+    expect(bs.autoBuyBerry).toBe(true);
+    expect(bs.autoRefillBerry).toBe(true);
+    bs = buyAndActivateBerry(bs, 'lucky_egg', 2000);
+    expect(bs.activeBerry).toBe('lucky_egg');
+    expect(bs.activeBerryRemaining).toBeGreaterThan(0);
+    const coinsAfterFirstBuy = bs.coins;
+    expect(coinsAfterFirstBuy).toBeLessThan(2000);
+
+    // Force remaining=1 with empty stock and win a wild battle to trigger auto-buy refill
+    bs = {
+      ...bs,
+      activeBerryRemaining: 1,
+      battle: {
+        id: 'test_battle_autobuy',
+        kind: 'wild',
+        title: 'test wild',
+        enemyQueue: [
+          {
+            speciesId: 10,
+            name: '绿毛虫',
+            level: 1,
+            hp: 0,
+            maxHp: 10,
+            attack: 1,
+            defense: 1,
+            speed: 1,
+            types: ['bug'],
+            shiny: false,
+            isLegendary: false,
+            isMythical: false,
+            catchRate: 255,
+            tag: '野生',
+          },
+        ],
+        enemyIndex: 0,
+        activeSlot: 0,
+        partyHp: [999],
+        partyMaxHp: [999],
+        nextPlayerAttackMs: 0,
+        nextEnemyAttackMs: 99999,
+        elapsedMs: 0,
+        timeLimitMs: 60_000,
+        capturePhase: null,
+        victoryPhase: null,
+      },
+    };
+    const afterRefill = stepGameState(bs, 500, () => 0.99, 3000);
+    expect(afterRefill.activeBerry).toBe('lucky_egg');
+    expect(afterRefill.activeBerryRemaining).toBeGreaterThan(1);
+    expect(afterRefill.coins).toBeLessThan(coinsAfterFirstBuy);
+
+    // Stops cleanly when coins < price
+    const broke = stepGameState(
+      { ...bs, coins: 0, activeBerryRemaining: 1 },
+      500,
+      () => 0.99,
+      4000
+    );
+    expect(broke.activeBerry).toBeNull();
+    expect(broke.activeBerryRemaining).toBe(0);
+
+    // 4. L^2.4 battle EXP curve + 6-badge coin EXP candy purchase
+    expect(computeBattleBaseExp(80)).toBeGreaterThan(2000);
+    expect(computeBattleBaseExp(80, true)).toBeGreaterThan(computeBattleBaseExp(80));
+    const baseInit = createInitialGameState(1000);
+    const startExpCandies = baseInit.candyFactory.expCandies;
+    const lockedBuy = buyExpCandiesWithCoins(
+      { ...baseInit, coins: 500_000, defeatedGymIds: ['kanto_g1'] },
+      5,
+      2000
+    );
+    expect(lockedBuy.candyFactory.expCandies).toBe(startExpCandies);
+    const unlockedBuy = buyExpCandiesWithCoins(
+      {
+        ...baseInit,
+        coins: EXP_CANDY_COIN_PRICE * 5,
+        defeatedGymIds: ['kanto_g1', 'kanto_g2', 'kanto_g3', 'kanto_g4', 'kanto_g5', 'kanto_g6'],
+      },
+      5,
+      2000
+    );
+    expect(unlockedBuy.candyFactory.expCandies).toBe(startExpCandies + 5);
+    expect(unlockedBuy.coins).toBe(0);
   });
 });

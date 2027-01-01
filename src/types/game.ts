@@ -626,6 +626,7 @@ export interface GameState {
   pendingOfflineReport: OfflineReport | null;
   lastOfflineReport?: OfflineReport | null;
   autoRefillBerry?: boolean;
+  autoBuyBerry?: boolean;
   jirachiWishDateKey?: string;
   soundEnabled: boolean;
   soundVolume: number;

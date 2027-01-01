@@ -37,7 +37,7 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
     durationMs: 300_000,
     preferredTypes: ['rock', 'ground'],
     minPower: 120,
-    rewardPreview: '随机化石 + 金币/星尘',
+    rewardPreview: '随机化石 + 宝石碎片 + 金币/星尘',
     coinBase: 600,
     stardustBase: 45,
   },
@@ -48,7 +48,7 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
     durationMs: 600_000,
     preferredTypes: ['steel', 'electric', 'psychic'],
     minPower: 250,
-    rewardPreview: '星尘 + 经验糖果 + 金币',
+    rewardPreview: '宝石碎片 + 概率传说宝石 + 经验糖果',
     coinBase: 1200,
     stardustBase: 85,
   },
@@ -59,7 +59,7 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
     durationMs: 1_200_000,
     preferredTypes: ['fairy', 'grass', 'bug'],
     minPower: 400,
-    rewardPreview: '神奇糖果 + 经验糖果 + 星尘',
+    rewardPreview: '神奇糖果 + 经验糖果 + 宝石碎片',
     coinBase: 2200,
     stardustBase: 150,
   },
@@ -70,7 +70,7 @@ export const EXPEDITION_ROUTES: ExpeditionRouteDef[] = [
     durationMs: 1_800_000,
     preferredTypes: ['dragon', 'ghost', 'dark'],
     minPower: 650,
-    rewardPreview: '至尊宝石 + 经验糖果 + 大量星尘',
+    rewardPreview: '传说宝石 + 至尊宝石 + 宝石碎片 + 星尘',
     coinBase: 3600,
     stardustBase: 260,
   },
@@ -969,6 +969,8 @@ export function claimUndergroundExpedition(
   let rareCandiesGained = 0;
   let expCandiesGained = 0;
   let gemsGained = 0;
+  let gemShardsGained = 0;
+  let legendaryGemsGained = 0;
   const fossilsFound: string[] = [];
 
   switch (route.id) {
@@ -979,21 +981,29 @@ export function claimUndergroundExpedition(
         nextFossils[def.id] = (nextFossils[def.id] ?? 0) + 1;
         fossilsFound.push(def.name);
       }
+      gemShardsGained = 8;
       break;
     }
     case 'exp_item': {
       const bonusCount = matchCount >= 2 && rng() < 0.5 ? 2 : 1;
       stardustGained += 45 * bonusCount;
       expCandiesGained += 2 * bonusCount;
+      gemShardsGained = 22 + matchCount * 6;
+      if (rng() < 0.35 * typeBonus) {
+        legendaryGemsGained = 1;
+      }
       break;
     }
     case 'exp_candy': {
       rareCandiesGained = 1 + (matchCount >= 1 && rng() < 0.45 * typeBonus ? 1 : 0);
       expCandiesGained = 2 + matchCount;
+      gemShardsGained = 14;
       break;
     }
     case 'exp_relic': {
       gemsGained = 1 + (matchCount >= 2 && rng() < 0.45 ? 1 : 0);
+      legendaryGemsGained = 1 + (matchCount >= 2 && rng() < 0.45 ? 1 : 0);
+      gemShardsGained = 28 + matchCount * 6;
       stardustGained += 45;
       expCandiesGained += 2;
       break;
@@ -1004,14 +1014,19 @@ export function claimUndergroundExpedition(
 
   if (diancieMult > 1) {
     stardustGained = Math.round(stardustGained * diancieMult);
+    gemShardsGained = Math.round(gemShardsGained * diancieMult);
     rareCandiesGained =
       rareCandiesGained > 0 ? Math.max(rareCandiesGained, Math.round(rareCandiesGained * diancieMult)) : 0;
     expCandiesGained =
       expCandiesGained > 0 ? Math.max(expCandiesGained, Math.round(expCandiesGained * diancieMult)) : 0;
   }
 
+  const nextLayer = Math.min(UNDERGROUND_MAX_LAYER, ug.layer + 1);
+
   const parts: string[] = [];
   if (gemsGained > 0) parts.push(`至尊宝石 ×${gemsGained}`);
+  if (legendaryGemsGained > 0) parts.push(`传说宝石 ×${legendaryGemsGained}`);
+  if (gemShardsGained > 0) parts.push(`宝石碎片 +${gemShardsGained}`);
   if (fossilsFound.length > 0) parts.push(`化石【${fossilsFound.join('、')}】`);
   if (rareCandiesGained > 0) parts.push(`神奇糖果 ×${rareCandiesGained}`);
   if (expCandiesGained > 0) parts.push(`经验糖果 ×${expCandiesGained}`);
@@ -1021,7 +1036,7 @@ export function claimUndergroundExpedition(
   const diancieTag =
     diancieMult > 1 ? `（蒂安希+${Math.round((diancieMult - 1) * 100)}%）` : '';
   const summary = parts.join('、');
-  const logText = `🎁 远征归来！【${route.name}】收获：${summary}${diancieTag}！`;
+  const logText = `🎁 远征归来！【${route.name}】收获：${summary}${diancieTag}（深度→第${nextLayer}层）！`;
 
   const nextState: GameState = {
     ...state,
@@ -1038,6 +1053,9 @@ export function claimUndergroundExpedition(
         : baseCandy,
     underground: {
       ...ug,
+      layer: nextLayer,
+      gemShards: (ug.gemShards ?? 0) + gemShardsGained,
+      legendaryGems: (ug.legendaryGems ?? 0) + legendaryGemsGained,
       fossils: nextFossils,
       expeditions: runs.filter((r) => r.id !== runId),
     },

@@ -293,7 +293,7 @@ export const REGIONS: RegionDef[] = [
         maxLevel: 110,
         requiredBadges: 0,
         spawns: [396, 399, 403, 406, 412, 417, 418, 425, 427],
-        rareSpawns: [387, 390, 393, 447, 443],
+        rareSpawns: [387, 390, 393, 443, 446, 447],
         weatherSpawns: { thunderstorm: [404, 405, 479], rain: [418, 422] },
       },
       {
@@ -351,7 +351,7 @@ export const REGIONS: RegionDef[] = [
         maxLevel: 134,
         requiredBadges: 0,
         spawns: [506, 519, 522, 524, 529, 532, 540, 543, 551, 554],
-        rareSpawns: [495, 498, 501, 530, 555, 570],
+        rareSpawns: [495, 498, 501, 530, 555, 570, 636],
         weatherSpawns: { sandstorm: [529, 530, 551, 553], clear: [554, 555, 636] },
       },
       {

@@ -366,6 +366,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     pendingOfflineReport: null,
     lastOfflineReport: null,
     autoRefillBerry: false,
+    autoBuyBerry: false,
     jirachiWishDateKey: '',
     soundEnabled: true,
     soundVolume: 0.7,
@@ -637,6 +638,7 @@ export function loadGameState(): GameState {
       lastOfflineReport: parsed.lastOfflineReport ?? null,
       bossHistory: Array.isArray(parsed.bossHistory) ? parsed.bossHistory.slice(0, 12) : [],
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
+      autoBuyBerry: Boolean(parsed.autoBuyBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
     const migrated = migrateRemovedMarketAndBallSaver(
@@ -912,6 +914,7 @@ export function importSaveCode(code: string): GameState | null {
       lastOfflineReport: parsed.lastOfflineReport ?? null,
       bossHistory: Array.isArray(parsed.bossHistory) ? parsed.bossHistory.slice(0, 12) : [],
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
+      autoBuyBerry: Boolean(parsed.autoBuyBerry),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
     const migrated = migrateRemovedMarketAndBallSaver(

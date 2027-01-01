@@ -25,6 +25,7 @@ import {
   REGION_DIFFICULTY_SCALE,
   applyPrimalAbilityMult,
   calculateDamage,
+  computeBattleBaseExp,
   computePokemonStats,
   getCurrentLevelCap,
   getNextUndefeatedGym,
@@ -1860,7 +1861,7 @@ export function getOptimalFarmingRecommendations(state: GameState): FarmingRecom
       const battlesPerHour = Math.round(wildBattlesPerHour * koFactor);
 
       const coinsPerHour = Math.round(battlesPerHour * (14 + avgLv * 3.8) * routeCoinMult);
-      const expPerHour = Math.round(battlesPerHour * (8 + avgLv * 2.4) * totalExpMult);
+      const expPerHour = Math.round(battlesPerHour * computeBattleBaseExp(avgLv) * totalExpMult);
 
       if (!bestCoins || coinsPerHour > bestCoins.score) {
         bestCoins = {
@@ -1991,7 +1992,11 @@ export function getOptimalFarmingRecommendations(state: GameState): FarmingRecom
       );
       const battlesPerHour = Math.round((3600 / (estDurationSec + 1.2)) * speedMult);
       const rematchCoins = Math.max(150, Math.round(gym.rewardCoins * 0.35 * gymCoinMult));
-      const rematchExp = Math.round(Math.max(gym.levelCapBefore, avgGymLv) * 6 * totalExpMult);
+      const rematchExp = Math.round(
+        computeBattleBaseExp(Math.max(gym.levelCapBefore, avgGymLv), true) *
+          Math.max(1, gym.team.length) *
+          totalExpMult
+      );
       const coinsPerHour = Math.round(battlesPerHour * rematchCoins * (estWinRatePct / 100));
       const expPerHour = Math.round(battlesPerHour * rematchExp * (estWinRatePct / 100));
 

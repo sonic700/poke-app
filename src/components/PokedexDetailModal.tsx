@@ -635,7 +635,7 @@ export function PokedexDetailModal({
                   >
                     <div className="min-w-0">
                       <div className="text-[10.5px] font-black text-orange-100 truncate">
-                        {fossil.icon} 地下大洞窟化石复活 · {fossil.name}
+                        {fossil.icon} 地下探险「浅层化石脉」化石复活 · {fossil.name}
                       </div>
                       <div className="text-[9px] text-slate-300">
                         当前库存：{state.underground.fossils[fossil.id] ?? 0} 个

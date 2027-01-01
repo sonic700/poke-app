@@ -10,10 +10,10 @@ import {
   getRouteMasteryBonus,
   isRegionUnlocked,
 } from '../engine/stats';
+import { EXPEDITION_MAX_SLOTS } from '../engine/underground';
 import type { GameState, RegionId, WeatherType } from '../types/game';
 import { GameCornerPanel } from './GameCornerPanel';
 import { PokemonSprite } from './PokemonSprite';
-import { SafariZonePanel } from './SafariZonePanel';
 import { UndergroundPanel } from './UndergroundPanel';
 
 interface MapTabProps {
@@ -25,10 +25,6 @@ interface MapTabProps {
   onChallengeGym: (gymId: string) => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
   onSummonWeather?: (regionId: RegionId) => void;
-  onEnterSafari: (regionId: RegionId) => void;
-  onSafariAction: (action: 'ball' | 'bait' | 'mud' | 'next' | 'exit') => void;
-  onDigTile: (index: number, tool: 'pickaxe' | 'hammer') => void;
-  onNextUndergroundLayer: () => void;
   onReviveFossil: (fossilId: string) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onBuyTokens: (coins: number) => void;
   onSpinSlots: (bet: 10 | 50 | 100) => { reels: string[]; payout: number; isJackpot: boolean; message: string } | null;
@@ -54,10 +50,6 @@ export function MapTab({
   onSummonExactWeather,
   onChallengeGym,
   onToggleFarmLoopGym,
-  onEnterSafari,
-  onSafariAction,
-  onDigTile,
-  onNextUndergroundLayer,
   onReviveFossil,
   onBuyTokens,
   onSpinSlots,
@@ -70,7 +62,9 @@ export function MapTab({
   onShatterGem,
   onCraftShardsCandy,
 }: MapTabProps) {
-  const [subTab, setSubTab] = useState<'routes' | 'safari' | 'underground' | 'casino'>('routes');
+  const [subTab, setSubTab] = useState<'routes' | 'underground' | 'casino'>('routes');
+  const activeExpeditions = state.underground?.expeditions ?? [];
+  const readyExpeditionCount = activeExpeditions.filter((r) => r.completed).length;
   const [viewRegion, setViewRegion] = useState<RegionId>(state.activeRegionId);
   const [showCompletedRegions, setShowCompletedRegions] = useState(false);
   const [expandedRoutes, setExpandedRoutes] = useState<Record<string, boolean>>({});
@@ -93,12 +87,12 @@ export function MapTab({
 
   return (
     <div className="flex flex-col gap-3 p-3 pb-4">
-      {/* Sub-tab Switcher: Routes / Safari / Underground / Game Corner */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+      {/* Sub-tab Switcher: Routes / Underground Expedition / Game Corner */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
         <button
           type="button"
           onClick={() => setSubTab('routes')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-1 rounded-xl text-[10.5px] font-black transition ${
             subTab === 'routes'
               ? 'bg-sky-500/22 border border-sky-400/55 text-sky-100'
               : 'text-slate-400'
@@ -108,30 +102,24 @@ export function MapTab({
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('safari')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
-            subTab === 'safari'
-              ? 'bg-emerald-500/22 border border-emerald-400/55 text-emerald-100'
-              : 'text-slate-400'
-          }`}
-        >
-          🌿 原野({state.safari?.activeRun ? state.safari.activeRun.ballsLeft : state.safari?.freePassesLeft ?? 2})
-        </button>
-        <button
-          type="button"
           onClick={() => setSubTab('underground')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`relative py-2 px-1 rounded-xl text-[10.5px] font-black transition flex items-center justify-center gap-1 ${
             subTab === 'underground'
-              ? 'bg-amber-500/22 border border-amber-400/55 text-amber-100'
-              : 'text-slate-400'
+              ? 'bg-cyan-500/22 border border-cyan-400/55 text-cyan-100'
+              : readyExpeditionCount > 0
+                ? 'text-emerald-300'
+                : 'text-slate-400'
           }`}
         >
-          ⛏️ 挖矿({state.underground?.energy ?? 12})
+          <span>{`🧭 探险(${activeExpeditions.length}/${EXPEDITION_MAX_SLOTS})`}</span>
+          {readyExpeditionCount > 0 && (
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          )}
         </button>
         <button
           type="button"
           onClick={() => setSubTab('casino')}
-          className={`py-2 px-1 rounded-xl text-[10px] font-black transition ${
+          className={`py-2 px-1 rounded-xl text-[10.5px] font-black transition ${
             subTab === 'casino'
               ? 'bg-fuchsia-500/22 border border-fuchsia-400/55 text-fuchsia-100'
               : 'text-slate-400'
@@ -176,17 +164,9 @@ export function MapTab({
         </span>
       </button>
 
-      {subTab === 'safari' ? (
-        <SafariZonePanel
-          state={state}
-          onEnterSafari={onEnterSafari}
-          onSafariAction={onSafariAction}
-        />
-      ) : subTab === 'underground' ? (
+      {subTab === 'underground' ? (
         <UndergroundPanel
           state={state}
-          onDigTile={onDigTile}
-          onNextLayer={onNextUndergroundLayer}
           onReviveFossil={onReviveFossil}
           onStartExpedition={onStartExpedition}
           onClaimExpedition={onClaimExpedition}

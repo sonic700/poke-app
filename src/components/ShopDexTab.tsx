@@ -13,8 +13,10 @@ import { REGIONS } from '../data/regions';
 import {
   countRegionDex,
   countTotalDex,
+  getCurrentLevelCap,
   getPokedexMilestoneBonus,
 } from '../engine/stats';
+import { EXP_CANDY_COIN_PRICE, getExpCandyGain } from '../engine/candyFactory';
 import { countClaimableCelebrityDailyGifts } from '../engine/celebrities';
 import { playVolumePreviewSfx, setMasterVolume } from '../engine/soundFx';
 import { exportSaveCode } from '../engine/storage';
@@ -58,6 +60,9 @@ interface ShopDexTabProps {
   onBuyBall?: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
   onActivateBerry: (berryId: BerryId) => void;
+  onToggleAutoRefillBerry?: () => void;
+  onToggleAutoBuyBerry?: () => void;
+  onBuyExpCandy?: (qty: number) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
@@ -95,6 +100,9 @@ export function ShopDexTab({
   onBuyBall,
   onBuyBerry,
   onActivateBerry,
+  onToggleAutoRefillBerry,
+  onToggleAutoBuyBerry,
+  onBuyExpCandy,
   onBuyUpgrade,
   onUpgradeFactory,
   onFeedCandy,
@@ -276,9 +284,84 @@ export function ShopDexTab({
             })()}
           </section>
 
+          {/* Direct EXP Candy Purchase (unlocks at 6 badges) */}
+          {onBuyExpCandy && (() => {
+            const badgeCount = state.defeatedGymIds?.length ?? 0;
+            const unlocked = badgeCount >= 6;
+            const expPerCandy = getExpCandyGain(getCurrentLevelCap(state));
+            const stock = state.candyFactory?.expCandies ?? 0;
+            return (
+              <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-cyan-200 flex items-center gap-1.5 flex-wrap">
+                      <span>🍭 经验糖果直购</span>
+                      <span className="text-[10px] text-sky-300 tabular-nums font-bold">
+                        持有 {stock}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[9.5px] text-slate-400 tabular-nums">
+                      {unlocked
+                        ? `每颗 +${expPerCandy.toLocaleString()} EXP（当前上限1级所需8%）· 单价 ${EXP_CANDY_COIN_PRICE.toLocaleString()} 金`
+                        : `击败任意 6 座道馆后解锁（当前 ${badgeCount}/6）`}
+                    </div>
+                  </div>
+                </div>
+                {unlocked && (
+                  <div className="grid grid-cols-3 gap-1">
+                    {([1, 10, 50] as const).map((qty) => {
+                      const cost = EXP_CANDY_COIN_PRICE * qty;
+                      return (
+                        <button
+                          key={qty}
+                          type="button"
+                          disabled={state.coins < cost}
+                          onClick={() => onBuyExpCandy(qty)}
+                          className="py-1.5 px-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 disabled:opacity-35 text-[9.5px] font-black text-cyan-100 tabular-nums active:scale-95"
+                        >
+                          {qty === 1 ? `买1 (${(cost / 1000).toFixed(0)}k)` : `×${qty} (${(cost / 10000).toFixed(0)}万)`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+
           {/* Berries */}
           <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-emerald-200 mb-2">🍓 狙击树果</div>
+            <div className="flex items-center justify-between gap-1.5 flex-wrap mb-2">
+              <div className="text-xs font-black text-emerald-200">🍓 狙击树果</div>
+              <div className="flex items-center gap-1">
+                {onToggleAutoRefillBerry && (
+                  <button
+                    type="button"
+                    onClick={onToggleAutoRefillBerry}
+                    className={`px-2 py-0.5 rounded-lg border text-[9px] font-black active:scale-95 whitespace-nowrap ${
+                      state.autoRefillBerry
+                        ? 'bg-emerald-500/22 border-emerald-400/60 text-emerald-100'
+                        : 'bg-slate-800/80 border-white/15 text-slate-300'
+                    }`}
+                  >
+                    {`🔁自动续吃:${state.autoRefillBerry ? '开' : '关'}`}
+                  </button>
+                )}
+                {onToggleAutoBuyBerry && (
+                  <button
+                    type="button"
+                    onClick={onToggleAutoBuyBerry}
+                    className={`px-2 py-0.5 rounded-lg border text-[9px] font-black active:scale-95 whitespace-nowrap ${
+                      state.autoBuyBerry
+                        ? 'bg-amber-400/25 border-amber-300/65 text-amber-100'
+                        : 'bg-slate-800/80 border-white/15 text-slate-300'
+                    }`}
+                  >
+                    {`🛒没了自动买:${state.autoBuyBerry ? '开' : '关'}`}
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="flex flex-col gap-1.5">
               {BERRY_ORDER.map((bid) => {
                 const b = BERRIES[bid];

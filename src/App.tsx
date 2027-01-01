@@ -17,6 +17,7 @@ import {
   applyTeamPreset,
   autoBuildPartyForNextGym,
   buyBall,
+  buyAndActivateBerry,
   buyBerry,
   buyRaidTicket,
   buyUpgrade,
@@ -42,6 +43,7 @@ import {
   summonExactWeather,
   summonRegionWeather,
   switchPokemonForm,
+  toggleAutoBuyBerry,
   toggleAutoRefillBerry,
   togglePartyMember,
   togglePartyPin,
@@ -68,7 +70,7 @@ import {
   startBattleTowerRun,
   useTowerEmergencyHeal as applyTowerEmergencyHeal,
 } from './engine/battleTower';
-import { feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
+import { buyExpCandiesWithCoins, feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import {
   claimAllCelebrityDailyGifts,
   giftCelebrity,
@@ -112,13 +114,10 @@ import {
   useNatureMint as applyNatureMint,
 } from './engine/genetics';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
-import { enterSafariZone, safariAction } from './engine/safari';
 import {
-  advanceUndergroundLayer,
   claimUndergroundExpedition,
   craftRareCandyFromShards,
   craftSupremeGemFromLegendary,
-  digUndergroundTile,
   reviveFossil,
   shatterLegendaryGem,
   startUndergroundExpedition,
@@ -902,7 +901,9 @@ export default function App() {
               onChallengeGym={(gid) => setState((prev) => startGymBattle(prev, gid))}
               onAutoCounterTeam={(gid) => setState((prev) => autoBuildPartyForNextGym(prev, gid))}
               onActivateBerry={(bid, qty) => setState((prev) => activateBerry(prev, bid, qty))}
+              onBuyAndActivateBerry={(bid) => setState((prev) => buyAndActivateBerry(prev, bid))}
               onToggleAutoRefillBerry={() => setState((prev) => toggleAutoRefillBerry(prev))}
+              onToggleAutoBuyBerry={() => setState((prev) => toggleAutoBuyBerry(prev))}
               canClaimJirachiWish={canClaimJirachiWish(state)}
               onClaimJirachiWish={() => {
                 const res = claimJirachiWish(stateRef.current);
@@ -955,10 +956,6 @@ export default function App() {
                 setState((prev) => trackRoutePokemon(prev, routeId, speciesId, reqW));
                 setActiveTab('adventure');
               }}
-              onEnterSafari={(regId) => setState((prev) => enterSafariZone(prev, regId))}
-              onSafariAction={(act) => setState((prev) => safariAction(prev, act))}
-              onDigTile={(idx, tool) => setState((prev) => digUndergroundTile(prev, idx, tool))}
-              onNextUndergroundLayer={() => setState((prev) => advanceUndergroundLayer(prev))}
               onReviveFossil={handleReviveFossil}
               onBuyTokens={(coins) => setState((prev) => buyGameCornerTokens(prev, coins))}
               onSpinSlots={handleSpinSlots}
@@ -1154,6 +1151,9 @@ export default function App() {
               onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}
               onActivateBerry={(bid) => setState((prev) => activateBerry(prev, bid))}
+              onToggleAutoRefillBerry={() => setState((prev) => toggleAutoRefillBerry(prev))}
+              onToggleAutoBuyBerry={() => setState((prev) => toggleAutoBuyBerry(prev))}
+              onBuyExpCandy={(qty) => setState((prev) => buyExpCandiesWithCoins(prev, qty))}
               onBuyUpgrade={(uid) => setState((prev) => buyUpgrade(prev, uid))}
               onUpgradeFactory={(kind) => setState((prev) => upgradeCandyFactory(prev, kind))}
               onFeedCandy={(uid, type) => setState((prev) => feedCandyToPokemon(prev, uid, type))}

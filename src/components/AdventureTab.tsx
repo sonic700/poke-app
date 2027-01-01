@@ -48,7 +48,9 @@ interface AdventureTabProps {
   onChallengeGym: (gymId: string) => void;
   onAutoCounterTeam: (gymId?: string) => void;
   onActivateBerry: (berryId: BerryId, qty?: number) => void;
+  onBuyAndActivateBerry?: (berryId: BerryId) => void;
   onToggleAutoRefillBerry?: () => void;
+  onToggleAutoBuyBerry?: () => void;
   canClaimJirachiWish?: boolean;
   onClaimJirachiWish?: () => void;
   onToggleSpeed: () => void;
@@ -439,7 +441,9 @@ export function AdventureTab({
   onChallengeGym,
   onAutoCounterTeam,
   onActivateBerry,
+  onBuyAndActivateBerry,
   onToggleAutoRefillBerry,
+  onToggleAutoBuyBerry,
   canClaimJirachiWish,
   onClaimJirachiWish,
   onToggleSpeed,
@@ -1684,6 +1688,20 @@ export function AdventureTab({
                 {`🔁自动续吃:${state.autoRefillBerry ? '开' : '关'}`}
               </button>
             )}
+            {onToggleAutoBuyBerry && (
+              <button
+                type="button"
+                onClick={onToggleAutoBuyBerry}
+                title="当前树果耗尽且无库存时，自动用金币购入1个并续吃（开启时同步启用自动续吃）"
+                className={`px-2 py-1 min-h-[30px] rounded-lg border text-[9.5px] font-black active:scale-95 whitespace-nowrap ${
+                  state.autoBuyBerry
+                    ? 'bg-amber-400/25 border-amber-300/65 text-amber-100'
+                    : 'bg-slate-800/80 border-white/15 text-slate-300'
+                }`}
+              >
+                {`🛒自动买果:${state.autoBuyBerry ? '开' : '关'}`}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1753,6 +1771,8 @@ export function AdventureTab({
                 onClick={() => {
                   if (qty > 0) {
                     onActivateBerry(bid, 1);
+                  } else if (state.autoBuyBerry && onBuyAndActivateBerry && state.coins >= b.price) {
+                    onBuyAndActivateBerry(bid);
                   } else {
                     setBerryGuideOpen(true);
                   }
