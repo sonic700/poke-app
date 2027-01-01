@@ -479,14 +479,37 @@ export function setBuddyPokemon(state: GameState, uid: string): GameState {
 export function equipMegaStone(state: GameState, uid: string, megaId: string | null): GameState {
   const mon = state.collection.find((p) => p.uid === uid);
   if (!mon) return state;
+  // Independent Legendary Mega / Primal instances cannot be reverted or morphed via stones
+  if (mon.megaId && MEGA_FORMS[mon.megaId]?.isLegendaryMega) return state;
   if (megaId !== null) {
     const mega = MEGA_FORMS[megaId];
     if (!mega || mega.baseSpeciesId !== mon.speciesId) return state;
-    if (!mega.isLegendaryMega && !state.ownedMegaStones.includes(megaId)) return state;
+    if (mega.isLegendaryMega) return state;
+    if (!state.ownedMegaStones.includes(megaId)) return state;
   }
 
-  // If equipping Mega on a party member, auto-unequip Mega from any other party member to honor 1-Mega limit!
+  // If equipping Mega on a party member, block if party already holds an independent Legendary Mega;
+  // otherwise auto-unequip non-legendary stone Mega from any other party member to honor 1-Mega limit!
   const inParty = state.partyUids.includes(uid);
+  if (megaId && inParty) {
+    const existingLegMega = state.collection.find(
+      (p) =>
+        p.uid !== uid &&
+        state.partyUids.includes(p.uid) &&
+        Boolean(p.megaId && MEGA_FORMS[p.megaId]?.isLegendaryMega)
+    );
+    if (existingLegMega) {
+      const legName = MEGA_FORMS[existingLegMega.megaId!]?.name ?? POKEDEX[existingLegMega.speciesId]?.name ?? '传说Mega';
+      return {
+        ...state,
+        logs: pushLog(
+          state.logs,
+          'system',
+          `⚠️ 队伍中已有独立传说 Mega【${legName}】，请先将其移回箱子再激活其他 Mega！`
+        ),
+      };
+    }
+  }
   const nextCollection = state.collection.map((p) => {
     if (p.uid === uid) return { ...p, megaId };
     if (megaId && inParty && state.partyUids.includes(p.uid) && p.megaId) {
@@ -823,7 +846,7 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
     return b.stars - a.stars;
   };
 
-  // Pass 1: exact same-species duplicates (keep at most 1 Mega copy + 1 Normal copy if a Mega exists!)
+  // Pass 1: exact same-species duplicates (keep distinct Mega forms separate — e.g. X, Y, and base!)
   const bySpecies = new Map<number, typeof nextCollection>();
   for (const mon of nextCollection) {
     if (daycareSet.has(mon.uid)) continue;
@@ -837,13 +860,24 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
 
   for (const group of bySpecies.values()) {
     if (group.length <= 1) continue;
-    const megaGroup = group.filter((m) => Boolean(m.megaId)).sort(rankPrimary);
-    const normalGroup = group.filter((m) => !m.megaId).sort(rankPrimary);
+    const megaById = new Map<string, typeof nextCollection>();
+    const normalGroup: typeof nextCollection = [];
+    for (const m of group) {
+      if (m.megaId) {
+        const list = megaById.get(m.megaId) ?? [];
+        list.push(m);
+        megaById.set(m.megaId, list);
+      } else {
+        normalGroup.push(m);
+      }
+    }
 
-    if (megaGroup.length > 1) {
-      let primaryMega = megaGroup[0];
-      for (let i = 1; i < megaGroup.length; i += 1) {
-        const donor = megaGroup[i];
+    for (const sameMegaList of megaById.values()) {
+      if (sameMegaList.length <= 1) continue;
+      const sorted = sameMegaList.sort(rankPrimary);
+      let primaryMega = sorted[0];
+      for (let i = 1; i < sorted.length; i += 1) {
+        const donor = sorted[i];
         const res = mergePokemonIntoPrimary(primaryMega, donor, nextHeldItems);
         primaryMega = res.merged;
         nextHeldItems = res.heldItems;
@@ -858,6 +892,7 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
       updatedByUid.set(primaryMega.uid, primaryMega);
     }
 
+    normalGroup.sort(rankPrimary);
     if (normalGroup.length > 1) {
       let primaryNorm = normalGroup[0];
       for (let i = 1; i < normalGroup.length; i += 1) {
@@ -1621,18 +1656,28 @@ export function applyTeamPreset(state: GameState, slotIndex: number): GameState 
 
   const restoredSet = new Set(restoredPartyUids);
 
-  // Compute target megaId per restored party member (valid for species, unlocked, max 1 Mega across party)
+  // Compute target megaId per restored party member:
+  // independent Legendary Megas always keep their own megaId and count toward the 1-Mega limit first.
   const targetMegaByUid = new Map<string, string | null>();
   let usedMega = false;
   for (const uid of restoredPartyUids) {
     const mon = byUid.get(uid)!;
+    if (mon.megaId && MEGA_FORMS[mon.megaId]?.isLegendaryMega) {
+      targetMegaByUid.set(uid, mon.megaId);
+      usedMega = true;
+    }
+  }
+  for (const uid of restoredPartyUids) {
+    if (targetMegaByUid.has(uid)) continue;
+    const mon = byUid.get(uid)!;
     const rawMegaId = preset.megaByUid?.[uid] ?? null;
     const mega = rawMegaId ? MEGA_FORMS[rawMegaId] : undefined;
-    const validMega =
+    const validStoneMega =
       Boolean(mega) &&
+      !mega!.isLegendaryMega &&
       mega!.baseSpeciesId === mon.speciesId &&
-      (mega!.isLegendaryMega || state.ownedMegaStones.includes(rawMegaId!));
-    if (validMega && !usedMega) {
+      state.ownedMegaStones.includes(rawMegaId!);
+    if (validStoneMega && !usedMega) {
       targetMegaByUid.set(uid, rawMegaId);
       usedMega = true;
     } else {

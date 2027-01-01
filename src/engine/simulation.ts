@@ -493,12 +493,18 @@ function chooseBallForEnemy(state: GameState, enemy: EnemyUnit): BallId | null {
   return 'poke';
 }
 
+function isLegendaryMegaId(megaId?: string | null): boolean {
+  return Boolean(megaId && MEGA_FORMS[megaId]?.isLegendaryMega);
+}
+
 export function findLinearEvolutionFamilyTargetIndex(
   collection: OwnedPokemon[],
   speciesId: number,
   partyUids: string[] = []
 ): number {
-  const exactIdx = collection.findIndex((p) => p.speciesId === speciesId);
+  const exactIdx = collection.findIndex(
+    (p) => p.speciesId === speciesId && !isLegendaryMegaId(p.megaId)
+  );
   if (exactIdx >= 0) return exactIdx;
 
   // Follow single-path evolutions forward up to 3 hops (stops before branches like Eevee / Kirlia!)
@@ -522,6 +528,7 @@ export function findLinearEvolutionFamilyTargetIndex(
   let bestStars = -1;
   for (let i = 0; i < collection.length; i += 1) {
     const mon = collection[i];
+    if (isLegendaryMegaId(mon.megaId)) continue;
     const depth = descendants.get(mon.speciesId);
     if (depth === undefined) continue;
     const inParty = partySet.has(mon.uid) ? 1 : 0;
@@ -560,13 +567,18 @@ export function registerCapture(
     },
   };
 
-  // Duplicate fusion: exact species match OR linear evolution family descendant (e.g. Gastly -> Gengar)!
-  // Stops before branched evolutions (Eevee, Kirlia, etc.) so players can still evolve every branch.
-  const existingIdx = findLinearEvolutionFamilyTargetIndex(
-    state.collection,
-    enemy.speciesId,
-    state.partyUids
-  );
+  // Legendary Mega / Primal bosses (e.g. Mega Mewtwo X/Y, Primal Groudon/Kyogre) are independent box instances!
+  // Base Mewtwo, Mega Mewtwo X, and Mega Mewtwo Y coexist separately with their own Nature/IV/EV/stars.
+  const enemyIsLegMega = isLegendaryMegaId(enemy.megaId);
+  const existingIdx = enemyIsLegMega
+    ? state.collection.findIndex(
+        (p) => p.speciesId === enemy.speciesId && p.megaId === enemy.megaId
+      )
+    : findLinearEvolutionFamilyTargetIndex(
+        state.collection,
+        enemy.speciesId,
+        state.partyUids
+      );
   let nextCollection = [...state.collection];
   let nextParty = [...state.partyUids];
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };

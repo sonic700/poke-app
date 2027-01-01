@@ -2729,4 +2729,72 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(updated.evLocked).toBe(true);
     expect(applied.coins).toBe(50_000 - 53 * 400);
   });
+
+  it('keeps Legendary Dual-Mega / Primal captures as independent box instances (Plan A)', () => {
+    let s = createInitialGameState(1000);
+    const baseMw = buildEnemyUnit(150, 70, '超梦');
+    const megaX = { ...buildEnemyUnit(150, 80, '超级超梦X'), megaId: 'mega_mewtwo_x' };
+    const megaY = { ...buildEnemyUnit(150, 80, '超级超梦Y'), megaId: 'mega_mewtwo_y' };
+
+    s = registerCapture(s, baseMw, 1100).state;
+    s = registerCapture(s, megaX, 1200).state;
+    s = registerCapture(s, megaY, 1300).state;
+
+    const mewtwos = s.collection.filter((p) => p.speciesId === 150);
+    expect(mewtwos).toHaveLength(3);
+    expect(mewtwos.map((m) => m.megaId ?? 'base').sort()).toEqual([
+      'base',
+      'mega_mewtwo_x',
+      'mega_mewtwo_y',
+    ]);
+
+    // Second Mega Mewtwo X fuses ONLY into Mega Mewtwo X
+    s = registerCapture(s, megaX, 1400).state;
+    expect(s.collection.filter((p) => p.speciesId === 150)).toHaveLength(3);
+    expect(s.collection.find((p) => p.speciesId === 150 && p.megaId === 'mega_mewtwo_x')?.stars).toBe(2);
+    expect(s.collection.find((p) => p.speciesId === 150 && p.megaId === 'mega_mewtwo_y')?.stars).toBe(1);
+    expect(s.collection.find((p) => p.speciesId === 150 && !p.megaId)?.stars).toBe(1);
+
+    // Second base Mewtwo fuses ONLY into base Mewtwo
+    s = registerCapture(s, baseMw, 1500).state;
+    expect(s.collection.filter((p) => p.speciesId === 150)).toHaveLength(3);
+    expect(s.collection.find((p) => p.speciesId === 150 && !p.megaId)?.stars).toBe(2);
+    expect(s.collection.find((p) => p.speciesId === 150 && p.megaId === 'mega_mewtwo_x')?.stars).toBe(2);
+    expect(s.collection.find((p) => p.speciesId === 150 && p.megaId === 'mega_mewtwo_y')?.stars).toBe(1);
+
+    // Consolidate must keep all 3 distinct Mewtwo forms separate
+    const consolidated = consolidateDuplicatePokemon(s);
+    expect(consolidated.collection.filter((p) => p.speciesId === 150)).toHaveLength(3);
+
+    // equipMegaStone cannot morph base Mewtwo into Mega X, strip Mega X, or strip Mega X in party
+    const baseUid = s.collection.find((p) => p.speciesId === 150 && !p.megaId)!.uid;
+    const xUid = s.collection.find((p) => p.speciesId === 150 && p.megaId === 'mega_mewtwo_x')!.uid;
+    expect(equipMegaStone(s, baseUid, 'mega_mewtwo_x').collection.find((p) => p.uid === baseUid)?.megaId).toBeNull();
+    expect(equipMegaStone(s, xUid, null).collection.find((p) => p.uid === xUid)?.megaId).toBe('mega_mewtwo_x');
+
+    const withChar = {
+      ...s,
+      ownedMegaStones: [...s.ownedMegaStones, 'mega_charizard_x'],
+      collection: [
+        ...s.collection,
+        {
+          uid: 'chari_test',
+          speciesId: 6,
+          level: 80,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+      partyUids: [xUid, 'chari_test'],
+    };
+    const blocked = equipMegaStone(withChar, 'chari_test', 'mega_charizard_x');
+    expect(blocked.collection.find((p) => p.uid === xUid)?.megaId).toBe('mega_mewtwo_x');
+    expect(blocked.collection.find((p) => p.uid === 'chari_test')?.megaId).toBeNull();
+  });
 });

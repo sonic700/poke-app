@@ -1,7 +1,7 @@
 import { ArrowUpCircle, Crown, Gem, Globe, Shield, Sparkles, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
-import { MEGA_BY_SPECIES, POKEDEX } from '../data/pokedex';
+import { MEGA_BY_SPECIES, MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import {
@@ -972,34 +972,64 @@ export function TeamTab({
           })()}
 
           {/* Mega Stone Equipment Row */}
-          {availableMegas.length > 0 ? (
-            <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold text-purple-300 flex items-center gap-1">
-                <Gem className="w-3 h-3" />
-                超级进化：
+          {selectedMon.megaId && MEGA_FORMS[selectedMon.megaId]?.isLegendaryMega ? (
+            <div className="mt-2 pt-2 border-t border-white/10">
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-500/20 border border-purple-400/50 text-[10px] font-bold text-purple-100 leading-snug">
+                👑 独立传说 Mega/原始个体（与普通形态独立共存，可单独配性格与EV）
               </span>
-              {availableMegas.map((m) => {
-                const equipped = selectedMon.megaId === m.id;
-                const unlocked = m.isLegendaryMega || state.ownedMegaStones.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => onEquipMega(selectedMon.uid, equipped ? null : m.id)}
-                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold active:scale-95 ${
-                      equipped
-                        ? 'bg-purple-500 text-white border-purple-300'
-                        : unlocked
-                          ? 'bg-purple-500/18 border-purple-400/50 text-purple-200'
-                          : 'bg-black/30 border-white/10 text-slate-500'
-                    }`}
-                  >
-                    {equipped ? `✓ ${m.name}(点击卸下)` : unlocked ? `装备 ${m.stoneName}` : `🔒 ${m.stoneName}(天气战掉落)`}
-                  </button>
-                );
-              })}
             </div>
+          ) : availableMegas.length > 0 ? (
+            (() => {
+              const stoneMegas = availableMegas.filter((m) => !m.isLegendaryMega);
+              const legMegas = availableMegas.filter((m) => m.isLegendaryMega);
+              return (
+                <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                  {stoneMegas.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-purple-300 flex items-center gap-1">
+                        <Gem className="w-3 h-3" />
+                        超级进化：
+                      </span>
+                      {stoneMegas.map((m) => {
+                        const equipped = selectedMon.megaId === m.id;
+                        const unlocked = state.ownedMegaStones.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => onEquipMega(selectedMon.uid, equipped ? null : m.id)}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold active:scale-95 ${
+                              equipped
+                                ? 'bg-purple-500 text-white border-purple-300'
+                                : unlocked
+                                  ? 'bg-purple-500/18 border-purple-400/50 text-purple-200'
+                                  : 'bg-black/30 border-white/10 text-slate-500'
+                            }`}
+                          >
+                            {equipped ? `✓ ${m.name}(点击卸下)` : unlocked ? `装备 ${m.stoneName}` : `🔒 ${m.stoneName}(天气战掉落)`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {legMegas.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-amber-400/10 border border-amber-400/35 text-[9.5px] text-amber-100">
+                      <span className="min-w-0 leading-snug">
+                        {`👑 传说 Mega/原始形态（${legMegas.map((m) => m.name).join(' / ')}）需在「传说战」作为独立个体收服，可与普通形态同箱共存`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenRaids?.({ tab: 'legendary', megaId: legMegas[0].id })}
+                        className="px-2 py-1 rounded-md bg-amber-400/25 border border-amber-300/60 text-[9px] font-black text-amber-100 shrink-0 active:scale-95"
+                      >
+                        前往团战
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : descendantMegaHints.length > 0 ? (
             <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
               {descendantMegaHints.map((h) => (

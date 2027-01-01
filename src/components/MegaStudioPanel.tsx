@@ -125,9 +125,8 @@ export function MegaStudioPanel({
   const totalRegular = regularMegas.length;
   const totalLegMegas = legMegas.length;
   const ownedRegular = regularMegas.filter((m) => ownedStoneSet.has(m.id)).length;
-  const ownedLegMegas = legMegas.filter(
-    (m) =>
-      state.collection.some((p) => p.speciesId === m.baseSpeciesId) || ownedStoneSet.has(m.id)
+  const ownedLegMegas = legMegas.filter((m) =>
+    state.collection.some((p) => p.speciesId === m.baseSpeciesId && p.megaId === m.id)
   ).length;
 
   const activeMegaMon = useMemo(
@@ -137,8 +136,9 @@ export function MegaStudioPanel({
 
   const filteredMegas = useMemo(() => {
     return MEGA_LIST.filter((m) => {
-      const hasBase = state.collection.some((p) => p.speciesId === m.baseSpeciesId);
-      const isOwned = m.isLegendaryMega ? hasBase : ownedStoneSet.has(m.id);
+      const isOwned = m.isLegendaryMega
+        ? state.collection.some((p) => p.speciesId === m.baseSpeciesId && p.megaId === m.id)
+        : ownedStoneSet.has(m.id);
       if (filter === 'legendary') return m.isLegendaryMega;
       if (filter === 'owned') return isOwned;
       if (filter === 'missing') return !isOwned;
@@ -420,17 +420,26 @@ export function MegaStudioPanel({
         ) : (
           filteredMegas.map((m) => {
             const baseSp = POKEDEX[m.baseSpeciesId];
-            const ownedBase = pickBestOwnedBase(state.collection, partySet, m.baseSpeciesId, m.id);
-            const ownedPreEvo = ownedBase ? null : findOwnedPreEvo(state.collection, m.baseSpeciesId);
-            const hasStone = m.isLegendaryMega || ownedStoneSet.has(m.id);
-            const isEquipped = Boolean(ownedBase && ownedBase.megaId === m.id);
-            const canActivate = Boolean(ownedBase && hasStone);
+            const ownedLegMega = m.isLegendaryMega
+              ? state.collection.find((p) => p.speciesId === m.baseSpeciesId && p.megaId === m.id) ?? null
+              : null;
+            const ownedBase = m.isLegendaryMega
+              ? ownedLegMega
+              : pickBestOwnedBase(state.collection, partySet, m.baseSpeciesId, m.id);
+            const ownedPreEvo = ownedBase || m.isLegendaryMega
+              ? null
+              : findOwnedPreEvo(state.collection, m.baseSpeciesId);
+            const hasStone = !m.isLegendaryMega && ownedStoneSet.has(m.id);
+            const isEquipped = m.isLegendaryMega
+              ? Boolean(ownedLegMega)
+              : Boolean(ownedBase && ownedBase.megaId === m.id);
+            const canActivate = Boolean(!m.isLegendaryMega && ownedBase && hasStone);
             const weatherRaid = weatherRaidByMegaId.get(m.id);
             const milestoneNote = MILESTONE_NOTE_BY_SPECIES[m.baseSpeciesId] ?? '';
 
             let sourceText = '天气 Mega 团体战掉落';
             if (m.isLegendaryMega) {
-              sourceText = '👑 传说 Mega/原始团战（通卡洛斯后解锁，通关 E-V✨ 必出闪光）';
+              sourceText = '👑 独立个体收服（与普通形态同箱共存，通卡洛斯后解锁；通关 E-V✨ 必出闪光）';
             } else if (weatherRaid) {
               const reg = REGION_MAP[weatherRaid.regionId];
               const wMeta = WEATHER_META[weatherRaid.weather];
@@ -523,7 +532,31 @@ export function MegaStudioPanel({
                           {ownedBase.useNormalVisual ? '🎨 通常外观(✨+10%)' : '✨ 闪光外观'}
                         </button>
                       )}
-                      {canActivate && ownedBase ? (
+                      {m.isLegendaryMega ? (
+                        ownedLegMega ? (
+                          <>
+                            <span className="px-2 py-1 rounded-xl bg-emerald-500/18 border border-emerald-400/55 text-[9.5px] font-black text-emerald-200 flex items-center gap-1">
+                              <Check className="w-3 h-3" />
+                              {`已收服（独立个体 · Lv.${ownedLegMega.level} ★${ownedLegMega.stars}）`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onOpenRaids?.({ tab: 'legendary', megaId: m.id })}
+                              className="px-2 py-1 rounded-xl bg-amber-400/18 border border-amber-400/45 text-[9.5px] font-black text-amber-200 active:scale-95"
+                            >
+                              去刷星/闪光
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRaids?.({ tab: 'legendary', megaId: m.id })}
+                            className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[10px] font-black text-amber-200 active:scale-95"
+                          >
+                            👑 去传说团战收服
+                          </button>
+                        )
+                      ) : canActivate && ownedBase ? (
                         <button
                           type="button"
                           onClick={() => onEquipMega(ownedBase.uid, isEquipped ? null : m.id)}
@@ -546,13 +579,11 @@ export function MegaStudioPanel({
                         <span className="px-2 py-1 rounded-xl bg-sky-500/15 border border-sky-400/40 text-[9.5px] font-bold text-sky-200">
                           需进化为 {baseSp?.name ?? `#${m.baseSpeciesId}`}
                         </span>
-                      ) : !hasStone || (m.isLegendaryMega && !ownedBase) ? (
+                      ) : !hasStone ? (
                         <button
                           type="button"
                           onClick={() =>
-                            m.isLegendaryMega
-                              ? onOpenRaids?.({ tab: 'legendary', megaId: m.id })
-                              : onOpenRaids?.({ tab: 'mega', megaId: m.id, raidId: weatherRaid?.id })
+                            onOpenRaids?.({ tab: 'mega', megaId: m.id, raidId: weatherRaid?.id })
                           }
                           className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[10px] font-black text-amber-200 active:scale-95"
                         >
