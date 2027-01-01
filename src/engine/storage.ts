@@ -322,6 +322,7 @@ export function createInitialGameState(now = Date.now()): GameState {
       totalDigs: 0,
       totalRevived: 0,
       expeditions: [],
+      autoRepeatExpeditions: false,
     },
     candyFactory: {
       speedLevel: 0,
@@ -367,6 +368,7 @@ export function createInitialGameState(now = Date.now()): GameState {
     lastOfflineReport: null,
     autoRefillBerry: false,
     autoBuyBerry: false,
+    reducedBattleVfx: false,
     jirachiWishDateKey: '',
     soundEnabled: true,
     soundVolume: 0.7,
@@ -593,6 +595,7 @@ export function loadGameState(): GameState {
         expeditions: Array.isArray(parsed.underground?.expeditions)
           ? parsed.underground.expeditions
           : [],
+        autoRepeatExpeditions: Boolean(parsed.underground?.autoRepeatExpeditions),
       },
       candyFactory: {
         ...fresh.candyFactory,
@@ -639,6 +642,7 @@ export function loadGameState(): GameState {
       bossHistory: Array.isArray(parsed.bossHistory) ? parsed.bossHistory.slice(0, 12) : [],
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       autoBuyBerry: Boolean(parsed.autoBuyBerry),
+      reducedBattleVfx: Boolean(parsed.reducedBattleVfx),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
     const migrated = migrateRemovedMarketAndBallSaver(
@@ -869,6 +873,7 @@ export function importSaveCode(code: string): GameState | null {
         expeditions: Array.isArray(parsed.underground?.expeditions)
           ? parsed.underground.expeditions
           : [],
+        autoRepeatExpeditions: Boolean(parsed.underground?.autoRepeatExpeditions),
       },
       candyFactory: {
         ...fresh.candyFactory,
@@ -915,6 +920,7 @@ export function importSaveCode(code: string): GameState | null {
       bossHistory: Array.isArray(parsed.bossHistory) ? parsed.bossHistory.slice(0, 12) : [],
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       autoBuyBerry: Boolean(parsed.autoBuyBerry),
+      reducedBattleVfx: Boolean(parsed.reducedBattleVfx),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
     const migrated = migrateRemovedMarketAndBallSaver(

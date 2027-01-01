@@ -61,9 +61,27 @@ body,
 }
 
 @keyframes poke-hit {
-  0%, 100% { filter: brightness(1); transform: translateX(0); }
-  25% { filter: brightness(2.2); transform: translateX(5px); }
-  60% { filter: brightness(1.5); transform: translateX(-5px); }
+  0%, 100% { filter: brightness(1); transform: translateX(0) scale(1); }
+  16% { filter: brightness(2.6) saturate(0.4); transform: translateX(6px) scale(0.94, 1.06); }
+  36% { filter: brightness(1); transform: translateX(-4px) scale(1.03, 0.97); }
+  58% { filter: brightness(2.4) saturate(0.5); transform: translateX(3px) scale(0.98, 1.02); }
+  80% { filter: brightness(1.1); transform: translateX(-2px); }
+}
+
+@keyframes arena-shake-light {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-3px, 2px); }
+  45% { transform: translate(3px, -2px); }
+  70% { transform: translate(-2px, -1px); }
+}
+
+@keyframes arena-shake-heavy {
+  0%, 100% { transform: translate(0, 0); }
+  14% { transform: translate(-6px, 3px); }
+  28% { transform: translate(6px, -4px); }
+  42% { transform: translate(-5px, -2px); }
+  56% { transform: translate(5px, 3px); }
+  74% { transform: translate(-3px, -1px); }
 }
 
 @keyframes ball-wobble {
@@ -87,7 +105,9 @@ body,
 .animate-poke-bob { animation: poke-bob 1.8s ease-in-out infinite; }
 .animate-poke-lunge-right { animation: poke-lunge-right 0.34s ease-out; }
 .animate-poke-lunge-left { animation: poke-lunge-left 0.34s ease-out; }
-.animate-poke-hit { animation: poke-hit 0.32s ease-out; }
+.animate-poke-hit { animation: poke-hit 0.34s ease-out; }
+.animate-arena-shake { animation: arena-shake-light 0.2s ease-out; }
+.animate-arena-shake-heavy { animation: arena-shake-heavy 0.28s ease-out; }
 .animate-ball-wobble { animation: ball-wobble 0.55s ease-in-out infinite; }
 .animate-float-up { animation: float-up 0.95s ease-out forwards; }
 .animate-shiny-sparkle { animation: shiny-sparkle 1.3s ease-in-out infinite; }

@@ -230,6 +230,7 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
     totalDigs,
     totalRevived,
     expeditions: Array.isArray(raw?.expeditions) ? raw.expeditions : [],
+    autoRepeatExpeditions: Boolean(raw?.autoRepeatExpeditions),
   };
 }
 
@@ -885,9 +886,31 @@ export function startUndergroundExpedition(
   };
 }
 
+export function toggleAutoRepeatExpeditions(state: GameState): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  const next = !ug.autoRepeatExpeditions;
+  return {
+    ...state,
+    underground: {
+      ...ug,
+      autoRepeatExpeditions: next,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      next
+        ? '🔁 地下远征「自动领奖并续派」已开启（完成时自动收奖并沿同路线再出发）'
+        : '🔁 地下远征「自动领奖并续派」已关闭',
+      Date.now()
+    ),
+  };
+}
+
 export function advanceUndergroundExpeditions(
   state: GameState,
-  deltaMs: number
+  deltaMs: number,
+  rng: () => number = Math.random,
+  now: number = Date.now()
 ): GameState {
   const runs = state.underground?.expeditions;
   if (!runs || runs.length === 0) {
@@ -898,33 +921,96 @@ export function advanceUndergroundExpeditions(
     return state;
   }
 
-  let changed = false;
-  const nextRuns = runs.map((run) => {
-    if (run.completed) return run;
-    const nextElapsed = Math.min(run.durationMs, run.elapsedMs + safeDelta);
-    const nextCompleted = nextElapsed >= run.durationMs;
-    if (nextElapsed === run.elapsedMs && nextCompleted === run.completed) {
-      return run;
-    }
-    changed = true;
-    return {
-      ...run,
-      elapsedMs: nextElapsed,
-      completed: nextCompleted,
-    };
-  });
+  let cur = state;
+  const autoRepeat = Boolean(cur.underground?.autoRepeatExpeditions);
 
-  if (!changed) {
-    return state;
+  if (!autoRepeat) {
+    let changed = false;
+    const nextRuns = runs.map((run) => {
+      if (run.completed) return run;
+      const nextElapsed = Math.min(run.durationMs, run.elapsedMs + safeDelta);
+      const nextCompleted = nextElapsed >= run.durationMs;
+      if (nextElapsed === run.elapsedMs && nextCompleted === run.completed) {
+        return run;
+      }
+      changed = true;
+      return {
+        ...run,
+        elapsedMs: nextElapsed,
+        completed: nextCompleted,
+      };
+    });
+    if (!changed) return state;
+    return {
+      ...cur,
+      underground: {
+        ...cur.underground,
+        expeditions: nextRuns,
+      },
+    };
   }
 
-  return {
-    ...state,
-    underground: {
-      ...state.underground,
-      expeditions: nextRuns,
-    },
-  };
+  // Auto-repeat mode: step through cycles cleanly so offline deltaMs also chains repeats (capped at 24 cycles).
+  let remainingMs = safeDelta;
+  let cycles = 0;
+  while (remainingMs > 0 && cycles < 24) {
+    cycles += 1;
+    const activeRuns = cur.underground?.expeditions ?? [];
+    if (activeRuns.length === 0) break;
+
+    const incompleteRuns = activeRuns.filter((r) => !r.completed);
+    const minLeft =
+      incompleteRuns.length > 0
+        ? Math.min(...incompleteRuns.map((r) => Math.max(1, r.durationMs - r.elapsedMs)))
+        : 0;
+    const step = minLeft > 0 ? Math.min(remainingMs, minLeft) : 0;
+
+    if (step > 0) {
+      const nextRuns = activeRuns.map((run) => {
+        if (run.completed) return run;
+        const nextElapsed = Math.min(run.durationMs, run.elapsedMs + step);
+        return {
+          ...run,
+          elapsedMs: nextElapsed,
+          completed: nextElapsed >= run.durationMs,
+        };
+      });
+      cur = {
+        ...cur,
+        underground: {
+          ...cur.underground,
+          expeditions: nextRuns,
+        },
+      };
+      remainingMs -= step;
+    }
+
+    const doneRuns = (cur.underground?.expeditions ?? []).filter((r) => r.completed);
+    if (doneRuns.length === 0) {
+      break;
+    }
+    for (const done of doneRuns) {
+      const routeId = done.routeId;
+      const claimed = claimUndergroundExpedition(cur, done.id, rng, now);
+      if (!claimed) continue;
+      cur = claimed.state;
+      const idleTeam = pickIdleExpeditionTeam(cur, routeId, 3);
+      if (idleTeam.length > 0) {
+        cur = startUndergroundExpedition(
+          cur,
+          routeId,
+          idleTeam.map((m) => m.uid),
+          now
+        );
+      }
+    }
+    if (step === 0 && remainingMs === safeDelta) {
+      // Had pre-completed runs only; break after claiming/restarting if no time left to advance
+      if (remainingMs <= 0) break;
+    }
+  }
+
+  return cur;
 }
 
 export function claimUndergroundExpedition(

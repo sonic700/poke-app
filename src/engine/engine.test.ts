@@ -3,7 +3,8 @@ import { getPokemonAbility } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP, PORTRAIT_CELEBRITY_IDS, TOTAL_PORTRAIT_ARTWORKS } from '../data/celebrities';
 import { UPGRADE_ORDER } from '../data/items';
 import { ALL_MISSIONS, MISSION_MAP } from '../data/missions';
-import { pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
+import { ALL_MOVES, pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves';
+import { MOVE_VFX_STYLE_MAP, resolveMoveVfxStyle } from '../components/BattleFxCanvas';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST, SPRITE_SHEETS } from '../data/pokedex';
 import { SPECIAL_FORM_LIST, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
@@ -42,6 +43,7 @@ import {
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
+  toggleReducedBattleVfx,
   toggleShinyVisual,
   trackRoutePokemon,
   upgradeGemRank,
@@ -225,6 +227,7 @@ import {
   reviveFossil,
   shatterLegendaryGem,
   startUndergroundExpedition,
+  toggleAutoRepeatExpeditions,
   UNDERGROUND_MAX_LAYER,
   UNDERGROUND_THEMES,
 } from './underground';
@@ -2946,5 +2949,85 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     );
     expect(unlockedBuy.candyFactory.expCandies).toBe(startExpCandies + 5);
     expect(unlockedBuy.coins).toBe(0);
+  });
+
+  it('supports v4.6.0 move-specific BattleFX mapping (all ALL_MOVES covered), metadata, auto-repeat expeditions, and reduced VFX toggle', () => {
+    // 1. Every move in ALL_MOVES has an explicit iconic VFX style mapping
+    for (const move of Object.values(ALL_MOVES)) {
+      expect(MOVE_VFX_STYLE_MAP[move.id], `missing VFX mapping for ${move.id}`).toBeDefined();
+      expect(resolveMoveVfxStyle(move.id, move.type)).toBe(MOVE_VFX_STYLE_MAP[move.id]);
+    }
+    // Iconic moves must map to distinct representative styles
+    const distinctSample = new Set([
+      resolveMoveVfxStyle('fire_blast', 'fire'),
+      resolveMoveVfxStyle('flamethrower', 'fire'),
+      resolveMoveVfxStyle('surf', 'water'),
+      resolveMoveVfxStyle('hydro_pump', 'water'),
+      resolveMoveVfxStyle('thunderbolt', 'electric'),
+      resolveMoveVfxStyle('thunder', 'electric'),
+      resolveMoveVfxStyle('draco_meteor', 'dragon'),
+      resolveMoveVfxStyle('dragon_claw', 'dragon'),
+      resolveMoveVfxStyle('sig_judgment', 'normal'),
+      resolveMoveVfxStyle('sig_precipice_blades', 'ground'),
+      resolveMoveVfxStyle('sig_dragon_ascent', 'flying'),
+      resolveMoveVfxStyle('sig_spacial_rend', 'dragon'),
+      resolveMoveVfxStyle('sig_roar_of_time', 'dragon'),
+      resolveMoveVfxStyle('sig_water_shuriken', 'water'),
+      resolveMoveVfxStyle('crunch', 'dark'),
+      resolveMoveVfxStyle('close_combat', 'fighting'),
+      resolveMoveVfxStyle('giga_drain', 'grass'),
+    ]);
+    expect(distinctSample.size).toBe(17);
+
+    // 2. calculateDamage exposes moveId and movePower
+    const dmgRes = calculateDamage(
+      { speciesId: 150, types: ['psychic'], attack: 200, spAttack: 260, level: 80 },
+      { types: ['poison'], defense: 100, spDefense: 100 },
+      'clear',
+      1,
+      () => 0.5
+    );
+    expect(dmgRes.moveId).toBeTruthy();
+    expect(dmgRes.movePower).toBeGreaterThan(0);
+
+    // 3. Auto-repeat expeditions chain multiple cycles offline
+    let ex = createInitialGameState(1000);
+    ex = {
+      ...ex,
+      collection: [
+        ...ex.collection,
+        {
+          uid: 'auto_exp_mon',
+          speciesId: 445,
+          level: 80,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'sinnoh' as const,
+          locked: false,
+        },
+      ],
+    };
+    const startLayer = ex.underground.layer;
+    ex = toggleAutoRepeatExpeditions(ex);
+    expect(ex.underground.autoRepeatExpeditions).toBe(true);
+    ex = startUndergroundExpedition(ex, 'exp_fossil', ['auto_exp_mon'], 2000);
+    // 300s route x 3.5 cycles = 1,050s -> should auto-claim 3 times (+3 layer) & still have an active run!
+    ex = advanceUndergroundExpeditions(ex, 1_050_000, () => 0.2, 5000);
+    expect(ex.underground.layer).toBe(startLayer + 3);
+    expect(ex.underground.gemShards).toBeGreaterThanOrEqual(24);
+    expect(ex.underground.expeditions).toHaveLength(1);
+    expect(ex.underground.expeditions![0].completed).toBe(false);
+
+    // 4. reducedBattleVfx toggles cleanly
+    let vs = createInitialGameState(1000);
+    expect(vs.reducedBattleVfx).toBe(false);
+    vs = toggleReducedBattleVfx(vs);
+    expect(vs.reducedBattleVfx).toBe(true);
+    vs = toggleReducedBattleVfx(vs);
+    expect(vs.reducedBattleVfx).toBe(false);
   });
 });

@@ -56,6 +56,7 @@ interface ShopDexTabProps {
   onStartCheckUpdate: () => void;
   onToggleSound: () => void;
   onSetSoundVolume: (vol: number) => void;
+  onToggleReducedBattleVfx?: () => void;
   onRenameTrainer: (name: string) => void;
   onBuyBall?: (ballId: BallId, qty: number) => void;
   onBuyBerry: (berryId: BerryId, qty: number) => void;
@@ -96,6 +97,7 @@ export function ShopDexTab({
   onStartCheckUpdate,
   onToggleSound,
   onSetSoundVolume,
+  onToggleReducedBattleVfx,
   onRenameTrainer,
   onBuyBall,
   onBuyBerry,
@@ -705,6 +707,19 @@ export function ShopDexTab({
               </span>
               <input type="checkbox" checked={state.soundEnabled} onChange={onToggleSound} />
             </label>
+            {onToggleReducedBattleVfx && (
+              <label className="flex items-center justify-between text-[11px] text-slate-300">
+                <span className="flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  ✨ 战斗技能特效：{state.reducedBattleVfx ? '精简（省电）' : '完整（像素动画）'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={!state.reducedBattleVfx}
+                  onChange={onToggleReducedBattleVfx}
+                />
+              </label>
+            )}
             <div className="flex flex-col gap-1.5 rounded-xl bg-black/35 border border-white/8 p-2">
               <div className="flex items-center justify-between text-[10.5px]">
                 <span className="font-bold text-slate-300">音效音量</span>

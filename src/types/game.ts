@@ -194,9 +194,14 @@ export interface ActiveBattle {
   bossRageMoveName?: string;
   isHorde?: boolean;
   lastMoveType?: PokemonType;
+  lastMoveId?: string;
   lastMoveName?: string;
+  lastMovePower?: number;
   lastMoveDamage?: number;
   lastMoveEff?: number;
+  lastMoveCrit?: boolean;
+  lastMoveHeal?: number;
+  lastMoveRage?: boolean;
   lastMoveTarget?: 'enemy' | 'player';
   lastMoveSeq?: number;
   victoryPhase?: null | {
@@ -426,6 +431,7 @@ export interface UndergroundState {
   totalDigs: number;
   totalRevived: number;
   expeditions?: UndergroundExpeditionRun[];
+  autoRepeatExpeditions?: boolean;
 }
 
 export interface TrainerProfileState {
@@ -627,6 +633,7 @@ export interface GameState {
   lastOfflineReport?: OfflineReport | null;
   autoRefillBerry?: boolean;
   autoBuyBerry?: boolean;
+  reducedBattleVfx?: boolean;
   jirachiWishDateKey?: string;
   soundEnabled: boolean;
   soundVolume: number;

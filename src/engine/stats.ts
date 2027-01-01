@@ -542,7 +542,9 @@ export function calculateDamage(
 ): {
   damage: number;
   mult: number;
+  moveId: string;
   moveName: string;
+  movePower: number;
   attackType: PokemonType;
   isCrit: boolean;
   drainPct: number;
@@ -580,7 +582,9 @@ export function calculateDamage(
       return {
         damage: 0,
         mult: 0,
+        moveId: picked.move.id,
         moveName: picked.move.name,
+        movePower: picked.move.power,
         attackType: picked.move.type,
         isCrit: false,
         drainPct: 0,
@@ -591,7 +595,9 @@ export function calculateDamage(
       return {
         damage: 0,
         mult: 0,
+        moveId: picked.move.id,
         moveName: picked.move.name,
+        movePower: picked.move.power,
         attackType: picked.move.type,
         isCrit: false,
         drainPct: 0,
@@ -602,7 +608,9 @@ export function calculateDamage(
       return {
         damage: 0,
         mult: 0,
+        moveId: picked.move.id,
         moveName: picked.move.name,
+        movePower: picked.move.power,
         attackType: picked.move.type,
         isCrit: false,
         drainPct: 0,
@@ -613,7 +621,9 @@ export function calculateDamage(
       return {
         damage: 0,
         mult: 0,
+        moveId: picked.move.id,
         moveName: picked.move.name,
+        movePower: picked.move.power,
         attackType: picked.move.type,
         isCrit: false,
         drainPct: 0,
@@ -681,7 +691,9 @@ export function calculateDamage(
   return {
     damage,
     mult: eff,
+    moveId: picked.move.id,
     moveName: picked.move.name,
+    movePower: picked.move.power,
     attackType: picked.move.type,
     isCrit,
     drainPct: picked.move.drainPct ?? 0,

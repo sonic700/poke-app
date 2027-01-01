@@ -1252,6 +1252,21 @@ export function toggleAutoBuyBerry(state: GameState): GameState {
   };
 }
 
+export function toggleReducedBattleVfx(state: GameState): GameState {
+  const next = !state.reducedBattleVfx;
+  return {
+    ...state,
+    reducedBattleVfx: next,
+    logs: pushLog(
+      state.logs,
+      'system',
+      next
+        ? '✨ 已切换为「精简战斗特效」（更省电，保留飘字与招式名）'
+        : '✨ 已开启「完整像素技能特效」'
+    ),
+  };
+}
+
 export function buyAndActivateBerry(
   state: GameState,
   berryId: BerryId,

@@ -29,6 +29,7 @@ export interface UndergroundPanelProps {
   ) => { speciesId: number; shiny: boolean; wasNewDex: boolean; wasFusion: boolean } | null;
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onClaimExpedition?: (runId: string) => void;
+  onToggleAutoRepeatExpeditions?: () => void;
   onCraftSupremeGem?: () => void;
   onShatterGem?: () => void;
   onCraftShardsCandy?: () => void;
@@ -54,6 +55,7 @@ export function UndergroundPanel({
   onReviveFossil,
   onStartExpedition,
   onClaimExpedition,
+  onToggleAutoRepeatExpeditions,
   onCraftSupremeGem,
   onShatterGem,
   onCraftShardsCandy,
@@ -184,6 +186,19 @@ export function UndergroundPanel({
             <div className="mt-0.5 text-[9.5px] text-cyan-100/75">
               匹配推荐属性每只 <span className="font-black text-amber-300">+25%</span> 收益
             </div>
+            {onToggleAutoRepeatExpeditions && (
+              <button
+                type="button"
+                onClick={onToggleAutoRepeatExpeditions}
+                className={`mt-1.5 px-2.5 py-1 rounded-xl border text-[10px] font-black transition active:scale-95 ${
+                  ug?.autoRepeatExpeditions
+                    ? 'bg-emerald-500/25 border-emerald-300/70 text-emerald-100'
+                    : 'bg-slate-900/70 border-white/15 text-slate-300'
+                }`}
+              >
+                {`🔁 自动领奖续派:${ug?.autoRepeatExpeditions ? '开' : '关'}`}
+              </button>
+            )}
           </div>
           <div className="shrink-0 text-right tabular-nums">
             <div className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/45 text-[11px] font-black text-cyan-100">

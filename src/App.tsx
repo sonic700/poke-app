@@ -48,6 +48,7 @@ import {
   togglePartyMember,
   togglePartyPin,
   togglePokemonLock,
+  toggleReducedBattleVfx,
   toggleShinyVisual,
   trackRoutePokemon,
   travelToRoute,
@@ -121,6 +122,7 @@ import {
   reviveFossil,
   shatterLegendaryGem,
   startUndergroundExpedition,
+  toggleAutoRepeatExpeditions,
 } from './engine/underground';
 import {
   computeOfflineProgress,
@@ -971,6 +973,9 @@ export default function App() {
                   return res ? res.state : prev;
                 })
               }
+              onToggleAutoRepeatExpeditions={() =>
+                setState((prev) => toggleAutoRepeatExpeditions(prev))
+              }
               onCraftSupremeGem={() => setState((prev) => craftSupremeGemFromLegendary(prev))}
               onShatterGem={() => setState((prev) => shatterLegendaryGem(prev))}
               onCraftShardsCandy={() => setState((prev) => craftRareCandyFromShards(prev))}
@@ -1147,6 +1152,7 @@ export default function App() {
               }}
               onToggleSound={handleToggleSound}
               onSetSoundVolume={handleSetVolume}
+              onToggleReducedBattleVfx={() => setState((prev) => toggleReducedBattleVfx(prev))}
               onRenameTrainer={(name) => setState((prev) => renameTrainer(prev, name))}
               onBuyBall={(bid, qty) => setState((prev) => buyBall(prev, bid, qty))}
               onBuyBerry={(bid, qty) => setState((prev) => buyBerry(prev, bid, qty))}

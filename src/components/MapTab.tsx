@@ -37,6 +37,7 @@ interface MapTabProps {
   onRedeemPrize: (prizeId: string) => void;
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onClaimExpedition?: (runId: string) => void;
+  onToggleAutoRepeatExpeditions?: () => void;
   onCraftSupremeGem?: () => void;
   onShatterGem?: () => void;
   onCraftShardsCandy?: () => void;
@@ -58,6 +59,7 @@ export function MapTab({
   onRedeemPrize,
   onStartExpedition,
   onClaimExpedition,
+  onToggleAutoRepeatExpeditions,
   onCraftSupremeGem,
   onShatterGem,
   onCraftShardsCandy,
@@ -170,6 +172,7 @@ export function MapTab({
           onReviveFossil={onReviveFossil}
           onStartExpedition={onStartExpedition}
           onClaimExpedition={onClaimExpedition}
+          onToggleAutoRepeatExpeditions={onToggleAutoRepeatExpeditions}
           onCraftSupremeGem={onCraftSupremeGem}
           onShatterGem={onShatterGem}
           onCraftShardsCandy={onCraftShardsCandy}

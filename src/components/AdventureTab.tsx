@@ -32,7 +32,8 @@ import {
   getRouteMasteryBonus,
   RAID_TIER_CONFIG,
 } from '../engine/stats';
-import type { BerryId, FarmLoopRaid, GameState, PokemonType } from '../types/game';
+import type { BerryId, FarmLoopRaid, GameState } from '../types/game';
+import { BattleFxCanvas } from './BattleFxCanvas';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
 
@@ -83,350 +84,6 @@ const LOG_COLOR: Record<string, string> = {
 
 function formatCompactRate(n: number): string {
   return n >= 10_000 ? `${(n / 10_000).toFixed(1)}万` : n.toLocaleString();
-}
-
-function MoveVfxOverlay({
-  moveType,
-  moveName,
-  damage,
-  eff,
-}: {
-  moveType?: PokemonType;
-  moveName?: string;
-  damage?: number;
-  eff?: number;
-}) {
-  const typeKey: PokemonType = moveType ?? 'normal';
-  const color = TYPE_META[typeKey]?.color ?? '#f8fafc';
-  const effVal = eff ?? 1;
-
-  const renderElementalFx = () => {
-    switch (typeKey) {
-      case 'fire':
-        return (
-          <>
-            <div
-              className="absolute w-16 h-16 rounded-full vfx-burst"
-              style={{
-                background: 'radial-gradient(circle, #fef08a 0%, #f97316 42%, rgba(239,68,68,0.2) 68%, transparent 80%)',
-                boxShadow: '0 0 24px #f97316',
-              }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-rise-flame" style={{ filter: 'drop-shadow(0 0 10px #f97316)' }}>
-              <path d="M32 6 C40 18 50 25 49 40 C48 52 40 58 32 58 C24 58 16 52 15 40 C14 27 23 19 32 6 Z" fill="#f97316" />
-              <path d="M18 22 C23 28 26 34 25 44 C24 50 20 53 16 51 C11 47 10 34 18 22 Z" fill="#ef4444" opacity="0.88" />
-              <path d="M46 22 C52 32 53 45 48 51 C44 53 40 50 39 44 C38 35 41 28 46 22 Z" fill="#ef4444" opacity="0.88" />
-              <path d="M32 22 C37 30 41 36 40 45 C39 51 35 55 32 55 C29 55 25 51 24 45 C23 36 27 30 32 22 Z" fill="#fef08a" />
-              <circle cx="20" cy="14" r="2.2" fill="#fde047" />
-              <circle cx="45" cy="12" r="2" fill="#fb923c" />
-              <circle cx="33" cy="8" r="1.8" fill="#fef9c3" />
-            </svg>
-          </>
-        );
-      case 'water':
-        return (
-          <>
-            <div
-              className="absolute w-14 h-14 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#38bdf8', boxShadow: '0 0 14px #0ea5e9, inset 0 0 10px rgba(56,189,248,0.6)' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-wave" style={{ filter: 'drop-shadow(0 0 10px #38bdf8)' }}>
-              <path d="M6 44 C14 26 28 18 40 24 C46 27 48 33 42 36 C36 39 30 34 26 30 C20 35 16 42 18 49 C28 50 42 48 58 38 C52 52 34 58 18 54 C10 52 6 48 6 44 Z" fill="#0ea5e9" />
-              <path d="M12 40 C20 26 32 21 41 26 C35 28 28 28 22 34 C17 38 14 42 12 40 Z" fill="#bae6fd" />
-              <circle cx="48" cy="20" r="3" fill="#7dd3fc" />
-              <circle cx="54" cy="28" r="2.2" fill="#e0f2fe" />
-              <circle cx="16" cy="20" r="2.4" fill="#38bdf8" />
-            </svg>
-          </>
-        );
-      case 'electric':
-        return (
-          <>
-            <div
-              className="absolute w-16 h-16 rounded-full border-[2.5px] border-dashed vfx-ring"
-              style={{ borderColor: '#fde047', boxShadow: '0 0 16px #facc15' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-bolt" style={{ filter: 'drop-shadow(0 0 12px #facc15)' }}>
-              <polygon points="38,2 14,33 29,33 21,62 51,25 35,25" fill="#facc15" stroke="#fef9c3" strokeWidth="2.5" strokeLinejoin="round" />
-              <path d="M12 18 L20 22 M52 16 L43 22 M14 44 L22 40 M50 42 L41 38" stroke="#fef08a" strokeWidth="2.5" strokeLinecap="round" />
-            </svg>
-          </>
-        );
-      case 'grass':
-        return (
-          <>
-            <div
-              className="absolute w-14 h-14 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#4ade80', boxShadow: '0 0 14px #22c55e' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-spin-burst" style={{ filter: 'drop-shadow(0 0 9px #22c55e)' }}>
-              <path d="M32 6 C40 12 40 22 32 28 C24 22 24 12 32 6 Z" fill="#4ade80" stroke="#dcfce7" strokeWidth="1.5" />
-              <path d="M58 32 C52 40 42 40 36 32 C42 24 52 24 58 32 Z" fill="#22c55e" stroke="#dcfce7" strokeWidth="1.5" />
-              <path d="M32 58 C24 52 24 42 32 36 C40 42 40 52 32 58 Z" fill="#4ade80" stroke="#dcfce7" strokeWidth="1.5" />
-              <path d="M6 32 C12 24 22 24 28 32 C22 40 12 40 6 32 Z" fill="#22c55e" stroke="#dcfce7" strokeWidth="1.5" />
-              <circle cx="32" cy="32" r="4.5" fill="#fef08a" />
-            </svg>
-          </>
-        );
-      case 'ice':
-        return (
-          <>
-            <svg viewBox="0 0 64 64" className="absolute w-18 h-18 vfx-spin-burst" style={{ filter: 'drop-shadow(0 0 10px #67e8f9)' }}>
-              <path d="M32 6 V58 M9 19 L55 45 M55 19 L9 45" stroke="#a5f3fc" strokeWidth="3.5" strokeLinecap="round" />
-              <path d="M32 14 L26 20 M32 14 L38 20 M32 50 L26 44 M32 50 L38 44" stroke="#ecfeff" strokeWidth="2.5" strokeLinecap="round" />
-              <polygon points="32,20 42,26 42,38 32,44 22,38 22,26" fill="rgba(103,232,249,0.45)" stroke="#ecfeff" strokeWidth="2" />
-            </svg>
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-shatter">
-              <polygon points="10,12 18,10 15,20" fill="#cffafe" />
-              <polygon points="54,14 48,22 57,23" fill="#67e8f9" />
-              <polygon points="12,50 20,46 18,56" fill="#22d3ee" />
-              <polygon points="52,48 44,54 46,44" fill="#cffafe" />
-            </svg>
-          </>
-        );
-      case 'dragon':
-        return (
-          <>
-            <div
-              className="absolute w-16 h-16 rounded-full border-[3.5px] vfx-ring"
-              style={{ borderColor: '#818cf8', boxShadow: '0 0 18px #6366f1' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-erupt" style={{ filter: 'drop-shadow(0 0 12px #818cf8)' }}>
-              <path d="M8 50 Q20 12 46 14 L56 10 L48 24 Q28 24 20 56 Z" fill="#6366f1" stroke="#e0e7ff" strokeWidth="1.5" />
-              <path d="M14 14 Q36 22 48 48 L56 54 L38 50 Q26 32 10 24 Z" fill="#a855f7" stroke="#f3e8ff" strokeWidth="1.5" opacity="0.92" />
-              <circle cx="48" cy="14" r="5" fill="#fef08a" opacity="0.9" />
-            </svg>
-          </>
-        );
-      case 'psychic':
-        return (
-          <>
-            <div
-              className="absolute w-16 h-16 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#f472b6', boxShadow: '0 0 18px #ec4899' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-pulse-orb" style={{ filter: 'drop-shadow(0 0 10px #f472b6)' }}>
-              <circle cx="32" cy="32" r="24" fill="none" stroke="#f472b6" strokeWidth="3" opacity="0.65" />
-              <circle cx="32" cy="32" r="15" fill="none" stroke="#fbcfe8" strokeWidth="3" opacity="0.9" />
-              <polygon points="32,16 36,28 48,32 36,36 32,48 28,36 16,32 28,28" fill="#fdf2f8" stroke="#ec4899" strokeWidth="1.5" />
-            </svg>
-          </>
-        );
-      case 'fairy':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full vfx-pulse-orb"
-              style={{
-                background: 'radial-gradient(circle, #fdf2f8 0%, rgba(244,114,182,0.55) 50%, transparent 76%)',
-                boxShadow: '0 0 18px #f9a8d4',
-              }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-spin-burst" style={{ filter: 'drop-shadow(0 0 10px #f9a8d4)' }}>
-              <path d="M36 10 A20 20 0 1 0 52 44 A15 15 0 1 1 36 10 Z" fill="#fbcfe8" stroke="#fdf2f8" strokeWidth="1.5" />
-              <polygon points="46,12 48,18 54,20 48,22 46,28 44,22 38,20 44,18" fill="#fef08a" />
-              <polygon points="16,14 17.5,18 21.5,19.5 17.5,21 16,25 14.5,21 10.5,19.5 14.5,18" fill="#ffffff" />
-            </svg>
-          </>
-        );
-      case 'ghost':
-        return (
-          <>
-            <div
-              className="absolute w-14 h-14 rounded-full border-[2.5px] vfx-ring"
-              style={{ borderColor: '#a78bfa', boxShadow: '0 0 16px #7c3aed' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-pulse-orb" style={{ filter: 'drop-shadow(0 0 12px #7c3aed)' }}>
-              <circle cx="32" cy="32" r="14" fill="#312e81" stroke="#c4b5fd" strokeWidth="3" />
-              <circle cx="32" cy="32" r="8" fill="#0f0728" />
-              <path d="M12 36 Q18 14 34 12 M52 28 Q46 50 30 52" fill="none" stroke="#a78bfa" strokeWidth="4" strokeLinecap="round" opacity="0.88" />
-              <circle cx="20" cy="20" r="3" fill="#ddd6fe" />
-              <circle cx="46" cy="44" r="3" fill="#a78bfa" />
-            </svg>
-          </>
-        );
-      case 'dark':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#64748b', boxShadow: '0 0 16px #0f172a, inset 0 0 12px #475569' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-wave" style={{ filter: 'drop-shadow(0 0 10px #94a3b8)' }}>
-              <circle cx="32" cy="32" r="16" fill="#020617" stroke="#94a3b8" strokeWidth="2.5" />
-              <path d="M10 46 Q28 24 54 16 Q38 34 18 52 Z" fill="#cbd5e1" opacity="0.92" />
-              <path d="M14 20 Q36 32 52 50 Q30 42 10 26 Z" fill="#475569" opacity="0.9" />
-            </svg>
-          </>
-        );
-      case 'fighting':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full border-[3.5px] vfx-ring"
-              style={{ borderColor: '#ef4444', boxShadow: '0 0 14px #dc2626' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-erupt" style={{ filter: 'drop-shadow(0 0 10px #ef4444)' }}>
-              <polygon points="32,4 38,20 56,14 44,29 60,38 42,40 46,58 32,45 18,58 22,40 4,38 20,29 8,14 26,20" fill="#ef4444" stroke="#fef08a" strokeWidth="2" />
-              <circle cx="32" cy="32" r="8" fill="#fef08a" />
-            </svg>
-          </>
-        );
-      case 'ground':
-        return (
-          <>
-            <div
-              className="absolute w-16 h-6 top-11 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#d97706', boxShadow: '0 0 12px #b45309' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-erupt" style={{ filter: 'drop-shadow(0 0 8px #d97706)' }}>
-              <polygon points="6,54 16,24 26,54" fill="#b45309" stroke="#fde68a" strokeWidth="1.5" />
-              <polygon points="20,54 32,12 44,54" fill="#d97706" stroke="#fef3c7" strokeWidth="2" />
-              <polygon points="38,54 48,26 58,54" fill="#92400e" stroke="#fde68a" strokeWidth="1.5" />
-              <path d="M8 54 H56" stroke="#fef08a" strokeWidth="3" strokeLinecap="round" />
-            </svg>
-          </>
-        );
-      case 'rock':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#d6d3d1', boxShadow: '0 0 10px #a8a29e' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-shatter" style={{ filter: 'drop-shadow(0 0 8px #a8a29e)' }}>
-              <polygon points="18,16 30,10 38,20 32,32 16,28" fill="#a8a29e" stroke="#f5f5f4" strokeWidth="1.8" />
-              <polygon points="38,26 52,22 56,36 44,42 36,36" fill="#78716c" stroke="#e7e5e4" strokeWidth="1.8" />
-              <polygon points="10,36 24,34 28,48 16,54 8,46" fill="#d6d3d1" stroke="#ffffff" strokeWidth="1.5" />
-              <polygon points="30,44 42,46 40,56 26,54" fill="#a8a29e" stroke="#e7e5e4" strokeWidth="1.5" />
-            </svg>
-          </>
-        );
-      case 'steel':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full vfx-wave"
-              style={{
-                background: 'linear-gradient(120deg, transparent 20%, rgba(226,232,240,0.8) 50%, transparent 80%)',
-              }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-spin-burst" style={{ filter: 'drop-shadow(0 0 10px #e2e8f0)' }}>
-              <polygon points="32,4 39,25 60,32 39,39 32,60 25,39 4,32 25,25" fill="#e2e8f0" stroke="#64748b" strokeWidth="2" />
-              <polygon points="32,16 35,29 48,32 35,35 32,48 29,35 16,32 29,29" fill="#ffffff" />
-            </svg>
-          </>
-        );
-      case 'flying':
-        return (
-          <>
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-wave" style={{ filter: 'drop-shadow(0 0 10px #bae6fd)' }}>
-              <path d="M6 22 Q24 8 44 18 Q54 22 58 16" fill="none" stroke="#e0f2fe" strokeWidth="4" strokeLinecap="round" />
-              <path d="M10 34 Q28 20 48 30 Q56 34 60 28" fill="none" stroke="#7dd3fc" strokeWidth="4.5" strokeLinecap="round" />
-              <path d="M8 46 Q26 34 46 42 Q52 44 56 40" fill="none" stroke="#bae6fd" strokeWidth="3.5" strokeLinecap="round" />
-              <circle cx="48" cy="20" r="2.2" fill="#ffffff" />
-              <circle cx="20" cy="40" r="2.2" fill="#e0f2fe" />
-            </svg>
-          </>
-        );
-      case 'poison':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#c084fc', boxShadow: '0 0 14px #9333ea' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-pulse-orb" style={{ filter: 'drop-shadow(0 0 10px #a855f7)' }}>
-              <circle cx="24" cy="36" r="10" fill="#a855f7" stroke="#f3e8ff" strokeWidth="2" opacity="0.92" />
-              <circle cx="41" cy="30" r="8" fill="#c084fc" stroke="#f3e8ff" strokeWidth="2" opacity="0.9" />
-              <circle cx="32" cy="18" r="6" fill="#e879f9" stroke="#fae8ff" strokeWidth="1.5" />
-              <circle cx="21" cy="33" r="2.6" fill="#fae8ff" />
-              <circle cx="39" cy="27" r="2.2" fill="#fae8ff" />
-              <circle cx="36" cy="47" r="4.5" fill="#9333ea" stroke="#e9d5ff" strokeWidth="1.5" />
-            </svg>
-          </>
-        );
-      case 'bug':
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full vfx-burst"
-              style={{
-                background: 'radial-gradient(circle, #ecfccb 0%, rgba(163,230,53,0.7) 46%, transparent 76%)',
-                boxShadow: '0 0 14px #84cc16',
-              }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-spin-burst" style={{ filter: 'drop-shadow(0 0 9px #84cc16)' }}>
-              <path d="M12 18 L52 32 L12 46 L22 32 Z" fill="#a3e635" stroke="#ecfccb" strokeWidth="2" />
-              <circle cx="46" cy="16" r="3.5" fill="#d9f99d" />
-              <circle cx="46" cy="48" r="3.5" fill="#bef264" />
-            </svg>
-          </>
-        );
-      case 'normal':
-      default:
-        return (
-          <>
-            <div
-              className="absolute w-15 h-15 rounded-full border-[3px] vfx-ring"
-              style={{ borderColor: '#fde68a', boxShadow: '0 0 14px #f8fafc' }}
-            />
-            <svg viewBox="0 0 64 64" className="w-18 h-18 vfx-burst" style={{ filter: 'drop-shadow(0 0 10px #ffffff)' }}>
-              <polygon points="32,6 37,23 54,18 42,32 54,46 37,41 32,58 27,41 10,46 22,32 10,18 27,23" fill="#fef9c3" stroke="#ffffff" strokeWidth="2" />
-              <circle cx="32" cy="32" r="7" fill="#ffffff" />
-            </svg>
-          </>
-        );
-    }
-  };
-
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-visible">
-      {renderElementalFx()}
-      {typeof damage === 'number' && damage > 0 && (
-        <div className="absolute -top-3 left-1/2 vfx-float-dmg flex flex-col items-center whitespace-nowrap">
-          {moveName && (
-            <span
-              className="px-1.5 py-[1px] rounded-full text-[8px] font-black leading-tight mb-0.5 border"
-              style={{
-                color,
-                backgroundColor: 'rgba(10, 14, 24, 0.88)',
-                borderColor: `${color}88`,
-                textShadow: '0 1px 3px rgba(0,0,0,0.95)',
-              }}
-            >
-              {moveName}
-            </span>
-          )}
-          <span
-            className="text-sm font-black tabular-nums leading-none"
-            style={{
-              color: effVal >= 1.5 ? '#fde047' : effVal <= 0.5 ? '#cbd5e1' : '#ffffff',
-              textShadow: '0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)',
-            }}
-          >
-            -{damage}
-          </span>
-          {effVal >= 1.5 && (
-            <span
-              className="text-[9px] font-black text-amber-300 leading-tight mt-0.5"
-              style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}
-            >
-              效果拔群!
-            </span>
-          )}
-          {effVal <= 0.5 && (
-            <span
-              className="text-[9px] font-bold text-slate-300 leading-tight mt-0.5"
-              style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}
-            >
-              微弱
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function AdventureTab({
@@ -578,6 +235,22 @@ export function AdventureTab({
   const now = Date.now();
   const playerAttacking = Boolean(battle?.lastPlayerHitAt && now - battle.lastPlayerHitAt < 340);
   const enemyAttacking = Boolean(battle?.lastEnemyHitAt && now - battle.lastEnemyHitAt < 340);
+  const recentHitMs = Math.max(battle?.lastPlayerHitAt ?? 0, battle?.lastEnemyHitAt ?? 0);
+  const isShakeHit =
+    !state.reducedBattleVfx && !battle?.capturePhase && recentHitMs > 0 && now - recentHitMs < 280;
+  const isHeavyShake =
+    isShakeHit &&
+    Boolean(
+      battle?.lastMoveCrit ||
+        battle?.lastMoveRage ||
+        (battle?.lastMoveEff ?? 1) >= 2 ||
+        (battle?.lastMovePower ?? 0) >= 120
+    );
+  const arenaShakeClass = isHeavyShake
+    ? 'animate-arena-shake-heavy'
+    : isShakeHit && (battle?.lastMoveDamage ?? 0) > 0
+      ? 'animate-arena-shake'
+      : '';
 
   const hunting = state.hunting;
   const huntSpeciesId = hunting?.speciesId ?? null;
@@ -892,13 +565,30 @@ export function AdventureTab({
       )}
 
       {/* 2. Live Animated Pixel Battle & Capture Stage */}
-      <section className="relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg">
+      <section className={`relative rounded-2xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#131d33] via-[#192842] to-[#0f1726] p-3 shadow-lg ${arenaShakeClass}`}>
         <BattleStageBackdrop
           weather={weather}
           regionId={state.activeRegionId}
           isBoss={Boolean(battle && battle.kind !== 'wild')}
           isShiny={Boolean(enemy?.shiny)}
         />
+        {!battle?.capturePhase && battle?.lastMoveSeq !== undefined && battle.lastMoveTarget && (
+          <BattleFxCanvas
+            key={battle.lastMoveSeq}
+            seq={battle.lastMoveSeq}
+            moveId={battle.lastMoveId}
+            moveName={battle.lastMoveName}
+            moveType={battle.lastMoveType}
+            movePower={battle.lastMovePower}
+            target={battle.lastMoveTarget}
+            damage={battle.lastMoveDamage}
+            eff={battle.lastMoveEff}
+            isCrit={battle.lastMoveCrit}
+            heal={battle.lastMoveHeal}
+            isRage={battle.lastMoveRage}
+            reducedVfx={state.reducedBattleVfx}
+          />
+        )}
         <div className="relative z-10">
         {/* Stage Header */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -1244,17 +934,6 @@ export function AdventureTab({
                   />
                 </div>
               )}
-              {!battle?.capturePhase &&
-                battle?.lastMoveSeq !== undefined &&
-                battle.lastMoveTarget === 'enemy' && (
-                  <MoveVfxOverlay
-                    key={battle.lastMoveSeq}
-                    moveType={battle.lastMoveType}
-                    moveName={battle.lastMoveName}
-                    damage={battle.lastMoveDamage}
-                    eff={battle.lastMoveEff}
-                  />
-                )}
             </div>
           </div>
         )}
@@ -1316,15 +995,6 @@ export function AdventureTab({
                   flip
                 />
               </div>
-              {battle?.lastMoveSeq !== undefined && battle.lastMoveTarget === 'player' && (
-                <MoveVfxOverlay
-                  key={battle.lastMoveSeq}
-                  moveType={battle.lastMoveType}
-                  moveName={battle.lastMoveName}
-                  damage={battle.lastMoveDamage}
-                  eff={battle.lastMoveEff}
-                />
-              )}
             </div>
 
             <div className="min-w-0 flex-1 bg-black/45 border border-white/10 rounded-xl p-2">

@@ -1123,7 +1123,7 @@ export function stepGameState(
     }
   }
   state = tickCandyFactory(state, rawDeltaMs, rng);
-  state = advanceUndergroundExpeditions(state, rawDeltaMs);
+  state = advanceUndergroundExpeditions(state, rawDeltaMs, rng, now);
 
   // 2d. If paused for a wild Shiny due to 0 balls, auto-restock/resume capture once a ball is available!
   if (state.battle?.pausedForShiny) {
@@ -1383,7 +1383,9 @@ export function stepGameState(
         hit = {
           damage,
           mult: safeEff,
+          moveId: 'sig_judgment',
           moveName: '制裁光砾',
+          movePower: 150,
           attackType: bestType,
           isCrit,
           drainPct: 0,
@@ -1420,17 +1422,23 @@ export function stepGameState(
           (nextTelemetry.damageByUid[activeMon.uid] ?? 0) + finalDmg;
         state.telemetry = nextTelemetry;
       }
+      let healAmount = 0;
       if (hit.drainPct > 0) {
-        const heal = Math.max(2, Math.round(finalDmg * hit.drainPct));
+        healAmount = Math.max(2, Math.round(finalDmg * hit.drainPct));
         battle.partyHp[battle.activeSlot] = Math.min(
           maxHpCur,
-          (battle.partyHp[battle.activeSlot] ?? 0) + heal
+          (battle.partyHp[battle.activeSlot] ?? 0) + healAmount
         );
       }
       battle.lastMoveType = hit.attackType;
+      battle.lastMoveId = hit.moveId;
       battle.lastMoveName = hit.moveName;
+      battle.lastMovePower = hit.movePower;
       battle.lastMoveDamage = finalDmg;
       battle.lastMoveEff = hit.mult;
+      battle.lastMoveCrit = hit.isCrit;
+      battle.lastMoveHeal = healAmount;
+      battle.lastMoveRage = false;
       battle.lastMoveTarget = 'enemy';
       battle.lastMoveSeq = (battle.lastMoveSeq ?? 0) + 1;
       battle.lastPlayerHitAt = now;
@@ -1608,11 +1616,16 @@ export function stepGameState(
       const nextHp = Math.max(0, curHp - finalEnemyDmg);
       battle.partyHp[battle.activeSlot] = nextHp;
       battle.lastMoveType = hit.attackType;
+      battle.lastMoveId = isRageAttack ? 'boss_rage' : hit.moveId;
       battle.lastMoveName = isRageAttack
         ? battle.bossRageMoveName || '毁灭冲击'
         : hit.moveName;
+      battle.lastMovePower = isRageAttack ? 150 : hit.movePower;
       battle.lastMoveDamage = finalEnemyDmg;
       battle.lastMoveEff = hit.mult;
+      battle.lastMoveCrit = hit.isCrit;
+      battle.lastMoveHeal = 0;
+      battle.lastMoveRage = isRageAttack;
       battle.lastMoveTarget = 'player';
       battle.lastMoveSeq = (battle.lastMoveSeq ?? 0) + 1;
       battle.lastEnemyHitAt = now;
@@ -2403,7 +2416,7 @@ export function computeOfflineProgress(
   cur = tickDaycareCandies(cur, cappedSec * 1000, now);
   const daycareCandies = Math.max(0, getTotalCandies(cur) - beforeDaycareTotal);
 
-  cur = advanceUndergroundExpeditions(cur, cappedSec * 1000);
+  cur = advanceUndergroundExpeditions(cur, cappedSec * 1000, rng, now);
   const expeditionsReady = (cur.underground?.expeditions ?? []).filter((e) => e.completed).length;
 
   // Sample up to 160 catch rolls to keep offline compute fast & authentic
