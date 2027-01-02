@@ -1,9 +1,8 @@
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
-import { REGIONS } from '../data/regions';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { getDaycareHelperBonuses } from './daycare';
 import { mergeIvs, rollIvs, rollNature } from './genetics';
-import { computePokemonStats } from './stats';
+import { computePokemonStats, getCurrentLevelCap } from './stats';
 import type {
   CandyFactoryState,
   GameState,
@@ -295,19 +294,7 @@ function normalizeCandyFactoryState(raw?: CandyFactoryState): CandyFactoryState 
 }
 
 function computeCurrentLevelCap(state: GameState): number {
-  const defeated = state.defeatedGymIds ?? [];
-  const cleared = state.clearedRegions ?? [];
-  for (const reg of REGIONS) {
-    if (reg.unlockRequirement && !cleared.includes(reg.unlockRequirement)) {
-      break;
-    }
-    for (const gym of reg.gyms) {
-      if (!defeated.includes(gym.id)) {
-        return gym.levelCapBefore;
-      }
-    }
-  }
-  return 100;
+  return getCurrentLevelCap(state);
 }
 
 export function getDigPatternIndices(

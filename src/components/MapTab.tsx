@@ -6,9 +6,11 @@ import { REGION_MAP, REGIONS } from '../data/regions';
 import { TYPE_META } from '../data/types';
 import {
   countRegionDex,
+  getCurrentLevelCap,
   getRegionBadges,
   getRouteMasteryBonus,
   isRegionUnlocked,
+  MAX_LEVEL,
 } from '../engine/stats';
 import { EXPEDITION_MAX_SLOTS } from '../engine/underground';
 import type { GameState, RegionId, WeatherType } from '../types/game';
@@ -85,6 +87,7 @@ export function MapTab({
     : REGIONS.filter((r) => !regionDexMap[r.id].complete || r.id === viewRegion);
   const weather = state.weatherByRegion[viewRegion] ?? 'clear';
   const wMeta = WEATHER_META[weather];
+  const levelCap = getCurrentLevelCap(state);
   const mastery = getRouteMasteryBonus(state);
   const masteredRouteSet = new Set(mastery.masteredRouteIds);
   const masteryPct = Math.round((mastery.coinMult - 1) * 100);
@@ -540,7 +543,9 @@ export function MapTab({
       <section className="flex flex-col gap-2">
         <div className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5 px-1">
           <Award className="w-3.5 h-3.5 text-amber-300" />
-          道馆与冠军联盟（每过一馆解锁更高等级上限）
+          {levelCap >= MAX_LEVEL
+            ? '道馆与冠军联盟（已解锁满级上限 Lv.100 · 徽章解锁路线与必闪蛋）'
+            : '道馆与冠军联盟（每过一馆解锁更高等级上限）'}
         </div>
         <div className="flex flex-col gap-1.5">
           {reg.gyms.map((gym, idx) => {

@@ -1284,7 +1284,11 @@ export function AdventureTab({
                 </span>
                 <span>·</span>
                 <span className="text-amber-300 font-bold tabular-nums">
-                  击败后等级上限 Lv.{nextGym.levelCapBefore} → Lv.{nextGym.levelCapAfter}
+                  {nextGym.levelCapAfter > levelCap
+                    ? `击败后等级上限 Lv.${levelCap} → Lv.${nextGym.levelCapAfter}`
+                    : nextGym.isLeague
+                      ? `已解锁最高上限 Lv.${levelCap} · 击败解锁下一地区与必闪蛋`
+                      : `已解锁最高上限 Lv.${levelCap} · 击败解锁新路线与徽章`}
                 </span>
               </div>
             </div>

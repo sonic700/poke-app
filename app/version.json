@@ -1,9 +1,9 @@
 {
-    "versionCode":  53,
-    "versionName":  "5.1.6",
-    "apkFile":  "app/PokeCatchIdle-v5.1.6.apk",
+    "versionCode":  54,
+    "versionName":  "5.1.7",
+    "apkFile":  "app/PokeCatchIdle-v5.1.7.apk",
     "sizeBytes":  6757176,
-    "sha256":  "814f161c78bf8e0ecb9b19bf85eb5356c921e540326d112005d7bc026053c3ff",
-    "updatedAt":  "2027-01-02T23:43:44+08:00",
-    "changelog":  "v5.1.6：彻底移除名人图鉴旧光环文案与「王牌助战（伤害+22%）」功能，使其成为100%纯立绘/换装收藏；同时移除战斗界面的「轻触应援合击」点击助战。"
+    "sha256":  "fae3326fd377d3d610072cba842d1d2a8444d78cf13267cf933f2896a2b371bb",
+    "updatedAt":  "2027-01-03T00:29:40+08:00",
+    "changelog":  "v5.1.7：修复通关地区冠军进入下一大区域后等级上限被误重置回Lv.15、且仍提示「击败后等级上限提升」的Bug：通关任意地区冠军后全局等级上限永久保持Lv.100，后续区域道馆横幅、胜利结算与日志均改为正确显示「解锁新路线与徽章/地区联盟」。"
 }

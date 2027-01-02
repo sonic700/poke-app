@@ -319,16 +319,17 @@ export function getNextUndefeatedGym(state: GameState) {
 }
 
 export function getCurrentLevelCap(state: GameState): number {
-  const activeReg = REGION_MAP[state.activeRegionId];
-  if (activeReg && isRegionUnlocked(state, activeReg.id)) {
-    const regGym = activeReg.gyms.find((g) => !state.defeatedGymIds.includes(g.id));
-    if (regGym) {
-      return Math.min(MAX_LEVEL, regGym.levelCapBefore);
+  const defeatedSet = new Set(state.defeatedGymIds ?? []);
+  let unlockedCap = 15;
+  for (const g of ALL_GYMS) {
+    if (defeatedSet.has(g.id)) {
+      unlockedCap = Math.max(unlockedCap, g.levelCapAfter);
     }
   }
+  if (unlockedCap >= MAX_LEVEL) return MAX_LEVEL;
   const nextGym = getNextUndefeatedGym(state);
-  if (!nextGym) return MAX_LEVEL;
-  return Math.min(MAX_LEVEL, nextGym.levelCapBefore);
+  const nextBefore = nextGym ? nextGym.levelCapBefore : MAX_LEVEL;
+  return Math.min(MAX_LEVEL, Math.max(unlockedCap, nextBefore));
 }
 
 export function countRegionDex(

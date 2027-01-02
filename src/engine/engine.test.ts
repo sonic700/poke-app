@@ -3770,4 +3770,63 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(noShinyFactory.candyFactory.expCandies).toBe(0);
     expect(fastShinyFactory.candyFactory.expCandies).toBeGreaterThanOrEqual(1);
   });
+
+  it('keeps global level cap at Lv.100 permanently after clearing Kanto Champion and does not log fake cap increase in Johto', () => {
+    const base = createInitialGameState(1000);
+    const kantoClearedGyms = [
+      'kanto_g1',
+      'kanto_g2',
+      'kanto_g3',
+      'kanto_g4',
+      'kanto_g5',
+      'kanto_g6',
+      'kanto_g7',
+      'kanto_g8',
+      'kanto_league',
+    ];
+    const ace = {
+      uid: 'champ_ace',
+      speciesId: 149, // Dragonite
+      level: 100,
+      exp: 0,
+      shiny: true,
+      stars: 1,
+      gemRank: 2,
+      megaId: null,
+      formId: null,
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+    };
+    let s: typeof base = {
+      ...base,
+      defeatedGymIds: kantoClearedGyms,
+      clearedRegions: ['kanto'],
+      collection: [ace],
+      partyUids: [ace.uid],
+      activeRegionId: 'kanto',
+    };
+    expect(getCurrentLevelCap(s)).toBe(100);
+
+    // Move into Johto -> global cap MUST stay 100 (never regress to Lv.15!)
+    s = { ...s, activeRegionId: 'johto' };
+    expect(getCurrentLevelCap(s)).toBe(100);
+
+    // Defeat Johto Gym 1 (Falkner) -> cap stays 100 and victory subtitle/log do NOT claim cap increase
+    s = startGymBattle(s, 'johto_g1');
+    let victorySubtitle = '';
+    for (let i = 0; i < 80 && s.battle?.kind === 'gym'; i++) {
+      s = stepGameState(s, 250, () => 0.3, 3000 + i * 250);
+      if (s.battle?.victoryPhase?.subtitle) {
+        victorySubtitle = s.battle.victoryPhase.subtitle;
+      }
+    }
+    expect(s.defeatedGymIds).toContain('johto_g1');
+    expect(getCurrentLevelCap(s)).toBe(100);
+    expect(victorySubtitle).not.toContain('等级上限');
+    const gymLog = s.logs.find((l) => l.kind === 'gym')?.text ?? '';
+    expect(gymLog).not.toContain('等级上限提升至');
+  });
 });

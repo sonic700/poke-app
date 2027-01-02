@@ -475,6 +475,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
     return 0;
   });
   const orderedGyms = nextGym ? [nextGym, ...remainingGyms] : remainingGyms;
+  const curCap = getCurrentLevelCap(state);
 
   for (const g of orderedGyms) {
     const region = REGION_MAP[g.regionId];
@@ -501,7 +502,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
       id: `gym:${g.id}`,
       kind: 'gym',
       label: `${g.isLeague ? '🏆 ' : '🏟️ '}${g.leaderName} · ${g.badgeName}`,
-      sublabel: `${region.name} · ${g.team.length}只 · 上限Lv.${g.levelCapBefore}${statusSuffix}`,
+      sublabel: `${region.name} · ${g.team.length}只 · ${g.levelCapAfter > curCap ? `上限Lv.${g.levelCapBefore}` : `最高Lv.${bossLevel}`}${statusSuffix}`,
       regionId: g.regionId,
       enemies,
       timeLimitMs: 95_000,

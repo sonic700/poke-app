@@ -60,6 +60,7 @@ import {
   getRegionBadges,
   getRouteMasteryBonus,
   isRegionUnlocked,
+  MAX_LEVEL,
   RAID_TIER_CONFIG,
   REGION_DIFFICULTY_SCALE,
   validateBossParty,
@@ -2007,6 +2008,9 @@ export function stepGameState(
         const gymCoins = alreadyWon
           ? Math.max(150, Math.round(gym.rewardCoins * 0.35 * totalCoinMult))
           : Math.round(gym.rewardCoins * totalCoinMult);
+        const prevCap = getCurrentLevelCap(state);
+        const nextCap = Math.min(MAX_LEVEL, Math.max(prevCap, gym.levelCapAfter));
+        const capIncreased = nextCap > prevCap;
         const shardReward = firstClear ? (gym.order >= 4 ? 30 : 15) : 0;
         let nextLogs = alreadyWon
           ? pushLog(
@@ -2018,9 +2022,13 @@ export function stepGameState(
           : pushLog(
               state.logs,
               'gym',
-              `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${gym.levelCapAfter}！+${gymCoins}金币 +${gym.rewardStardust}星尘 +${shardReward}碎片${
-                firstClear && gym.isLeague ? ' +1大师球' : ''
-              }${extraMsg}`,
+              capIncreased
+                ? `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！队伍等级上限提升至 Lv.${nextCap}！+${gymCoins}金币 +${gym.rewardStardust}星尘 +${shardReward}碎片${
+                    firstClear && gym.isLeague ? ' +1大师球' : ''
+                  }${extraMsg}`
+                : `🏆 击败【${gym.leaderName}】赢得【${gym.badgeName}】！+${gymCoins}金币 +${gym.rewardStardust}星尘 +${shardReward}碎片${
+                    firstClear && gym.isLeague ? ' +1大师球' : ''
+                  }${extraMsg}`,
               now
             );
         if (firstClear) {
@@ -2081,7 +2089,11 @@ export function stepGameState(
         const nextGym = getNextUndefeatedGym(state);
         gymVictoryPhase = {
           title: `🏆 击败【${gym.leaderName}】！`,
-          subtitle: `赢得【${gym.badgeName}】 · 等级上限 Lv.${gym.levelCapBefore} → Lv.${gym.levelCapAfter}`,
+          subtitle: capIncreased
+            ? `赢得【${gym.badgeName}】 · 等级上限 Lv.${prevCap} → Lv.${nextCap}`
+            : gym.isLeague
+              ? `赢得【${gym.badgeName}】 · 地区联盟制霸！`
+              : `赢得【${gym.badgeName}】 · 解锁新路线与地区进度`,
           rewardLine: `+${gymCoins.toLocaleString()}金币 · +${gym.rewardStardust}星尘${shardReward > 0 ? ` · +${shardReward}碎片` : ''}${firstClear && gym.isLeague ? ' · +1大师球' : ''}`,
           timerMs: 3200,
           nextGymId: nextGym?.id ?? null,
