@@ -27,6 +27,7 @@ import {
   deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
+  getActionableEvolutionUids,
   getClaimableLeagueShinyEggRegions,
   getGemRankUpgradeCost,
   getMissionClaimKey,
@@ -3429,5 +3430,90 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const jsonLoaded = importSaveJson(jsonSave)!;
     expect(jsonLoaded.pokedex[718]?.caught).toBe(true);
     expect(jsonLoaded.candyFactory.rainbowPokeblocks).toBe(0);
+  });
+
+  it('fixes v5.1.1 persistent evolution prompt for completed branched families, locked/daycare mons & folds redundant pre-evos', () => {
+    const base = createInitialGameState(1000);
+    const slowpoke = {
+      uid: 'sp_79',
+      speciesId: 79,
+      level: 40,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      gemRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+    };
+    const slowbro = {
+      ...slowpoke,
+      uid: 'sb_80',
+      speciesId: 80,
+      level: 50,
+    };
+    const eevee = {
+      ...slowpoke,
+      uid: 'eevee_133',
+      speciesId: 133,
+      level: 40,
+    };
+    const espeon = {
+      ...slowpoke,
+      uid: 'esp_196',
+      speciesId: 196,
+      level: 50,
+    };
+
+    // 1. Slowpoke prompts when Slowking (#199) is missing from Pokédex
+    let s: typeof base = {
+      ...base,
+      collection: [slowpoke, slowbro, eevee, espeon],
+      partyUids: [slowbro.uid],
+      pokedex: {
+        79: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        80: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        133: { seen: true, caught: true, shinyCaught: false, count: 1 },
+        196: { seen: true, caught: true, shinyCaught: false, count: 1 },
+      },
+    };
+    expect(getActionableEvolutionUids(s).has('sp_79')).toBe(true);
+    expect(getActionableEvolutionUids(s).has('eevee_133')).toBe(true);
+
+    // 2. Once BOTH Slowbro (#80) & Slowking (#199) are registered, Slowpoke stops prompting
+    s = {
+      ...s,
+      pokedex: {
+        ...s.pokedex,
+        199: { seen: true, caught: true, shinyCaught: false, count: 1 },
+      },
+    };
+    expect(getActionableEvolutionUids(s).has('sp_79')).toBe(false);
+    // Eevee still has uncaught branches (#134/#135/#136/...) so it keeps prompting
+    expect(getActionableEvolutionUids(s).has('eevee_133')).toBe(true);
+
+    // 3. Locked or Daycare mons never prompt
+    const lockedEevee = {
+      ...s,
+      collection: s.collection.map((m) => (m.uid === 'eevee_133' ? { ...m, locked: true } : m)),
+    };
+    expect(getActionableEvolutionUids(lockedEevee).has('eevee_133')).toBe(false);
+
+    // 4. Catching another Slowpoke when BOTH #80 & #199 are registered merges into Slowbro (#80)
+    const noSpState: typeof base = {
+      ...s,
+      collection: [slowbro, eevee, espeon],
+    };
+    const caughtSp = registerCapture(noSpState, buildEnemyUnit(79, 40, '野生'), 2000);
+    expect(caughtSp.wasFusion).toBe(true);
+    expect(caughtSp.state.collection.filter((m) => m.speciesId === 79)).toHaveLength(0);
+
+    // 5. consolidateDuplicatePokemon folds redundant Slowpoke into Slowbro while keeping Eevee
+    const cleaned = consolidateDuplicatePokemon(s);
+    expect(cleaned.collection.filter((m) => m.speciesId === 79)).toHaveLength(0);
+    expect(cleaned.collection.filter((m) => m.speciesId === 80)).toHaveLength(1);
+    expect(cleaned.collection.filter((m) => m.speciesId === 133)).toHaveLength(1);
   });
 });

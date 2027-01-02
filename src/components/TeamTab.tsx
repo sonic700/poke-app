@@ -6,6 +6,7 @@ import { SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
 import { TYPE_META } from '../data/types';
 import {
   countConsolidatableDuplicates,
+  getActionableEvolutionUids,
   getGemRankUpgradeCost,
 } from '../engine/actions';
 import { getShinyDexBonus } from '../engine/candyFactory';
@@ -164,9 +165,10 @@ export function TeamTab({
   const partySet = new Set(state.partyUids);
   const daycareSet = new Set(state.daycare?.slotUids ?? []);
   const pinnedSet = new Set(state.pinnedPartyUids ?? []);
+  const actionableEvoUids = useMemo(() => getActionableEvolutionUids(state), [state]);
   const readySingleEvoCount = state.collection.filter((p) => {
     const evos = POKEDEX[p.speciesId]?.evolvesTo;
-    return evos && evos.length === 1 && p.level >= evos[0].level;
+    return Boolean(evos && evos.length === 1 && actionableEvoUids.has(p.uid));
   }).length;
   const consolidatableCount = useMemo(
     () => (onConsolidateDuplicates ? countConsolidatableDuplicates(state) : 0),
@@ -214,7 +216,7 @@ export function TeamTab({
     const list = state.collection.filter((p) => {
       const sp = POKEDEX[p.speciesId];
       if (filter === 'locked') return Boolean(p.locked);
-      if (filter === 'evolve') return Boolean(sp?.evolvesTo.some((e) => p.level >= e.level));
+      if (filter === 'evolve') return actionableEvoUids.has(p.uid);
       if (filter === 'shiny') return p.shiny;
       if (filter === 'legendary') return Boolean(sp?.isLegendary || sp?.isMythical);
       if (filter === 'mega') return Boolean(MEGA_BY_SPECIES[p.speciesId]?.length);
@@ -237,7 +239,7 @@ export function TeamTab({
         computePokemonStats(a, eliteTier, shinyDexMult).power
       );
     });
-  }, [state.collection, filter, sortBy, eliteTier, shinyDexMult]);
+  }, [state.collection, filter, sortBy, eliteTier, shinyDexMult, actionableEvoUids]);
 
   const readyEggs = (state.daycare?.eggs ?? []).filter((e) => e.steps >= e.stepsRequired).length;
 
@@ -1195,7 +1197,7 @@ export function TeamTab({
             const inParty = partySet.has(mon.uid);
             const inDaycare = daycareSet.has(mon.uid);
             const isPinned = pinnedSet.has(mon.uid);
-            const canEvolve = Boolean(POKEDEX[mon.speciesId]?.evolvesTo.some((e) => mon.level >= e.level));
+            const canEvolve = actionableEvoUids.has(mon.uid);
             const selected = selectedMon?.uid === mon.uid;
             return (
               <button

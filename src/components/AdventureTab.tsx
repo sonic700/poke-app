@@ -9,7 +9,7 @@ import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
 import { LEGENDARY_RAIDS } from '../data/raids';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
-import { getClaimableLeagueShinyEggRegions } from '../engine/actions';
+import { getActionableEvolutionUids, getClaimableLeagueShinyEggRegions } from '../engine/actions';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
 import {
   getCelebrityActivePortrait,
@@ -218,10 +218,7 @@ export function AdventureTab({
   const moon = getMoonPhaseState();
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
   const farmRates = estimateFarmingRates(state);
-  const readyEvoCount = state.collection.filter((p) => {
-    const evos = POKEDEX[p.speciesId]?.evolvesTo;
-    return Boolean(evos && evos.some((e) => p.level >= e.level));
-  }).length;
+  const readyEvoCount = getActionableEvolutionUids(state).size;
   const enemyAbility = enemy
     ? getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId, enemy.formId)
     : null;

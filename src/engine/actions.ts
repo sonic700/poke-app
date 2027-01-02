@@ -961,6 +961,55 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
     }
   }
 
+  // Pass 3: unlocked, non-Mega, non-daycare, non-party pre-evos whose ENTIRE branched family
+  // terminal descendants are already registered in Pokédex and at least one descendant is owned.
+  changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < nextCollection.length; i += 1) {
+      const donor = nextCollection[i];
+      if (
+        daycareSet.has(donor.uid) ||
+        donor.locked ||
+        donor.megaId ||
+        nextParty.includes(donor.uid)
+      ) {
+        continue;
+      }
+      const sp = POKEDEX[donor.speciesId];
+      if (!sp || !sp.evolvesTo || sp.evolvesTo.length <= 1) continue;
+      const terminalIds = getTerminalDescendantIds(donor.speciesId);
+      if (terminalIds.length === 0) continue;
+      const allTerminalsCaught = terminalIds.every((id) => Boolean(state.pokedex[id]?.caught));
+      if (!allTerminalsCaught) continue;
+
+      const descIds = getAllReachableDescendantIds(donor.speciesId);
+      const targetCandidates = nextCollection.filter(
+        (m) =>
+          m.uid !== donor.uid &&
+          !m.megaId &&
+          !daycareSet.has(m.uid) &&
+          descIds.includes(m.speciesId)
+      );
+      if (targetCandidates.length === 0) continue;
+      targetCandidates.sort((a, b) => rankPrimary(a, b));
+      const primary = targetCandidates[0];
+      const res = mergePokemonIntoPrimary(primary, donor, nextHeldItems);
+      nextHeldItems = res.heldItems;
+      gainedDust += res.overflowDust;
+      mergedCount += 1;
+      nextCollection = nextCollection
+        .filter((m) => m.uid !== donor.uid)
+        .map((m) => (m.uid === primary.uid ? res.merged : m));
+      const rm = remapUidAfterMerge(nextParty, nextPinned, nextBuddy, donor.uid, primary.uid);
+      nextParty = rm.partyUids;
+      nextPinned = rm.pinnedPartyUids;
+      nextBuddy = rm.buddyUid;
+      changed = true;
+      break;
+    }
+  }
+
   if (mergedCount === 0) return state;
   return {
     ...state,
@@ -976,6 +1025,70 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
       `🧹 已合并整理 ${mergedCount} 只重复/低阶重复宝可梦（升星保留闪光与最高等级${gainedDust > 0 ? `，溢出转化为 ${gainedDust} 星尘` : ''}）！`
     ),
   };
+}
+
+export function getAllReachableDescendantIds(speciesId: number): number[] {
+  const visited = new Set<number>([speciesId]);
+  const out: number[] = [];
+  const queue: Array<{ id: number; depth: number }> = [{ id: speciesId, depth: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.depth >= 4) continue;
+    const sp = POKEDEX[cur.id];
+    if (!sp?.evolvesTo) continue;
+    for (const evo of sp.evolvesTo) {
+      if (visited.has(evo.to) || !POKEDEX[evo.to]) continue;
+      visited.add(evo.to);
+      out.push(evo.to);
+      queue.push({ id: evo.to, depth: cur.depth + 1 });
+    }
+  }
+  return out;
+}
+
+export function getTerminalDescendantIds(speciesId: number): number[] {
+  const desc = getAllReachableDescendantIds(speciesId);
+  return desc.filter((id) => (POKEDEX[id]?.evolvesTo?.length ?? 0) === 0);
+}
+
+/**
+ * Returns UIDs that genuinely deserve a "可进化" prompt badge:
+ * - Excludes locked mons and Daycare-reserved mons.
+ * - Branched lines only prompt if at least one ready branch is NOT yet in Pokédex.
+ * - Linear lines prompt if a reachable descendant isn't registered yet, OR a terminal
+ *   descendant isn't owned in the collection yet, OR the mon is in the active party.
+ */
+export function getActionableEvolutionUids(state: GameState): Set<string> {
+  const out = new Set<string>();
+  const daycareSet = getDaycareReservedUids(state);
+  const partySet = new Set(state.partyUids);
+  const ownedSpecies = new Set(state.collection.map((p) => p.speciesId));
+
+  for (const mon of state.collection) {
+    if (mon.locked || daycareSet.has(mon.uid)) continue;
+    const sp = POKEDEX[mon.speciesId];
+    if (!sp?.evolvesTo || sp.evolvesTo.length === 0) continue;
+    const readyEvos = sp.evolvesTo.filter((e) => mon.level >= e.level);
+    if (readyEvos.length === 0) continue;
+
+    if (sp.evolvesTo.length > 1) {
+      // Branched evolution: only prompt when at least one ready branch is missing from Pokédex
+      if (readyEvos.some((e) => !state.pokedex[e.to]?.caught)) {
+        out.add(mon.uid);
+      }
+      continue;
+    }
+
+    // Linear evolution
+    const reachable = getAllReachableDescendantIds(mon.speciesId);
+    const terminals = getTerminalDescendantIds(mon.speciesId);
+    const hasUncaughtDescendant = reachable.some((id) => !state.pokedex[id]?.caught);
+    const hasUnownedTerminal = terminals.some((id) => !ownedSpecies.has(id));
+    if (hasUncaughtDescendant || hasUnownedTerminal || partySet.has(mon.uid)) {
+      out.add(mon.uid);
+    }
+  }
+  return out;
 }
 
 export function countConsolidatableDuplicates(state: GameState): number {

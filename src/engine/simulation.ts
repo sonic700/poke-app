@@ -557,6 +557,64 @@ export function findLinearEvolutionFamilyTargetIndex(
   return bestIdx;
 }
 
+export function findCompletedBranchedFamilyTargetIndex(
+  collection: OwnedPokemon[],
+  speciesId: number,
+  pokedex: GameState['pokedex'],
+  partyUids: string[] = []
+): number {
+  const sp = POKEDEX[speciesId];
+  if (!sp?.evolvesTo || sp.evolvesTo.length <= 1) return -1;
+
+  // BFS all reachable descendants up to 3 hops
+  const visited = new Set<number>([speciesId]);
+  const descDepth = new Map<number, number>();
+  const queue: Array<{ id: number; depth: number }> = [{ id: speciesId, depth: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.depth >= 3) continue;
+    const node = POKEDEX[cur.id];
+    if (!node?.evolvesTo) continue;
+    for (const evo of node.evolvesTo) {
+      if (visited.has(evo.to) || !POKEDEX[evo.to]) continue;
+      visited.add(evo.to);
+      descDepth.set(evo.to, cur.depth + 1);
+      queue.push({ id: evo.to, depth: cur.depth + 1 });
+    }
+  }
+  if (descDepth.size === 0) return -1;
+
+  // Only fold if EVERY terminal descendant is already caught in Pokédex
+  for (const id of descDepth.keys()) {
+    if ((POKEDEX[id]?.evolvesTo?.length ?? 0) === 0 && !pokedex[id]?.caught) {
+      return -1;
+    }
+  }
+
+  const partySet = new Set(partyUids);
+  let bestIdx = -1;
+  let bestParty = -1;
+  let bestLv = -1;
+  let bestStars = -1;
+  for (let i = 0; i < collection.length; i += 1) {
+    const mon = collection[i];
+    if (isLegendaryMegaId(mon.megaId)) continue;
+    if (!descDepth.has(mon.speciesId)) continue;
+    const inParty = partySet.has(mon.uid) ? 1 : 0;
+    if (
+      inParty > bestParty ||
+      (inParty === bestParty && mon.level > bestLv) ||
+      (inParty === bestParty && mon.level === bestLv && mon.stars > bestStars)
+    ) {
+      bestIdx = i;
+      bestParty = inParty;
+      bestLv = mon.level;
+      bestStars = mon.stars;
+    }
+  }
+  return bestIdx;
+}
+
 export function registerCapture(
   state: GameState,
   enemy: EnemyUnit,
@@ -579,15 +637,23 @@ export function registerCapture(
   // Legendary Mega / Primal bosses (e.g. Mega Mewtwo X/Y, Primal Groudon/Kyogre) are independent box instances!
   // Base Mewtwo, Mega Mewtwo X, and Mega Mewtwo Y coexist separately with their own Nature/IV/EV/stars.
   const enemyIsLegMega = isLegendaryMegaId(enemy.megaId);
+  const linearIdx = findLinearEvolutionFamilyTargetIndex(
+    state.collection,
+    enemy.speciesId,
+    state.partyUids
+  );
   const existingIdx = enemyIsLegMega
     ? state.collection.findIndex(
         (p) => p.speciesId === enemy.speciesId && p.megaId === enemy.megaId
       )
-    : findLinearEvolutionFamilyTargetIndex(
-        state.collection,
-        enemy.speciesId,
-        state.partyUids
-      );
+    : linearIdx >= 0
+      ? linearIdx
+      : findCompletedBranchedFamilyTargetIndex(
+          state.collection,
+          enemy.speciesId,
+          state.pokedex,
+          state.partyUids
+        );
   let nextCollection = [...state.collection];
   let nextParty = [...state.partyUids];
   const nextTradeCopies = { ...(state.tradeCopies ?? {}) };
