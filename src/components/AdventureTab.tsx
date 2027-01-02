@@ -19,7 +19,6 @@ import {
   getCelebrityActivePortrait,
 } from '../engine/celebrities';
 import { getTodayDateKey } from '../engine/missions';
-import { getMoonPhaseState } from '../engine/moonCycle';
 import {
   getActiveRoamingEncounter,
   getBuddyKoThreshold,
@@ -246,8 +245,7 @@ export function AdventureTab({
   const nextGymWinRate = nextGymSimMemo?.winRate ?? null;
   const nextGymCoachText = nextGymSimMemo?.coachText ?? null;
   const berryLabel = getActiveBerryLabel(state);
-  const moon = getMoonPhaseState();
-  const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
+  const shinyPct = (computeShinyChance(state, state.activeRegionId) * 100).toFixed(2);
   const farmRates = estimateFarmingRates(state);
   const readyEvoCount = getActionableEvolutionUids(state).size;
   const enemyAbility = enemy
@@ -365,7 +363,7 @@ export function AdventureTab({
   const dexEntries = Object.values(state.pokedex);
   const totalDexCount = dexEntries.filter((e) => e.caught).length;
   const shinyDexCount = dexEntries.filter((e) => e.shinyCaught).length;
-  const supremeCount = state.collection.filter((m) => (m.supremeRank ?? 0) > 0).length;
+  const gemRankedCount = state.collection.filter((m) => (m.gemRank ?? 0) > 0).length;
 
   return (
     <div className="flex flex-col gap-1.5 p-2.5 pb-3">
@@ -429,16 +427,6 @@ export function AdventureTab({
         >
           <span style={{ color: weatherMeta.color }} className="font-bold">
             {weatherMeta.icon} {weatherMeta.name}·剩{weatherMinLeft}分
-          </span>
-          <span
-            title={moon.bonusText}
-            className={`px-1 py-[0.5px] rounded border font-bold ${
-              moon.shinyMult > 1
-                ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                : 'bg-white/5 border-white/10 text-slate-300'
-            }`}
-          >
-            {moon.icon} {moon.phaseName}{moon.shinyMult > 1 ? '·✨×1.5' : ''}
           </span>
           <span
             className={`px-1 py-[0.5px] rounded border font-bold ${
@@ -1477,9 +1465,9 @@ export function AdventureTab({
               onClick={() => onOpenEndgameTarget?.('team')}
               className="rounded-xl px-2 py-1.5 bg-black/35 border border-cyan-400/30 hover:border-cyan-300/60 text-left flex flex-col gap-0.5 active:scale-[0.98] transition"
             >
-              <span className="text-[9.5px] font-bold text-slate-300 truncate">💠 至尊 Lv.100</span>
+              <span className="text-[9.5px] font-bold text-slate-300 truncate">💎 宝石升阶</span>
               <span className="text-[10px] font-black text-cyan-200 tabular-nums truncate">
-                {supremeCount}只已突破 ({state.supremeGems}💠)
+                {gemRankedCount}只已升阶 ({state.supremeGems}💠)
               </span>
             </button>
           </div>

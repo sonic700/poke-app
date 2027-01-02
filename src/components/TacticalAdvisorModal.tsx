@@ -15,7 +15,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { HELD_ITEMS } from '../data/heldItems';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import {
@@ -737,20 +736,11 @@ export function TacticalAdvisorModal({
                             </div>
                           );
                         }
-                        const held = mon.heldItem ? HELD_ITEMS[mon.heldItem] : null;
                         return (
                           <div
                             key={mon.uid}
                             className="relative rounded-xl border border-white/12 bg-slate-950/65 p-1 flex flex-col items-center min-w-0"
                           >
-                            {held && (
-                              <span
-                                title={held.name}
-                                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-900 border border-amber-400/50 text-[9px] flex items-center justify-center leading-none z-10"
-                              >
-                                {held.icon}
-                              </span>
-                            )}
                             <PokemonSprite
                               speciesId={mon.speciesId}
                               megaId={mon.megaId}

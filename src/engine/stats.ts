@@ -238,7 +238,7 @@ export function computeTasteMult(p: OwnedPokemon, statIdx: 1 | 2 | 3 | 4 | 5): n
 export function computePokemonStats(
   p: OwnedPokemon,
   _eliteTier = 0,
-  shinyDexMult = 1,
+  _shinyDexMult = 1,
   arceusBonusPct = 0
 ): ComputedPokemonStats {
   const sp = POKEDEX[p.speciesId] ?? POKEDEX[25];
@@ -252,10 +252,8 @@ export function computePokemonStats(
   const rank = Math.max(0, Math.min(5, Math.floor(p.gemRank ?? 0)));
   const rankMult = Math.pow(1.15, rank);
   const shinyIndividualMult = p.shiny ? 1.1 : 1.0;
-  const shinyAuraMult = Math.max(1, shinyDexMult);
   const T =
     shinyIndividualMult *
-    shinyAuraMult *
     (1 + Math.max(0, Math.min(0.2, arceusBonusPct))) *
     rankMult;
 
@@ -417,14 +415,14 @@ export interface PokedexMilestoneInfo {
 }
 
 const POKEDEX_MILESTONE_DEFS: ReadonlyArray<Omit<PokedexMilestoneTier, 'unlocked'>> = [
-  { count: 25, label: '初识图鉴', rewardDesc: '金币/经验+5% · 捕获+2%', coinExpBonus: 0.05, catchBonusPct: 2, shinyMult: 1.0 },
-  { count: 60, label: '探索先锋', rewardDesc: '金币/经验+10% · 捕获+4% · 闪光×1.05', coinExpBonus: 0.1, catchBonusPct: 4, shinyMult: 1.05 },
-  { count: 120, label: '图鉴学者', rewardDesc: '金币/经验+18% · 捕获+6% · 闪光×1.15', coinExpBonus: 0.18, catchBonusPct: 6, shinyMult: 1.15 },
-  { count: 200, label: '生态专家', rewardDesc: '金币/经验+25% · 捕获+8% · 闪光×1.25', coinExpBonus: 0.25, catchBonusPct: 8, shinyMult: 1.25 },
-  { count: 320, label: '地区博士', rewardDesc: '金币/经验+35% · 捕获+10% · 闪光×1.4', coinExpBonus: 0.35, catchBonusPct: 10, shinyMult: 1.4 },
-  { count: 450, label: '✨闪耀护符', rewardDesc: '闪耀护符激活！金币/经验+45% · 捕获+12% · 闪光×1.6', coinExpBonus: 0.45, catchBonusPct: 12, shinyMult: 1.6 },
-  { count: 600, label: '大师学者', rewardDesc: '金币/经验+55% · 捕获+15% · 闪光×1.75', coinExpBonus: 0.55, catchBonusPct: 15, shinyMult: 1.75 },
-  { count: 721, label: '全国制霸', rewardDesc: '全国图鉴圆满！金币/经验+70% · 捕获+18% · 闪光×1.8', coinExpBonus: 0.7, catchBonusPct: 18, shinyMult: 1.8 },
+  { count: 25, label: '初识图鉴', rewardDesc: '挂机金币/经验+5%', coinExpBonus: 0.05, catchBonusPct: 2, shinyMult: 1.0 },
+  { count: 60, label: '探索先锋', rewardDesc: '挂机金币/经验+10%', coinExpBonus: 0.1, catchBonusPct: 4, shinyMult: 1.05 },
+  { count: 120, label: '图鉴学者', rewardDesc: '挂机金币/经验+18%', coinExpBonus: 0.18, catchBonusPct: 6, shinyMult: 1.15 },
+  { count: 200, label: '生态专家', rewardDesc: '挂机金币/经验+25%', coinExpBonus: 0.25, catchBonusPct: 8, shinyMult: 1.25 },
+  { count: 320, label: '地区博士', rewardDesc: '挂机金币/经验+35%', coinExpBonus: 0.35, catchBonusPct: 10, shinyMult: 1.4 },
+  { count: 450, label: '图鉴达人', rewardDesc: '挂机金币/经验+45%', coinExpBonus: 0.45, catchBonusPct: 12, shinyMult: 1.6 },
+  { count: 600, label: '大师学者', rewardDesc: '挂机金币/经验+55%', coinExpBonus: 0.55, catchBonusPct: 15, shinyMult: 1.75 },
+  { count: 721, label: '全国制霸', rewardDesc: '全国图鉴圆满！挂机金币/经验+70%', coinExpBonus: 0.7, catchBonusPct: 18, shinyMult: 1.8 },
 ];
 
 export function getPokedexMilestoneBonus(state: GameState): PokedexMilestoneInfo {

@@ -161,7 +161,11 @@ export function tickCandyFactory(
   }
 
   const cap = getCandyStorageCap(cf.storageLevel);
-  const intervalMs = getCandyProductionIntervalMs(cf.speedLevel);
+  const shinySpeedMult = getShinyDexBonus(state).statMult;
+  const intervalMs = Math.max(
+    15_000,
+    Math.round(getCandyProductionIntervalMs(cf.speedLevel) / shinySpeedMult)
+  );
 
   let { rareCandies, expCandies, progressMs, totalProduced } = cf;
   let stock = rareCandies + expCandies;

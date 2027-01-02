@@ -456,51 +456,33 @@ export function ShopDexTab({
       {/* ===== REGIONAL POKEDEX ===== */}
       {sub === 'dex' && (
         <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
-          {/* Pokedex Milestone & Shiny Charm Card */}
-          <div
-            className={`rounded-2xl p-2.5 border flex flex-col gap-2 ${
-              dexMilestone.hasShinyCharm
-                ? 'bg-gradient-to-br from-amber-500/18 via-purple-500/14 to-slate-950/80 border-amber-300/65 shadow-[0_0_18px_rgba(251,191,36,0.22)]'
-                : 'bg-gradient-to-br from-sky-500/12 via-slate-900/80 to-purple-500/12 border-sky-400/35'
-            }`}
-          >
+          {/* Pokedex Milestone Card */}
+          <div className="rounded-2xl p-2.5 border flex flex-col gap-2 bg-gradient-to-br from-sky-500/12 via-slate-900/80 to-purple-500/12 border-sky-400/35">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-black text-amber-100 truncate">
-                  📖 图鉴里程碑 & ✨ 闪耀护符
+                  📖 图鉴收集里程碑
                 </div>
                 <div className="text-[9.5px] font-bold text-slate-300 tabular-nums mt-0.5">
                   当前：{dexMilestone.currentTierLabel}（{dexMilestone.caught}
                   {dexMilestone.nextThreshold ? `/${dexMilestone.nextThreshold}` : ' · 已全满'}）
                 </div>
               </div>
-              {dexMilestone.hasShinyCharm && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300 text-[9px] font-black text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.45)] animate-pulse shrink-0 whitespace-nowrap">
-                  ✨ 闪耀护符已激活
-                </span>
-              )}
             </div>
 
             <div className="h-2 rounded-full bg-black/55 border border-white/10 overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  dexMilestone.hasShinyCharm
-                    ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-400'
-                    : 'bg-gradient-to-r from-sky-400 to-amber-300'
-                }`}
+                className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-sky-400 to-amber-300"
                 style={{ width: `${dexMilestonePct}%` }}
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1 text-[9px] font-bold tabular-nums">
-              <div className="rounded-lg bg-black/35 border border-white/8 px-1.5 py-1 text-center text-emerald-200">
-                捕获 +{dexMilestone.catchBonusPct}%
-              </div>
+            <div className="grid grid-cols-2 gap-1 text-[9px] font-bold tabular-nums">
               <div className="rounded-lg bg-black/35 border border-white/8 px-1.5 py-1 text-center text-amber-200">
-                金/经 ×{dexMilestone.coinExpMult.toFixed(2)}
+                挂机金/经 ×{dexMilestone.coinExpMult.toFixed(2)}
               </div>
               <div className="rounded-lg bg-black/35 border border-white/8 px-1.5 py-1 text-center text-fuchsia-200">
-                闪光 ×{dexMilestone.shinyMult.toFixed(2)}
+                单地区全图鉴：该地区闪光 ×2
               </div>
             </div>
 

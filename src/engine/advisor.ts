@@ -1248,14 +1248,6 @@ export function findOptimalPartyForTarget(
     }
   }
 
-  const unequippedTotal = Object.values(state.heldItems ?? {}).reduce(
-    (sum, cnt) => sum + Math.max(0, cnt ?? 0),
-    0
-  );
-  if (unequippedTotal > 0 && currentParty.some((p) => !p.heldItem)) {
-    diagnoses.push('背包还有未装备的携带道具，点击「一键配装」可立即强化主力');
-  }
-
   const partyHasMega = currentParty.some((p) => Boolean(p.megaId));
   if (!partyHasMega && (state.ownedMegaStones ?? []).length > 0) {
     const partySpecies = new Set(currentParty.map((p) => p.speciesId));

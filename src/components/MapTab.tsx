@@ -150,7 +150,7 @@ export function MapTab({
               🔒 地区锁宠模式
             </span>
             <span className="px-1.5 py-[1px] rounded-full bg-amber-400/20 border border-amber-300/50 text-[8.5px] font-black text-amber-200 whitespace-nowrap">
-              +30% 金币 · +25% 闪光率
+              +30% 金币收益
             </span>
           </div>
           <div className="mt-1 text-[9.5px] text-slate-300 leading-snug">

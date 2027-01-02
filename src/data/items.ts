@@ -20,7 +20,7 @@ export const BALLS: Record<BallId, BallDef> = {
     multiplier: 1.0,
     topColor: '#ef4444',
     accentColor: '#ffffff',
-    desc: '自动投掷，搭配树果与捕获护符提升捕获率。',
+    desc: '免费无限自动投掷，搭配树果可提升捕获率。',
   },
   great: {
     id: 'great',
@@ -231,12 +231,12 @@ export const WEATHER_META: Record<
   WeatherType,
   { name: string; icon: string; color: string; bonusDesc: string }
 > = {
-  clear: { name: '晴朗', icon: '☀️', color: '#fbbf24', bonusDesc: '火/草属性招式伤害 +10%' },
-  rain: { name: '雨天', icon: '🌧️', color: '#60a5fa', bonusDesc: '水属性伤害 +15% · 解锁雨天限定怪与 Mega 战' },
-  thunderstorm: { name: '雷暴', icon: '⛈️', color: '#facc15', bonusDesc: '电属性伤害 +15% · 雷系稀有宠与电龙 Mega 现身' },
-  gale: { name: '强风', icon: '🌪️', color: '#34d399', bonusDesc: '飞行/龙属性伤害 +15% · 大比鸟/暴飞龙 Mega 现身' },
-  blizzard: { name: '暴雪', icon: '❄️', color: '#67e8f9', bonusDesc: '冰属性伤害 +15% · 暴雪王 Mega 与冰系稀有宠现身' },
-  sandstorm: { name: '沙暴', icon: '🏜️', color: '#d6b47e', bonusDesc: '岩石/地面/钢伤害 +15% · 班基拉斯/烈咬陆鲨 Mega 现身' },
+  clear: { name: '晴朗', icon: '☀️', color: '#fbbf24', bonusDesc: '火属性伤害 +10% · 水属性 -10%' },
+  rain: { name: '雨天', icon: '🌧️', color: '#60a5fa', bonusDesc: '水属性伤害 +10% · 火属性 -10% · 解锁雨天限定怪与 Mega 战' },
+  thunderstorm: { name: '雷暴', icon: '⛈️', color: '#facc15', bonusDesc: '电/水属性伤害 +10% · 雷系稀有宠与电龙 Mega 现身' },
+  gale: { name: '强风', icon: '🌪️', color: '#34d399', bonusDesc: '飞行/龙属性伤害 +10% · 大比鸟/暴飞龙 Mega 现身' },
+  blizzard: { name: '暴雪', icon: '❄️', color: '#67e8f9', bonusDesc: '冰属性伤害 +10% · 暴雪王 Mega 与冰系稀有宠现身' },
+  sandstorm: { name: '沙暴', icon: '🏜️', color: '#d6b47e', bonusDesc: '岩石/地面/钢伤害 +10% · 班基拉斯/烈咬陆鲨 Mega 现身' },
 };
 
 export const ALL_WEATHERS: WeatherType[] = [

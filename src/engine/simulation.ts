@@ -148,10 +148,10 @@ export function getHuntingChainBonus(chain: number): {
   minPerfectIvs: number;
   tierLabel: string;
 } {
-  if (chain >= 100) return { shinyMult: 6, minPerfectIvs: 5, tierLabel: '✨×6 · 保底5V' };
-  if (chain >= 50) return { shinyMult: 4, minPerfectIvs: 4, tierLabel: '✨×4 · 保底4V' };
-  if (chain >= 25) return { shinyMult: 2.5, minPerfectIvs: 3, tierLabel: '✨×2.5 · 保底3V' };
-  if (chain >= 10) return { shinyMult: 1.5, minPerfectIvs: 2, tierLabel: '✨×1.5 · 保底2V' };
+  if (chain >= 100) return { shinyMult: 6, minPerfectIvs: 5, tierLabel: '✨×6 满连锁' };
+  if (chain >= 50) return { shinyMult: 4, minPerfectIvs: 4, tierLabel: '✨×4 极高连锁' };
+  if (chain >= 25) return { shinyMult: 2.5, minPerfectIvs: 3, tierLabel: '✨×2.5 高连锁' };
+  if (chain >= 10) return { shinyMult: 1.5, minPerfectIvs: 2, tierLabel: '✨×1.5 连锁中' };
   return { shinyMult: 1, minPerfectIvs: 0, tierLabel: '连锁预热中' };
 }
 

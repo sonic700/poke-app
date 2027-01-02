@@ -35,7 +35,7 @@ export function EliteTiersPanel({ state, onStartEliteChallenge }: EliteTiersPane
             🔒 通关卡洛斯联盟后开启二周目精英阶梯
           </div>
           <div className="mt-0.5 text-[9.5px] text-slate-300 leading-snug">
-            可提前预览全部 5 阶 15 场巅峰首领战及永久账号加成。每制霸 1 阶，全队战力 +8% · 金币 +20% · 闪光率 +15%！
+            可提前预览全部 5 阶 15 场巅峰首领战及奖励。每制霸 1 阶，挂机金币收益 +20%，并解锁首通宝石与必闪蛋奖励（不影响战斗数值）。
           </div>
         </div>
       )}
@@ -51,23 +51,17 @@ export function EliteTiersPanel({ state, onStartEliteChallenge }: EliteTiersPane
             已通关 {bonuses.tier}/5 阶
           </span>
         </div>
-        <div className="grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-xl bg-black/35 border border-emerald-400/25 py-1.5 px-1">
-            <div className="text-[8.5px] text-slate-400">全队战力</div>
-            <div className="text-xs font-black text-emerald-300 tabular-nums">
-              +{Math.round((bonuses.statMult - 1) * 100)}%
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-1.5 text-center">
           <div className="rounded-xl bg-black/35 border border-amber-400/25 py-1.5 px-1">
-            <div className="text-[8.5px] text-slate-400">金币获取</div>
+            <div className="text-[8.5px] text-slate-400">挂机金币获取</div>
             <div className="text-xs font-black text-amber-300 tabular-nums">
               +{Math.round((bonuses.coinMult - 1) * 100)}%
             </div>
           </div>
           <div className="rounded-xl bg-black/35 border border-fuchsia-400/25 py-1.5 px-1">
-            <div className="text-[8.5px] text-slate-400">闪光几率</div>
-            <div className="text-xs font-black text-fuchsia-300 tabular-nums">
-              +{Math.round((bonuses.shinyMult - 1) * 100)}%
+            <div className="text-[8.5px] text-slate-400">首通收藏奖励</div>
+            <div className="text-[11px] font-black text-fuchsia-200 tabular-nums">
+              {bonuses.tier}/5 阶 · 必闪蛋/宝石
             </div>
           </div>
         </div>

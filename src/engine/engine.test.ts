@@ -691,9 +691,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     s = completeEliteChallenge(s, 'elite_t1_2', 2100);
     s = completeEliteChallenge(s, 'elite_t1_3', 2200);
     expect(s.elite.highestTierCleared).toBe(1);
-    expect(getEliteBonuses(s).statMult).toBeCloseTo(1.05);
+    expect(getEliteBonuses(s).statMult).toBe(1);
     expect(getEliteBonuses(s).coinMult).toBeCloseTo(1.2);
-    expect(getEliteBonuses(s).shinyMult).toBeCloseTo(1.15);
+    expect(getEliteBonuses(s).shinyMult).toBe(1);
   });
 
   it('supports Underground Mining grid, pickaxe/hammer digging, layer advance, and fossil revival', () => {
@@ -2749,9 +2749,10 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
     };
     const maxedChar = { ...baseChar, shiny: true, stars: 10, gemRank: 5, supremeRank: 5 };
+    // Pure PokéCatch formula: shiny (1.1x) * gemRank 5 (1.15^5 ≈ 2.011x) ≈ 2.212x (no elite/shinyDex inflation)
     const ratio = computePokemonStats(maxedChar, 5, 1.2).maxHp / computePokemonStats(baseChar, 0, 1.0).maxHp;
-    expect(ratio).toBeGreaterThan(2.4);
-    expect(ratio).toBeLessThan(2.7);
+    expect(ratio).toBeGreaterThan(2.15);
+    expect(ratio).toBeLessThan(2.28);
   });
 
   it('recommends form-aware Nature/EV builds (Mega Mewtwo X vs Y) and 1-tap applies vitamins', () => {
@@ -3740,12 +3741,33 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(atCapRecs.trainTop.length).toBeGreaterThan(0);
     expect(atCapRecs.trainTop.some((r) => r.actionKind === 'gem_rank' && (r.targetGemRank ?? 0) > (r.currentGemRank ?? 0))).toBe(true);
 
-    // 3. Shiny individual +10% MUST stack multiplicatively on top of Shiny Dex aura (e.g. 1.14)
+    // 3. Authentic PokéCatch stats: neither eliteTier nor shinyDexMult inflates combat stats;
+    //    individual Shiny +10% ALWAYS applies cleanly; Shiny Dex speeds up Candy Factory instead!
     const normalMon = makeMon('st_n', 9, 70, 2, false);
     const shinyMon = makeMon('st_s', 9, 70, 2, true);
-    const normalSt = computePokemonStats(normalMon, 0, 1.14);
-    const shinySt = computePokemonStats(shinyMon, 0, 1.14);
-    expect(shinySt.power).toBeGreaterThan(normalSt.power * 1.08);
-    expect(shinySt.power).toBeLessThan(normalSt.power * 1.13);
+    const normalBase = computePokemonStats(normalMon, 0, 1.0);
+    const normalWithAura = computePokemonStats(normalMon, 5, 1.2);
+    expect(normalWithAura.power).toBe(normalBase.power);
+    expect(normalWithAura.maxHp).toBe(normalBase.maxHp);
+    const shinySt = computePokemonStats(shinyMon, 5, 1.2);
+    expect(shinySt.power).toBeGreaterThan(normalWithAura.power * 1.08);
+    expect(shinySt.power).toBeLessThan(normalWithAura.power * 1.13);
+
+    const noShinyFactory = tickCandyFactory(
+      { ...base, pokedex: {}, candyFactory: { speedLevel: 0, storageLevel: 0, rareCandies: 0, expCandies: 0, progressMs: 0, totalProduced: 0 } },
+      85_000,
+      () => 0.99
+    );
+    const richShinyDex: typeof base.pokedex = {};
+    for (let id = 1; id <= 45; id += 1) {
+      richShinyDex[id] = { seen: true, caught: true, shinyCaught: true, count: 1 };
+    }
+    const fastShinyFactory = tickCandyFactory(
+      { ...base, pokedex: richShinyDex, candyFactory: { speedLevel: 0, storageLevel: 0, rareCandies: 0, expCandies: 0, progressMs: 0, totalProduced: 0 } },
+      85_000,
+      () => 0.99
+    );
+    expect(noShinyFactory.candyFactory.expCandies).toBe(0);
+    expect(fastShinyFactory.candyFactory.expCandies).toBeGreaterThanOrEqual(1);
   });
 });

@@ -63,9 +63,9 @@ export function getEliteBonuses(state: GameState): {
   const tier = Math.min(5, Math.max(0, state.elite?.highestTierCleared ?? 0));
   return {
     tier,
-    statMult: 1 + tier * 0.05,
+    statMult: 1,
     coinMult: 1 + tier * 0.2,
-    shinyMult: 1 + tier * 0.15,
+    shinyMult: 1,
   };
 }
 

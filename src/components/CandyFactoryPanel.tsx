@@ -81,7 +81,10 @@ export function CandyFactoryPanel({
     totalProduced: 0,
   };
 
-  const intervalMs = getCandyProductionIntervalMs(cf.speedLevel);
+  const intervalMs = Math.max(
+    15_000,
+    Math.round(getCandyProductionIntervalMs(cf.speedLevel) / shinyBonus.statMult)
+  );
   const storageCap = getCandyStorageCap(cf.storageLevel);
   const candiesPerHour = (3_600_000 / intervalMs) * 1.12;
   const storageHours = storageCap / candiesPerHour;
@@ -321,17 +324,17 @@ export function CandyFactoryPanel({
 
       {factoryTab === 'idle' && (
         <>
-      {/* 1. 闪光图鉴全局光环 */}
+      {/* 1. 闪光图鉴收藏进度（加速糖果工坊，不影响战斗数值） */}
       <section className="poke-card-active rounded-2xl p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
             <h3 className="text-[13px] font-black text-amber-200 truncate">
-              ✨ 闪光图鉴全局光环
+              ✨ 闪光图鉴收藏进度
             </h3>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-[11px] font-black text-amber-200 tabular-nums shrink-0">
-            全队战力 +{shinyBonus.bonusPct}%
+            糖果产速 +{shinyBonus.bonusPct}%
           </span>
         </div>
 
@@ -342,7 +345,7 @@ export function CandyFactoryPanel({
           <span className="text-slate-400 tabular-nums">
             {shinyBonus.nextTarget !== null
               ? `距下一阶 ${shinyBonus.shinyCount}/${shinyBonus.nextTarget}`
-              : '已达最高阶光环！'}
+              : '已达最高阶收藏！'}
           </span>
         </div>
 
