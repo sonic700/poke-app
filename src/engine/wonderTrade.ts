@@ -142,7 +142,7 @@ export function canWonderTradePokemon(
   } else if ((state.tradeCopies?.[mon.speciesId] ?? 0) < 1) {
     return {
       ok: false,
-      reason: '该宝可梦暂无普通多余体（★10满星后重复捕获自动存1只，绝不扣本体星级）',
+      reason: '该宝可梦暂无普通多余体（重复捕获同种即可自动存1只，绝不消耗本体）',
     };
   }
   return { ok: true };
@@ -166,7 +166,7 @@ export function canWonderTradeSpecies(
   } else if ((state.tradeCopies?.[speciesId] ?? 0) < 1) {
     return {
       ok: false,
-      reason: '该宝可梦暂无普通多余体（★10满星后重复捕获自动存1只，绝不扣本体星级）',
+      reason: '该宝可梦暂无普通多余体（重复捕获同种即可自动存1只，绝不消耗本体）',
     };
   }
   return { ok: true };
@@ -295,12 +295,10 @@ function executeWonderTradeCore(
   if (existingIdx >= 0) {
     const existing = nextCollection[existingIdx];
     if (!receivedSp.isLegendary && !receivedSp.isMythical) {
-      if (existing.stars >= 10) {
-        nextTradeCopies[receivedSpeciesId] = Math.min(
-          NORMAL_TRADE_COPY_CAP,
-          (nextTradeCopies[receivedSpeciesId] ?? 0) + 1
-        );
-      }
+      nextTradeCopies[receivedSpeciesId] = Math.min(
+        NORMAL_TRADE_COPY_CAP,
+        (nextTradeCopies[receivedSpeciesId] ?? 0) + 1
+      );
       if (receivedShiny && existing.shiny) {
         nextTradeShinyCopies[receivedSpeciesId] = Math.min(
           SHINY_TRADE_COPY_CAP,
@@ -368,14 +366,13 @@ function executeWonderTradeCore(
   const nextHistory = [record, ...(state.wonderTradeHistory ?? [])].slice(0, 15);
   const tagText = [
     receivedShiny ? '✨闪光' : '',
-    wasNewDex ? '新图鉴' : wasFusion ? '融合升★' : '',
+    wasNewDex ? '新图鉴' : wasFusion ? '重复融合' : '',
   ]
     .filter(Boolean)
     .join('·');
   const logKind = receivedShiny ? 'shiny' : 'system';
   const spareLabel = useShinySpare ? '闪光多余体×1' : '多余体×1';
-  const ownedSent = state.collection.find((p) => p.speciesId === sentSpeciesId);
-  const keepNote = ownedSent ? `保留本体 ★${ownedSent.stars}` : '不扣本体星级';
+  const keepNote = '保留本体不消耗';
   const logText = `🌐 奇迹交换（来自${partner.region}·${partner.name}）：消耗【${sentSp.name}】${spareLabel}（${keepNote}），换回【${
     receivedShiny ? '✨' : ''
   }${receivedSp.name}】Lv.${receivedLevel}${tagText ? `（${tagText}）` : ''} +${bonusStardust}星尘！`;

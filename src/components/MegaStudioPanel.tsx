@@ -537,7 +537,7 @@ export function MegaStudioPanel({
                           <>
                             <span className="px-2 py-1 rounded-xl bg-emerald-500/18 border border-emerald-400/55 text-[9.5px] font-black text-emerald-200 flex items-center gap-1">
                               <Check className="w-3 h-3" />
-                              {`已收服（独立个体 · Lv.${ownedLegMega.level} ★${ownedLegMega.stars}）`}
+                              {`已收服（独立个体 · Lv.${ownedLegMega.level}${(ownedLegMega.gemRank ?? 0) > 0 ? ` R${ownedLegMega.gemRank}` : ''}）`}
                             </span>
                             <button
                               type="button"

@@ -471,7 +471,7 @@ export function safariAction(
 
     const tags = [
       enc.shiny ? '✨闪光' : '',
-      wasNewDex ? '新图鉴' : isFusion ? `融合升★+${bonusStardust}星尘` : '',
+      wasNewDex ? '新图鉴' : isFusion ? `重复融合+${bonusStardust}星尘` : '',
     ]
       .filter(Boolean)
       .join('·');

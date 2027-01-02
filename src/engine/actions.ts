@@ -1022,7 +1022,7 @@ export function consolidateDuplicatePokemon(state: GameState): GameState {
     logs: pushLog(
       state.logs,
       'evolve',
-      `🧹 已合并整理 ${mergedCount} 只重复/低阶重复宝可梦（升星保留闪光与最高等级${gainedDust > 0 ? `，溢出转化为 ${gainedDust} 星尘` : ''}）！`
+      `🧹 已合并整理 ${mergedCount} 只重复/低阶重复宝可梦（保留闪光与最高等级${gainedDust > 0 ? `，溢出转化为 ${gainedDust} 星尘` : ''}）！`
     ),
   };
 }
@@ -1146,7 +1146,7 @@ export function manualEvolvePokemon(state: GameState, uid: string, targetSpecies
       logs: pushLog(
         state.logs,
         'evolve',
-        `🌟 【${mon.shiny ? '✨' : ''}${sp.name}】进化为【${newSp.name}】并自动融合升星 → ★${res.merged.stars}${res.overflowDust > 0 ? `（+${res.overflowDust} 星尘）` : ''}！`
+        `🌟 【${mon.shiny ? '✨' : ''}${sp.name}】进化为【${newSp.name}】并自动融合（保留闪光与最高等级${res.overflowDust > 0 ? `，+${res.overflowDust} 星尘` : ''}）！`
       ),
     };
   }

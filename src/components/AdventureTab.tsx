@@ -1028,7 +1028,7 @@ export function AdventureTab({
                         ? battle.capturePhase.wasNewDex
                           ? '✨ 新图鉴捕获!'
                           : battle.capturePhase.wasFusion
-                            ? '★ 捕获升星!'
+                            ? '✓ 捕获融合!'
                             : '✓ 捕获成功!'
                         : '💨 挣脱逃跑!'}
                   </span>
@@ -1846,7 +1846,7 @@ export function AdventureTab({
                   {recentCatches.map((rec, i) => (
                     <div
                       key={`${rec.ts}_${rec.speciesId}_${i}`}
-                      title={`${POKEDEX[rec.speciesId]?.name ?? `#${rec.speciesId}`}${rec.shiny ? '（闪光）' : ''}${rec.wasNewDex ? ' · 新图鉴' : rec.wasFusion ? ' · 升星融合' : ''}`}
+                      title={`${POKEDEX[rec.speciesId]?.name ?? `#${rec.speciesId}`}${rec.shiny ? '（闪光）' : ''}${rec.wasNewDex ? ' · 新图鉴' : rec.wasFusion ? ' · 重复融合' : ''}`}
                       className={`relative p-1 rounded-lg border shrink-0 flex flex-col items-center ${
                         rec.shiny
                           ? 'bg-amber-400/18 border-amber-400/65'
@@ -1873,7 +1873,7 @@ export function AdventureTab({
                         </span>
                       ) : rec.wasFusion ? (
                         <span className="absolute -bottom-0.5 -right-0.5 text-[8px] text-amber-300 leading-none font-black">
-                          ★
+                          ✓
                         </span>
                       ) : null}
                     </div>

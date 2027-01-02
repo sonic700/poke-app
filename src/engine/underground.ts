@@ -783,7 +783,7 @@ export function reviveFossil(
   const speciesName = POKEDEX[def.speciesId]?.name ?? `#${def.speciesId}`;
   const tags = [
     shiny ? '✨闪光' : '',
-    wasNewDex ? '新图鉴' : wasFusion ? `融合升★+${bonusStardust}星尘` : '',
+    wasNewDex ? '新图鉴' : wasFusion ? `重复融合+${bonusStardust}星尘` : '',
   ]
     .filter(Boolean)
     .join('·');

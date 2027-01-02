@@ -549,8 +549,8 @@ export function redeemGameCornerPrize(
       };
       bonusStardust = DUPLICATE_FUSION_STARDUST;
       message = isShiny
-        ? `✨ 兑换【闪光${spName}】并完成融合！升至 ${nextStars}★（已保留闪光并锁定）+${bonusStardust} 星尘！`
-        : `🎁 兑换【${spName}】并完成重复融合！升至 ${nextStars}★ +${bonusStardust} 星尘！`;
+        ? `✨ 兑换【闪光${spName}】并完成融合（已保留闪光并锁定）+${bonusStardust} 星尘！`
+        : `🎁 兑换【${spName}】并完成重复融合 +${bonusStardust} 星尘！`;
     } else {
       const created: OwnedPokemon = {
         uid: nextUid('gc', now),

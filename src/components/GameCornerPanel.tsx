@@ -880,7 +880,7 @@ export function GameCornerPanel({
                     ) : (
                       isPokemon &&
                       !isUncaught && (
-                        <span className="font-bold text-cyan-300">可融合★</span>
+                        <span className="font-bold text-cyan-300">重复融合</span>
                       )
                     )}
                   </div>

@@ -497,7 +497,7 @@ export function TeamTab({
                     {idx === 0 ? '#1首发' : `#${idx + 1}`}
                   </span>
                   <span className="text-[8.5px] text-slate-300 tabular-nums truncate">
-                    Lv.{mon.level} ★{mon.stars}
+                    Lv.{mon.level}
                   </span>
                   {(mon.gemRank ?? 0) > 0 && (
                     <span className="px-1 rounded bg-cyan-500/25 border border-cyan-300/60 text-cyan-200 text-[7.5px] font-black leading-tight tabular-nums shrink-0">
@@ -614,7 +614,7 @@ export function TeamTab({
                   {selectedStats.name}
                 </span>
                 <span className="text-[10px] font-bold text-slate-300 tabular-nums shrink-0">
-                  Lv.{selectedMon.level} · ★{selectedMon.stars}
+                  Lv.{selectedMon.level}{(selectedMon.gemRank ?? 0) > 0 ? ` · R${selectedMon.gemRank}` : ''}
                 </span>
               </div>
               <button
@@ -673,7 +673,9 @@ export function TeamTab({
                 <div className="text-sm font-black text-white truncate">
                   {selectedMon.shiny ? '✨ ' : ''}
                   {selectedStats.name}
-                  <span className="ml-1 text-[10px] text-amber-300">★{selectedMon.stars}</span>
+                  {(selectedMon.gemRank ?? 0) > 0 && (
+                    <span className="ml-1 text-[10px] text-cyan-300">R{selectedMon.gemRank}</span>
+                  )}
                 </div>
                 <span className="text-xs font-black text-sky-300 tabular-nums shrink-0">
                   战力 {selectedStats.power}

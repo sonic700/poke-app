@@ -688,31 +688,30 @@ export function registerCapture(
     }
     const targetSpName = POKEDEX[old.speciesId]?.name ?? sp.name;
     if (!sp.isLegendary && !sp.isMythical) {
-      if (old.stars >= 10) {
-        if ((nextTradeCopies[enemy.speciesId] ?? 0) < 1) {
-          nextTradeCopies[enemy.speciesId] = 1;
-        } else {
-          const cap = getCurrentLevelCap(state);
-          const feedExp = Math.max(60, Math.round((25 + enemy.level * 12) * 1.4));
-          if (fedLevel < cap) {
-            fedExp += feedExp;
-            while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
-              fedExp -= expForLevel(fedLevel);
-              fedLevel += 1;
-            }
-            if (fedLevel >= cap) fedExp = 0;
-            overflowFeedNote = `（多余体转化为经验 +${feedExp}）`;
-          } else {
-            nextCandyFactory = {
-              speedLevel: nextCandyFactory?.speedLevel ?? 0,
-              storageLevel: nextCandyFactory?.storageLevel ?? 0,
-              rareCandies: nextCandyFactory?.rareCandies ?? 0,
-              expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
-              progressMs: nextCandyFactory?.progressMs ?? 0,
-              totalProduced: nextCandyFactory?.totalProduced ?? 0,
-            };
-            overflowFeedNote = '（满级多余体转化为经验糖果 +1）';
+      if ((nextTradeCopies[enemy.speciesId] ?? 0) < 1) {
+        nextTradeCopies[enemy.speciesId] = 1;
+      } else {
+        const cap = getCurrentLevelCap(state);
+        const feedExp = Math.max(60, Math.round((25 + enemy.level * 12) * 1.4));
+        if (fedLevel < cap) {
+          fedExp += feedExp;
+          while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
+            fedExp -= expForLevel(fedLevel);
+            fedLevel += 1;
           }
+          if (fedLevel >= cap) fedExp = 0;
+          overflowFeedNote = `（多余体转化为经验 +${feedExp}）`;
+        } else {
+          nextCandyFactory = {
+            ...(nextCandyFactory ?? {}),
+            speedLevel: nextCandyFactory?.speedLevel ?? 0,
+            storageLevel: nextCandyFactory?.storageLevel ?? 0,
+            rareCandies: nextCandyFactory?.rareCandies ?? 0,
+            expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
+            progressMs: nextCandyFactory?.progressMs ?? 0,
+            totalProduced: nextCandyFactory?.totalProduced ?? 0,
+          };
+          overflowFeedNote = '（满级多余体转化为经验糖果 +1）';
         }
       }
       if (enemy.shiny && old.shiny) {
@@ -740,24 +739,15 @@ export function registerCapture(
       ivs: mergeIvs(old.ivs, incomingIvs),
     };
     nextCollection[existingIdx] = updated;
-    bonusStardust += old.stars >= 10 ? 12 : 6;
+    bonusStardust += 8;
     const isFamilyFusion = old.speciesId !== enemy.speciesId;
     if (upgradedShiny) {
       nextLogs = pushLog(
         nextLogs,
         'shiny',
         isFamilyFusion
-          ? `✨ 捕获【闪光 ${sp.name}】！已自动升华【${targetSpName}】为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`
-          : `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+10% · ★${nextStars}）！`,
-        now
-      );
-    } else if (wasNewDex || nextStars > old.stars) {
-      nextLogs = pushLog(
-        nextLogs,
-        'catch',
-        isFamilyFusion
-          ? `🔴 捕获【${sp.name}】自动融合至【${targetSpName}】升星 → ★${nextStars}（+${bonusStardust} 星尘）！`
-          : `🔴 捕获【${sp.name}】融合升星 → ★${nextStars}（+${bonusStardust} 星尘）！`,
+          ? `✨ 捕获【闪光 ${sp.name}】！已自动升华【${targetSpName}】为 ✨闪光形态（全属性永久+10%）！`
+          : `✨ 捕获【闪光 ${sp.name}】！已将你的 ${sp.name} 升华为 ✨闪光形态（全属性永久+10%）！`,
         now
       );
     } else if (overflowFeedNote) {
@@ -765,6 +755,15 @@ export function registerCapture(
         nextLogs,
         'catch',
         `🍖 捕获【${sp.name}】喂养给【${targetSpName}】${overflowFeedNote}`,
+        now
+      );
+    } else if (wasNewDex || isFamilyFusion) {
+      nextLogs = pushLog(
+        nextLogs,
+        'catch',
+        isFamilyFusion
+          ? `🔴 捕获【${sp.name}】自动融合至【${targetSpName}】（+${bonusStardust} 星尘）！`
+          : `🔴 重复捕获【${sp.name}】融合（+${bonusStardust} 星尘）！`,
         now
       );
     }
@@ -1810,7 +1809,7 @@ export function stepGameState(
       state.logs = pushLog(
         state.logs,
         'gym',
-        `💀 【二周目精英·${battle.title}】${timedOut ? '挑战超时' : '全队阵亡'}！建议提升星级、至尊突破或刷取对战塔糖果后再战！`,
+        `💀 【二周目精英·${battle.title}】${timedOut ? '挑战超时' : '全队阵亡'}！建议提升宝石阶、能量方块或刷取糖果工厂后再战！`,
         now
       );
     }

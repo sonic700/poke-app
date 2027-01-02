@@ -1407,7 +1407,7 @@ export function advanceDaycareProgress(
       const shouldRotate =
         rotateMode === 'every_3_eggs'
           ? laid >= 3
-          : mon.level >= levelCap && mon.stars >= 5;
+          : mon.level >= levelCap;
       if (!shouldRotate) continue;
 
       const replacementUid = nextQueueUids.shift()!;
@@ -1509,31 +1509,30 @@ export function hatchEgg(
     let fedLevel = existing.level;
     let fedExp = existing.exp;
     if (!sp.isLegendary && !sp.isMythical) {
-      if (existing.stars >= 10) {
-        if ((nextTradeCopies[egg.speciesId] ?? 0) < 1) {
-          nextTradeCopies[egg.speciesId] = 1;
-        } else {
-          const cap = getCurrentLevelCap(state);
-          const feedExp = Math.max(60, Math.round((25 + level * 12) * 1.4));
-          if (fedLevel < cap) {
-            fedExp += feedExp;
-            while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
-              fedExp -= expForLevel(fedLevel);
-              fedLevel += 1;
-            }
-            if (fedLevel >= cap) fedExp = 0;
-            tagParts.push(`多余体→经验+${feedExp}`);
-          } else {
-            nextCandyFactory = {
-              speedLevel: nextCandyFactory?.speedLevel ?? 0,
-              storageLevel: nextCandyFactory?.storageLevel ?? 0,
-              rareCandies: nextCandyFactory?.rareCandies ?? 0,
-              expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
-              progressMs: nextCandyFactory?.progressMs ?? 0,
-              totalProduced: nextCandyFactory?.totalProduced ?? 0,
-            };
-            tagParts.push('多余体→经验糖果+1');
+      if ((nextTradeCopies[egg.speciesId] ?? 0) < 1) {
+        nextTradeCopies[egg.speciesId] = 1;
+      } else {
+        const cap = getCurrentLevelCap(state);
+        const feedExp = Math.max(60, Math.round((25 + level * 12) * 1.4));
+        if (fedLevel < cap) {
+          fedExp += feedExp;
+          while (fedLevel < cap && fedExp >= expForLevel(fedLevel)) {
+            fedExp -= expForLevel(fedLevel);
+            fedLevel += 1;
           }
+          if (fedLevel >= cap) fedExp = 0;
+          tagParts.push(`多余体→经验+${feedExp}`);
+        } else {
+          nextCandyFactory = {
+            ...(nextCandyFactory ?? {}),
+            speedLevel: nextCandyFactory?.speedLevel ?? 0,
+            storageLevel: nextCandyFactory?.storageLevel ?? 0,
+            rareCandies: nextCandyFactory?.rareCandies ?? 0,
+            expCandies: (nextCandyFactory?.expCandies ?? 0) + 1,
+            progressMs: nextCandyFactory?.progressMs ?? 0,
+            totalProduced: nextCandyFactory?.totalProduced ?? 0,
+          };
+          tagParts.push('多余体→经验糖果+1');
         }
       }
       if (hatchedShiny && existing.shiny) {
@@ -1576,7 +1575,7 @@ export function hatchEgg(
 
   if (hatchedShiny) tagParts.unshift('✨闪光');
   if (wasNewDex) tagParts.push('新图鉴');
-  if (wasFusion) tagParts.push(`融合升★+${FUSION_BONUS_STARDUST}星尘`);
+  if (wasFusion) tagParts.push(`重复融合+${FUSION_BONUS_STARDUST}星尘`);
   const tagText = tagParts.length > 0 ? `（${tagParts.join('·')}）` : '';
 
   const nextState: GameState = {

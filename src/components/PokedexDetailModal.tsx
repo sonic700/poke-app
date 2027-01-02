@@ -291,7 +291,7 @@ export function PokedexDetailModal({
             <span className="text-[10.5px] font-bold text-slate-400">当前持有情况</span>
             {bestOwned ? (
               <span className="text-[11px] font-black text-emerald-300 tabular-nums">
-                Lv.{bestOwned.level} · ★{bestOwned.stars}
+                Lv.{bestOwned.level}{(bestOwned.gemRank ?? 0) > 0 ? ` · R${bestOwned.gemRank}` : ''}
                 {bestOwned.shiny ? ' · ✨闪光' : ''}
                 {ownedList.length > 1 ? `（共${ownedList.length}只）` : ''}
               </span>

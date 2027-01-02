@@ -746,7 +746,7 @@ export function UndergroundPanel({
               )}
               {reviveBanner.wasFusion && (
                 <span className="px-1.5 py-0.5 rounded-full bg-indigo-400/30 border border-indigo-300/50 text-indigo-100 text-[8.5px] font-black">
-                  ★ 融合升星 +20星尘
+                  ✓ 重复融合 +20星尘
                 </span>
               )}
             </div>

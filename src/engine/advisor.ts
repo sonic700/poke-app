@@ -1330,7 +1330,7 @@ export function buildTrainingRecommendations(
     routeName: c.routeName,
     regionName: c.regionName,
     bestEffMult: c.bestEffMult,
-    reason: `${c.unowned ? '未收录' : '可升星'} · ${formatEffTag(c.bestEffMult)} · 种族值${c.bst}`,
+    reason: `${c.unowned ? '未收录' : '可融合'} · ${formatEffTag(c.bestEffMult)} · 种族值${c.bst}`,
   }));
 
   return {

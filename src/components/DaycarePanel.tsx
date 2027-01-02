@@ -531,7 +531,7 @@ export function DaycarePanel({
                       {spName}
                     </span>
                     <span className="text-[8px] text-slate-300 tabular-nums leading-tight">
-                      Lv.{mon.level} ★{mon.stars}
+                      Lv.{mon.level}{(mon.gemRank ?? 0) > 0 ? ` R${mon.gemRank}` : ''}
                     </span>
                     <div className="mt-1 grid grid-cols-2 gap-1 w-full">
                       <button
@@ -606,7 +606,7 @@ export function DaycarePanel({
                           {spName}
                         </span>
                         <span className="text-[7.5px] text-slate-400 tabular-nums">
-                          {isQueued ? '已入队' : `Lv.${mon.level} ★${mon.stars}`}
+                          {isQueued ? '已入队' : `Lv.${mon.level}${(mon.gemRank ?? 0) > 0 ? ` R${mon.gemRank}` : ''}`}
                         </span>
                       </button>
                     );
@@ -749,7 +749,7 @@ export function DaycarePanel({
                 )}
                 {lastHatched.wasFusion && (
                   <span className="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200">
-                    ★ 融合升星 +20星尘
+                    ✓ 重复融合 +20星尘
                   </span>
                 )}
               </div>
@@ -855,7 +855,7 @@ export function DaycarePanel({
                     {st.name}
                   </div>
                   <div className="text-[9px] text-slate-300 tabular-nums">
-                    Lv.{mon.level} · ★{mon.stars}
+                    Lv.{mon.level}{(mon.gemRank ?? 0) > 0 ? ` · R${mon.gemRank}` : ''}
                   </div>
                   <div
                     className={`mt-1 px-1.5 py-0.5 rounded-full text-[8px] font-black tabular-nums leading-tight max-w-full truncate ${

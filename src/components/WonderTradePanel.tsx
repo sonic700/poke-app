@@ -284,7 +284,7 @@ export function WonderTradePanel({
                 </div>
                 <div className="text-[9px] text-slate-300 tabular-nums">
                   {selectedEntry.ownedMon
-                    ? `本体 ★${selectedEntry.ownedMon.stars} 不扣星`
+                    ? '保留本体不消耗'
                     : '本体已进化 · 可直接换'}
                 </div>
               </>
@@ -363,7 +363,7 @@ export function WonderTradePanel({
                   )}
                   {lastRecord.wasFusion && (
                     <span className="px-1 rounded bg-purple-500/25 text-purple-200">
-                      ★融合升星!
+                      重复融合!
                     </span>
                   )}
                 </div>
@@ -448,7 +448,7 @@ export function WonderTradePanel({
           <div className="py-6 px-3 text-center text-[10.5px] text-slate-400 rounded-xl bg-black/30 border border-dashed border-white/10 leading-relaxed">
             {useShinySpare
               ? '当前没有闪光多余体库存（重复捕获已拥有的闪光宝可梦后会自动存入）'
-              : '当前没有普通多余体库存（★10满星后重复捕获会自动存入 1 只）'}
+              : '当前没有普通多余体库存（重复捕获同种即可自动存入 1 只）'}
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-1.5 max-h-[220px] overflow-y-auto poke-scroll">

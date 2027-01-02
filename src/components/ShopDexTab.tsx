@@ -796,7 +796,7 @@ export function ShopDexTab({
               [
                 ['enabled', '开启自动投球抓宠'],
                 ['catchUncaught', '自动抓未收录新图鉴'],
-                ['catchDuplicates', '自动抓重复宠（自动融合升 ★星 + 星尘）'],
+                ['catchDuplicates', '自动抓重复宠（存交换体 / 转化经验与星尘）'],
                 ['alwaysCatchShiny', '遇到 ✨闪光必抓'],
                 ['autoEvolve', '达到进化等级自动进化'],
               ] as const
