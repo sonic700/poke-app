@@ -17,6 +17,13 @@ import {
 import { getTodayDateKey } from '../engine/missions';
 import { getMoonPhaseState } from '../engine/moonCycle';
 import {
+  getActiveRoamingEncounter,
+  getBuddyKoThreshold,
+  getTimeOfDayState,
+  SPIRITOMB_SOULS_TARGET,
+  ZYGARDE_CELLS_TARGET,
+} from '../engine/worldEvents';
+import {
   getActiveBerryLabel,
   getHuntingChainBonus,
   getPartyPokemon,
@@ -45,6 +52,9 @@ interface AdventureTabProps {
   onOpenAdvisor?: () => void;
   onOpenPlanner?: () => void;
   onClaimLeagueShinyEgg?: (regionId: RegionId) => void;
+  onStartRoaming?: () => void;
+  onClaimZygarde?: () => void;
+  onClaimSpiritomb?: () => void;
   onOpenWonderTrade?: () => void;
   onOpenMegaStudio?: () => void;
   onOpenTeamEvolve?: () => void;
@@ -96,6 +106,9 @@ export function AdventureTab({
   onOpenAdvisor,
   onOpenPlanner,
   onClaimLeagueShinyEgg,
+  onStartRoaming,
+  onClaimZygarde,
+  onClaimSpiritomb,
   onOpenWonderTrade,
   onOpenMegaStudio,
   onOpenTeamEvolve,
@@ -291,6 +304,18 @@ export function AdventureTab({
   const isLoopingThisGym = Boolean(battle?.gymId && state.farmLoopGymId === battle.gymId);
 
   const claimableEggRegions = getClaimableLeagueShinyEggRegions(state);
+  const tod = getTimeOfDayState();
+  const roaming = getActiveRoamingEncounter(state);
+  const buddyKoCur =
+    activeMon && state.buddyUid === activeMon.uid && state.buddyKoUid === activeMon.uid
+      ? (state.buddyKoCount ?? 0)
+      : 0;
+  const buddyKoGoal =
+    activeMon && state.buddyUid === activeMon.uid
+      ? getBuddyKoThreshold(activeMon.speciesId, activeMon.level)
+      : 0;
+  const zygCells = state.zygardeCells ?? 0;
+  const sptSouls = state.spiritombSouls ?? 0;
   const activeAssist = state.celebrities?.activeAssist;
   const activeAssistCeleb =
     activeAssist && activeAssist.remainingBattles > 0
@@ -386,6 +411,15 @@ export function AdventureTab({
             }`}
           >
             {moon.icon} {moon.phaseName}{moon.shinyMult > 1 ? '·✨×1.5' : ''}
+          </span>
+          <span
+            className={`px-1 py-[0.5px] rounded border font-bold ${
+              tod.nightBoostActive
+                ? 'bg-indigo-500/25 border-indigo-400/55 text-indigo-100'
+                : 'bg-white/5 border-white/10 text-slate-300'
+            }`}
+          >
+            {tod.icon} {tod.label}{tod.nightBoostActive ? '·幽灵恶+10%' : ''}
           </span>
           <span>野怪 Lv.{route.minLevel}~{route.maxLevel}</span>
           <span className="text-amber-300">✨{shinyPct}%</span>
@@ -565,6 +599,70 @@ export function AdventureTab({
             领取
           </span>
         </button>
+      )}
+
+      {/* 1c-2. Roaming Legendary 15-min encounter banner */}
+      {roaming && onStartRoaming && (
+        <button
+          type="button"
+          onClick={onStartRoaming}
+          className="w-full rounded-xl px-3 py-1.5 border border-cyan-300/70 bg-gradient-to-r from-cyan-500/22 via-indigo-500/20 to-purple-500/22 text-[10.5px] font-black text-cyan-100 flex items-center justify-between gap-2 active:scale-[0.98]"
+        >
+          <span className="truncate">
+            {`⚡ 游走神兽出现：【${roaming.name}】Lv.${roaming.level}（${roaming.regionName} · 剩${Math.ceil(roaming.remainingMs / 60_000)}分）`}
+          </span>
+          <span className="px-1.5 py-0.5 rounded-lg bg-cyan-300 text-slate-950 text-[9px] font-black shrink-0">
+            拦截
+          </span>
+        </button>
+      )}
+
+      {/* 1c-3. Regional Collectible Bar (Kalos Zygarde Cells / Sinnoh Spiritomb Souls) */}
+      {(state.activeRegionId === 'kalos' || zygCells >= ZYGARDE_CELLS_TARGET) && (
+        <div className="px-2.5 py-1.5 rounded-xl bg-emerald-950/35 border border-emerald-400/35 flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
+          <span className="font-bold text-emerald-200 truncate">
+            {`🧬 基格尔德细胞 ${zygCells}/${ZYGARDE_CELLS_TARGET}`}
+          </span>
+          {zygCells >= ZYGARDE_CELLS_TARGET && onClaimZygarde ? (
+            <button
+              type="button"
+              onClick={onClaimZygarde}
+              className="px-2 py-0.5 rounded-lg bg-emerald-400 text-slate-950 font-black active:scale-95"
+            >
+              召唤基格尔德
+            </button>
+          ) : (
+            <div className="w-24 h-1.5 rounded-full bg-black/50 overflow-hidden shrink-0">
+              <div
+                className="h-full bg-emerald-400"
+                style={{ width: `${Math.min(100, (zygCells / ZYGARDE_CELLS_TARGET) * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {(state.activeRegionId === 'sinnoh' || sptSouls >= SPIRITOMB_SOULS_TARGET) && (
+        <div className="px-2.5 py-1.5 rounded-xl bg-purple-950/35 border border-purple-400/35 flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
+          <span className="font-bold text-purple-200 truncate">
+            {`👻 花岩怪灵魂 ${sptSouls}/${SPIRITOMB_SOULS_TARGET}`}
+          </span>
+          {sptSouls >= SPIRITOMB_SOULS_TARGET && onClaimSpiritomb ? (
+            <button
+              type="button"
+              onClick={onClaimSpiritomb}
+              className="px-2 py-0.5 rounded-lg bg-purple-300 text-slate-950 font-black active:scale-95"
+            >
+              召唤花岩怪
+            </button>
+          ) : (
+            <div className="w-24 h-1.5 rounded-full bg-black/50 overflow-hidden shrink-0">
+              <div
+                className="h-full bg-purple-400"
+                style={{ width: `${Math.min(100, (sptSouls / SPIRITOMB_SOULS_TARGET) * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       {/* 1d. Jirachi Daily Wish Floating CTA */}
@@ -1068,8 +1166,8 @@ export function AdventureTab({
                   </span>
                 )}
                 {state.buddyUid === activeMon.uid && (
-                  <span className="px-1 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8px] font-bold">
-                    ⭐搭档+30%EXP
+                  <span className="px-1 py-[0.5px] rounded bg-amber-400/20 text-amber-200 text-[8px] font-bold tabular-nums">
+                    {`⭐搭档+30%EXP · KO ${buddyKoCur}/${buddyKoGoal}`}
                   </span>
                 )}
               </div>

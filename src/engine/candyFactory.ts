@@ -53,6 +53,7 @@ function appendLog(
 
 function normalizeCandyFactory(cf?: Partial<CandyFactoryState>): CandyFactoryState {
   return {
+    ...(cf ?? {}),
     speedLevel: Math.min(CANDY_MAX_LEVEL, Math.max(0, Math.floor(cf?.speedLevel ?? 0))),
     storageLevel: Math.min(CANDY_MAX_LEVEL, Math.max(0, Math.floor(cf?.storageLevel ?? 0))),
     rareCandies: Math.max(0, Math.floor(cf?.rareCandies ?? 0)),
@@ -544,6 +545,196 @@ export function feedTieredExpCandy(
       nextLogs,
       'system',
       `🍭 投喂 ${used} 颗【${def.name}】给【${mon.shiny ? '✨' : ''}${initName}】，Lv.${mon.level} → Lv.${level}！`,
+      now
+    ),
+  };
+}
+
+export interface MaxCandyPlan {
+  fromLv: number;
+  toLv: number;
+  expNeeded: number;
+  counts: {
+    s: number;
+    legacy: number;
+    m: number;
+    xl: number;
+    big: number;
+    rare: number;
+  };
+  totalCandiesUsed: number;
+  canReachTarget: boolean;
+}
+
+/** Plan bulk candy feeding to reach `targetLevel` (clamped to level cap). */
+export function planMaxCandyFeed(
+  state: GameState,
+  uid: string,
+  targetLevel: number,
+  strategy: 'small_first' | 'big_first' = 'big_first',
+  allowRareCandy = false
+): MaxCandyPlan {
+  const empty: MaxCandyPlan = {
+    fromLv: 1,
+    toLv: 1,
+    expNeeded: 0,
+    counts: { s: 0, legacy: 0, m: 0, xl: 0, big: 0, rare: 0 },
+    totalCandiesUsed: 0,
+    canReachTarget: false,
+  };
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return empty;
+
+  const cap = Math.min(100, getCurrentLevelCap(state));
+  const goalLv = Math.max(mon.level, Math.min(cap, Math.floor(targetLevel)));
+  if (goalLv <= mon.level) {
+    return { ...empty, fromLv: mon.level, toLv: mon.level, canReachTarget: true };
+  }
+
+  const rank = Math.max(0, Math.min(5, Math.floor(mon.gemRank ?? 0)));
+  let expNeeded = Math.max(0, expForLevel(mon.level, rank) - mon.exp);
+  for (let lv = mon.level + 1; lv < goalLv; lv += 1) {
+    expNeeded += expForLevel(lv, rank);
+  }
+
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const stocks = {
+    s: Math.max(0, cf.expCandiesS ?? 0),
+    legacy: Math.max(0, cf.expCandies ?? 0),
+    m: Math.max(0, cf.expCandiesM ?? 0),
+    xl: Math.max(0, cf.expCandiesXL ?? 0),
+    big: Math.max(0, cf.expCandiesBig ?? 0),
+    rare: Math.max(0, cf.rareCandies ?? 0),
+  };
+
+  const legacyGain = getExpCandyGain(cap);
+  const expBuckets: Array<{ key: 's' | 'legacy' | 'm' | 'xl' | 'big'; gain: number }> = [
+    { key: 's', gain: EXP_CANDY_TIERS.s.exp },
+    { key: 'm', gain: EXP_CANDY_TIERS.m.exp },
+    { key: 'legacy', gain: legacyGain },
+    { key: 'xl', gain: EXP_CANDY_TIERS.xl.exp },
+    { key: 'big', gain: EXP_CANDY_TIERS.big.exp },
+  ];
+  expBuckets.sort((a, b) => (strategy === 'big_first' ? b.gain - a.gain : a.gain - b.gain));
+
+  const counts = { s: 0, legacy: 0, m: 0, xl: 0, big: 0, rare: 0 };
+  let remaining = expNeeded;
+  for (const bucket of expBuckets) {
+    if (remaining <= 0) break;
+    const avail = stocks[bucket.key];
+    if (avail <= 0) continue;
+    const take = Math.min(avail, Math.ceil(remaining / bucket.gain));
+    counts[bucket.key] = take;
+    remaining = Math.max(0, remaining - take * bucket.gain);
+  }
+
+  // Simulate exact level reached with selected EXP candies
+  let simLv = mon.level;
+  let simExp =
+    mon.exp +
+    counts.s * EXP_CANDY_TIERS.s.exp +
+    counts.m * EXP_CANDY_TIERS.m.exp +
+    counts.legacy * legacyGain +
+    counts.xl * EXP_CANDY_TIERS.xl.exp +
+    counts.big * EXP_CANDY_TIERS.big.exp;
+  while (simLv < goalLv && simExp >= expForLevel(simLv, rank)) {
+    simExp -= expForLevel(simLv, rank);
+    simLv += 1;
+  }
+
+  if (allowRareCandy && simLv < goalLv && stocks.rare > 0) {
+    const needRare = Math.min(stocks.rare, goalLv - simLv);
+    counts.rare = needRare;
+    simLv += needRare;
+  }
+
+  const totalCandiesUsed =
+    counts.s + counts.legacy + counts.m + counts.xl + counts.big + counts.rare;
+  return {
+    fromLv: mon.level,
+    toLv: simLv,
+    expNeeded,
+    counts,
+    totalCandiesUsed,
+    canReachTarget: simLv >= goalLv,
+  };
+}
+
+export function executeMaxCandyFeed(
+  state: GameState,
+  uid: string,
+  targetLevel: number,
+  strategy: 'small_first' | 'big_first' = 'big_first',
+  allowRareCandy = false,
+  now: number = Date.now()
+): GameState {
+  const plan = planMaxCandyFeed(state, uid, targetLevel, strategy, allowRareCandy);
+  if (plan.totalCandiesUsed <= 0) return state;
+
+  const monIdx = state.collection.findIndex((p) => p.uid === uid);
+  if (monIdx === -1) return state;
+  const mon = state.collection[monIdx];
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const cap = Math.min(100, getCurrentLevelCap(state));
+  const legacyGain = getExpCandyGain(cap);
+  const rank = Math.max(0, Math.min(5, Math.floor(mon.gemRank ?? 0)));
+
+  let level = mon.level;
+  let exp =
+    mon.exp +
+    plan.counts.s * EXP_CANDY_TIERS.s.exp +
+    plan.counts.m * EXP_CANDY_TIERS.m.exp +
+    plan.counts.legacy * legacyGain +
+    plan.counts.xl * EXP_CANDY_TIERS.xl.exp +
+    plan.counts.big * EXP_CANDY_TIERS.big.exp;
+  let speciesId = mon.speciesId;
+  let nextPokedex = state.pokedex;
+  let nextLogs = state.logs;
+
+  while (level < cap && exp >= expForLevel(level, rank)) {
+    exp -= expForLevel(level, rank);
+    level += 1;
+    if (state.autoCatch.autoEvolve) {
+      const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+      speciesId = evoRes.speciesId;
+      nextPokedex = evoRes.pokedex;
+      nextLogs = evoRes.logs;
+    }
+  }
+  if (plan.counts.rare > 0) {
+    for (let i = 0; i < plan.counts.rare && level < cap; i += 1) {
+      level += 1;
+      if (state.autoCatch.autoEvolve) {
+        const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+        speciesId = evoRes.speciesId;
+        nextPokedex = evoRes.pokedex;
+        nextLogs = evoRes.logs;
+      }
+    }
+  }
+  if (level >= cap) exp = 0;
+
+  const nextCollection = state.collection.slice();
+  nextCollection[monIdx] = { ...mon, speciesId, level, exp };
+  const name = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+
+  return {
+    ...state,
+    collection: nextCollection,
+    pokedex: nextPokedex,
+    candyFactory: {
+      ...cf,
+      expCandiesS: Math.max(0, (cf.expCandiesS ?? 0) - plan.counts.s),
+      expCandies: Math.max(0, cf.expCandies - plan.counts.legacy),
+      expCandiesM: Math.max(0, (cf.expCandiesM ?? 0) - plan.counts.m),
+      expCandiesXL: Math.max(0, (cf.expCandiesXL ?? 0) - plan.counts.xl),
+      expCandiesBig: Math.max(0, (cf.expCandiesBig ?? 0) - plan.counts.big),
+      rareCandies: Math.max(0, cf.rareCandies - plan.counts.rare),
+    },
+    logs: appendLog(
+      nextLogs,
+      'system',
+      `⚡ 一键喂糖完成！【${mon.shiny ? '✨' : ''}${name}】Lv.${mon.level} → Lv.${level}（消耗 ${plan.totalCandiesUsed} 颗）`,
       now
     ),
   };

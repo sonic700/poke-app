@@ -572,3 +572,139 @@ export function resetPokeblockTaste(
     ),
   };
 }
+
+export interface OptimalPokeblockPlan {
+  recommendedStats: [1 | 2 | 3 | 4 | 5, 1 | 2 | 3 | 4 | 5];
+  statLabels: [string, string];
+  pointsNeeded: [number, number];
+  totalCoinCost: number;
+  currentPower: number;
+  projectedPower: number;
+  gainPct: number;
+  reason: string;
+}
+
+function estimateTastePower(mon: OwnedPokemon, tastePts?: [number, number, number, number, number]): number {
+  const sp = POKEDEX[mon.speciesId] ?? POKEDEX[25];
+  const mega = mon.megaId ? MEGA_FORMS[mon.megaId] : null;
+  const sf = !mega && mon.formId ? SPECIAL_FORMS[mon.formId] : null;
+  const base = mega ? mega.stats : sf ? sf.stats : sp.stats;
+  const lv = Math.max(1, Math.min(100, mon.level));
+  const rankMult = Math.pow(1.15, Math.max(0, Math.min(5, mon.gemRank ?? 0)));
+  const T = (1 + (mon.shiny ? 0.1 : 0)) * rankMult;
+  const hpBase = Math.floor((Math.floor((2 * base[0] * lv) / 100) + lv + 10) * T);
+  const maxHp = Math.floor(hpBase * Math.min(2.5, 1 + 1.5 * (lv / 100)) * 1.1);
+  const pts = tastePts ?? mon.tastePoints ?? [0, 0, 0, 0, 0];
+  const calc = (idx: 1 | 2 | 3 | 4 | 5) => {
+    const raw = pts[idx - 1] ?? 0;
+    const t = Math.max(0, Math.min(1, raw / 25));
+    const mult = 1 + 0.2 * (0.6 * (1 - (1 - t) * (1 - t)) + 0.4 * t);
+    return Math.floor((Math.floor((2 * base[idx] * lv) / 100) + 5) * T * mult);
+  };
+  return Math.round(
+    maxHp * 0.42 + Math.max(calc(1), calc(3)) * 2.0 + (calc(2) + calc(4)) * 0.65 + calc(5) * 0.65
+  );
+}
+
+/** Taste Optimizer: recommends the 2 highest-impact stats for Pokéblock Taste points. */
+export function computeOptimalPokeblockPlan(
+  state: GameState,
+  uid: string
+): OptimalPokeblockPlan | null {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return null;
+  const sp = POKEDEX[mon.speciesId] ?? POKEDEX[25];
+  const mega = mon.megaId ? MEGA_FORMS[mon.megaId] : null;
+  const sf = !mega && mon.formId ? SPECIAL_FORMS[mon.formId] : null;
+  const base = mega ? mega.stats : sf ? sf.stats : sp.stats;
+
+  const isPhys = base[1] >= base[3];
+  const atkIdx: 1 | 3 = isPhys ? 1 : 3;
+  const secondIdx: 2 | 4 | 5 =
+    base[5] >= 80 ? 5 : base[2] >= base[4] ? 2 : 4;
+
+  const cur = mon.tastePoints ?? [0, 0, 0, 0, 0];
+  const need1 = Math.max(0, TASTE_MAX_POINTS - (cur[atkIdx - 1] ?? 0));
+  const need2 = Math.max(0, TASTE_MAX_POINTS - (cur[secondIdx - 1] ?? 0));
+  const totalCoinCost =
+    POKEBLOCK_COIN_COST * (Math.ceil(need1 / 5) + Math.ceil(need2 / 5));
+
+  const currentPower = estimateTastePower(mon, cur);
+  const targetTuple: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+  targetTuple[atkIdx - 1] = TASTE_MAX_POINTS;
+  targetTuple[secondIdx - 1] = TASTE_MAX_POINTS;
+  const projectedPower = estimateTastePower(mon, targetTuple);
+  const gainPct = Math.round(((projectedPower - currentPower) / Math.max(1, currentPower)) * 100);
+
+  return {
+    recommendedStats: [atkIdx, secondIdx],
+    statLabels: [STAT_LABELS[atkIdx], STAT_LABELS[secondIdx]],
+    pointsNeeded: [need1, need2],
+    totalCoinCost,
+    currentPower,
+    projectedPower,
+    gainPct: Math.max(0, gainPct),
+    reason: isPhys
+      ? secondIdx === 5
+        ? '物攻手 + 高速抢先手'
+        : '物攻核心 + 双防站场'
+      : secondIdx === 5
+        ? '特攻手 + 高速抢先手'
+        : '特攻核心 + 双防站场',
+  };
+}
+
+export function applyOptimalPokeblockPlan(
+  state: GameState,
+  uid: string,
+  now = Date.now()
+): GameState {
+  const plan = computeOptimalPokeblockPlan(state, uid);
+  if (!plan) return state;
+  let cur = state;
+  const mon = cur.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+
+  // Reset mismatched raised stats if any exist outside the 2 recommended stats
+  const recSet = new Set<number>(plan.recommendedStats);
+  const tp = mon.tastePoints ?? [0, 0, 0, 0, 0];
+  const hasMismatch = tp.some((v, idx) => v > 0 && !recSet.has(idx + 1));
+  if (hasMismatch) {
+    cur = resetPokeblockTaste(cur, uid, now);
+  }
+  for (const statIdx of plan.recommendedStats) {
+    cur = feedPokeblockTaste(cur, uid, statIdx, TASTE_MAX_POINTS, now);
+  }
+  return cur;
+}
+
+/** Use 1 Rainbow Pokéblock (won from Bloc Boss) to change Nature for free (0 stardust). */
+export function useRainbowPokeblock(
+  state: GameState,
+  uid: string,
+  targetNature: NatureId,
+  now = Date.now()
+): GameState {
+  const stock = state.candyFactory.rainbowPokeblocks ?? 0;
+  if (stock <= 0) return state;
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon || mon.nature === targetNature) return state;
+  const natureDef = NATURES[targetNature];
+  if (!natureDef) return state;
+  return {
+    ...state,
+    candyFactory: {
+      ...state.candyFactory,
+      rainbowPokeblocks: stock - 1,
+    },
+    collection: state.collection.map((p) =>
+      p.uid === uid ? { ...p, nature: targetNature } : p
+    ),
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🌈 使用彩虹能量方块！【${getSpeciesName(mon)}】性格变更为【${natureDef.name}】`,
+      now
+    ),
+  };
+}

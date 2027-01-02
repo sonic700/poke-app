@@ -7,10 +7,12 @@ import { computePokemonStats } from './stats';
 import type {
   CandyFactoryState,
   GameState,
+  GeodeTier,
   LogEntry,
   OwnedPokemon,
   PokemonType,
   UndergroundExpeditionRun,
+  UndergroundGemOffer,
   UndergroundState,
   UndergroundTile,
 } from '../types/game';
@@ -111,11 +113,52 @@ export const UNDERGROUND_THEMES: readonly UndergroundThemeDef[] = [
   { id: 'astral', name: '星界', icon: '🌌', accent: '#e879f9', bonusDesc: '虚空星渊 · 传说神石汇集' },
 ];
 
-export function getUndergroundTheme(layer: number): UndergroundThemeDef {
+export function getUndergroundTheme(layer: number, overrideId?: string | null): UndergroundThemeDef {
+  if (overrideId) {
+    const found = UNDERGROUND_THEMES.find((t) => t.id === overrideId);
+    if (found) return found;
+  }
   const safeLayer = Math.max(1, Math.floor(layer || 1));
   const idx = Math.floor((safeLayer - 1) / 10) % UNDERGROUND_THEMES.length;
   return UNDERGROUND_THEMES[idx];
 }
+
+export const THEME_REROLL_SHARD_COST = 20;
+
+export const ARCEUS_PLATE_TYPES: readonly PokemonType[] = [
+  'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground',
+  'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy',
+];
+
+export function getArceusPlateBonusPct(state: GameState): number {
+  const count = (state.underground?.arceusPlates ?? []).length;
+  if (count >= ARCEUS_PLATE_TYPES.length) return 0.2;
+  return count * 0.01;
+}
+
+export interface GeodeDef {
+  tier: GeodeTier;
+  name: string;
+  icon: string;
+  color: string;
+  shardMin: number;
+  shardMax: number;
+  plateChance: number;
+  legGemChance: number;
+  supremeGemChance: number;
+}
+
+export const GEODE_DEFS: GeodeDef[] = [
+  { tier: 'common', name: '普通晶洞', icon: '🪨', color: '#94a3b8', shardMin: 8, shardMax: 16, plateChance: 0.04, legGemChance: 0.08, supremeGemChance: 0 },
+  { tier: 'rare', name: '稀有晶洞', icon: '🔹', color: '#38bdf8', shardMin: 18, shardMax: 32, plateChance: 0.1, legGemChance: 0.22, supremeGemChance: 0.03 },
+  { tier: 'radiant', name: '璀璨晶洞', icon: '✨', color: '#facc15', shardMin: 30, shardMax: 52, plateChance: 0.2, legGemChance: 0.4, supremeGemChance: 0.1 },
+  { tier: 'legendary', name: '传说晶洞', icon: '🔮', color: '#c084fc', shardMin: 48, shardMax: 80, plateChance: 0.35, legGemChance: 0.75, supremeGemChance: 0.25 },
+  { tier: 'supreme', name: '至尊晶洞', icon: '👑', color: '#fb7185', shardMin: 75, shardMax: 120, plateChance: 0.65, legGemChance: 1.0, supremeGemChance: 0.6 },
+];
+
+export const GEODE_MAP: Record<GeodeTier, GeodeDef> = Object.fromEntries(
+  GEODE_DEFS.map((g) => [g.tier, g])
+) as Record<GeodeTier, GeodeDef>;
 
 export function getUndergroundDepthMult(layer: number): number {
   const safeLayer = Math.max(1, Math.floor(layer || 1));
@@ -227,6 +270,11 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
     fossils,
     gemShards,
     legendaryGems,
+    geodes: { ...(raw?.geodes ?? {}) },
+    arceusPlates: Array.isArray(raw?.arceusPlates) ? [...raw.arceusPlates] : [],
+    themeOverrideId: raw?.themeOverrideId ?? null,
+    gemShopOffers: Array.isArray(raw?.gemShopOffers) ? raw.gemShopOffers : undefined,
+    gemShopRefreshSlot: typeof raw?.gemShopRefreshSlot === 'number' ? raw.gemShopRefreshSlot : undefined,
     totalDigs,
     totalRevived,
     expeditions: Array.isArray(raw?.expeditions) ? raw.expeditions : [],
@@ -236,6 +284,7 @@ function normalizeUndergroundState(raw?: UndergroundState): UndergroundState {
 
 function normalizeCandyFactoryState(raw?: CandyFactoryState): CandyFactoryState {
   return {
+    ...(raw ?? {}),
     speedLevel: raw?.speedLevel ?? 1,
     storageLevel: raw?.storageLevel ?? 1,
     rareCandies: raw?.rareCandies ?? 0,
@@ -1108,11 +1157,25 @@ export function claimUndergroundExpedition(
   }
 
   const nextLayer = Math.min(UNDERGROUND_MAX_LAYER, ug.layer + 1);
+  const nextGeodes: Partial<Record<GeodeTier, number>> = { ...(ug.geodes ?? {}) };
+  let droppedGeode: GeodeTier = 'common';
+  const rGeode = rng();
+  if (route.id === 'exp_relic') {
+    droppedGeode = rGeode < 0.14 ? 'supreme' : rGeode < 0.45 ? 'legendary' : 'radiant';
+  } else if (route.id === 'exp_item') {
+    droppedGeode = rGeode < 0.18 ? 'radiant' : rGeode < 0.65 ? 'rare' : 'common';
+  } else if (route.id === 'exp_candy') {
+    droppedGeode = rGeode < 0.1 ? 'radiant' : rGeode < 0.5 ? 'rare' : 'common';
+  } else {
+    droppedGeode = rGeode < 0.35 ? 'rare' : 'common';
+  }
+  nextGeodes[droppedGeode] = (nextGeodes[droppedGeode] ?? 0) + 1;
 
   const parts: string[] = [];
   if (gemsGained > 0) parts.push(`至尊宝石 ×${gemsGained}`);
   if (legendaryGemsGained > 0) parts.push(`传说宝石 ×${legendaryGemsGained}`);
   if (gemShardsGained > 0) parts.push(`宝石碎片 +${gemShardsGained}`);
+  parts.push(`${GEODE_MAP[droppedGeode].icon}${GEODE_MAP[droppedGeode].name} ×1`);
   if (fossilsFound.length > 0) parts.push(`化石【${fossilsFound.join('、')}】`);
   if (rareCandiesGained > 0) parts.push(`神奇糖果 ×${rareCandiesGained}`);
   if (expCandiesGained > 0) parts.push(`经验糖果 ×${expCandiesGained}`);
@@ -1142,6 +1205,7 @@ export function claimUndergroundExpedition(
       layer: nextLayer,
       gemShards: (ug.gemShards ?? 0) + gemShardsGained,
       legendaryGems: (ug.legendaryGems ?? 0) + legendaryGemsGained,
+      geodes: nextGeodes,
       fossils: nextFossils,
       expeditions: runs.filter((r) => r.id !== runId),
     },
@@ -1216,5 +1280,262 @@ export function compareMainPartyForRoute(
     idlePower,
     advantagePct,
     estDepthGain,
+  };
+}
+
+/** Open 1 Geode: drops gemShards, chance for legendary/supreme gems, and missing Arceus 17 Plates. */
+export function openGeode(
+  state: GameState,
+  tier: GeodeTier,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; rewardText: string; unlockedPlate?: PokemonType } | null {
+  const ug = normalizeUndergroundState(state.underground);
+  const stock = ug.geodes?.[tier] ?? 0;
+  if (stock <= 0) return null;
+  const def = GEODE_MAP[tier];
+  const shards =
+    def.shardMin + Math.floor(rng() * (def.shardMax - def.shardMin + 1));
+  const legGems = rng() < def.legGemChance ? 1 : 0;
+  const supGems = rng() < def.supremeGemChance ? 1 : 0;
+
+  const ownedPlates = new Set<PokemonType>(ug.arceusPlates ?? []);
+  const missingPlates = ARCEUS_PLATE_TYPES.filter((t) => !ownedPlates.has(t));
+  let unlockedPlate: PokemonType | undefined;
+  const nextPlates = [...(ug.arceusPlates ?? [])];
+  if (missingPlates.length > 0 && rng() < def.plateChance) {
+    unlockedPlate = missingPlates[safeRandIndex(missingPlates.length, rng)];
+    nextPlates.push(unlockedPlate);
+  }
+
+  const nextGeodes = { ...(ug.geodes ?? {}), [tier]: Math.max(0, stock - 1) };
+  const parts: string[] = [`碎片+${shards}`];
+  if (legGems > 0) parts.push(`传说宝石×${legGems}`);
+  if (supGems > 0) parts.push(`至尊宝石×${supGems}`);
+  if (unlockedPlate) parts.push(`✨新石板(${unlockedPlate.toUpperCase()})`);
+  const rewardText = `${def.icon} 开启${def.name}：${parts.join(' · ')}`;
+
+  return {
+    unlockedPlate,
+    rewardText,
+    state: {
+      ...state,
+      supremeGems: (state.supremeGems ?? 0) + supGems,
+      underground: {
+        ...ug,
+        gemShards: (ug.gemShards ?? 0) + shards,
+        legendaryGems: (ug.legendaryGems ?? 0) + legGems,
+        geodes: nextGeodes,
+        arceusPlates: nextPlates,
+      },
+      logs: pushLog(state.logs, unlockedPlate ? 'shiny' : 'system', rewardText, now),
+    },
+  };
+}
+
+export function openAllGeodes(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; opened: number; newPlates: PokemonType[] } {
+  let cur = state;
+  let opened = 0;
+  const newPlates: PokemonType[] = [];
+  for (const def of GEODE_DEFS) {
+    let guard = 0;
+    while ((cur.underground?.geodes?.[def.tier] ?? 0) > 0 && guard < 100) {
+      guard += 1;
+      const res = openGeode(cur, def.tier, rng, now);
+      if (!res) break;
+      cur = res.state;
+      opened += 1;
+      if (res.unlockedPlate) newPlates.push(res.unlockedPlate);
+    }
+  }
+  return { state: cur, opened, newPlates };
+}
+
+export function rerollUndergroundTheme(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  if ((ug.gemShards ?? 0) < THEME_REROLL_SHARD_COST) return state;
+  const curTheme = getUndergroundTheme(ug.layer, ug.themeOverrideId);
+  const pool = UNDERGROUND_THEMES.filter((t) => t.id !== curTheme.id);
+  const nextTheme = pool[safeRandIndex(pool.length, rng)];
+  return {
+    ...state,
+    underground: {
+      ...ug,
+      gemShards: (ug.gemShards ?? 0) - THEME_REROLL_SHARD_COST,
+      themeOverrideId: nextTheme.id,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🎲 已切换地下主题为【${nextTheme.icon} ${nextTheme.name}】（-${THEME_REROLL_SHARD_COST} 碎片）`,
+      now
+    ),
+  };
+}
+
+const GEM_SHOP_SLOT_MS = 3 * 3600 * 1000;
+export const GEM_SHOP_REROLL_COIN_COST = 5_000;
+
+function generateGemShopOffers(slot: number): UndergroundGemOffer[] {
+  let seed = (slot * 2654435761) >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const catalog: Array<Omit<UndergroundGemOffer, 'id' | 'bought'>> = [
+    { itemKind: 'rareCandy', label: '神奇糖果 ×1', costShards: 35 },
+    { itemKind: 'legendaryGem', label: '传说宝石 ×1', costShards: 50 },
+    { itemKind: 'supremeGem', label: '至尊宝石 ×1', costShards: 95 },
+    { itemKind: 'geode_rare', label: '🔹 稀有晶洞 ×1', costShards: 28 },
+    { itemKind: 'geode_supreme', label: '👑 至尊晶洞 ×1', costShards: 110 },
+  ];
+  const offers: UndergroundGemOffer[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const pick = catalog[Math.floor(rand() * catalog.length)];
+    offers.push({
+      id: `gso_${slot}_${i}`,
+      ...pick,
+      bought: false,
+    });
+  }
+  return offers;
+}
+
+export function getUndergroundGemShopOffers(
+  state: GameState,
+  now: number = Date.now()
+): UndergroundGemOffer[] {
+  const slot = Math.floor(now / GEM_SHOP_SLOT_MS);
+  const ug = state.underground;
+  if (ug?.gemShopRefreshSlot === slot && Array.isArray(ug.gemShopOffers) && ug.gemShopOffers.length > 0) {
+    return ug.gemShopOffers;
+  }
+  return generateGemShopOffers(slot);
+}
+
+export function buyUndergroundGemShopOffer(
+  state: GameState,
+  offerId: string,
+  now: number = Date.now()
+): GameState {
+  const ug = normalizeUndergroundState(state.underground);
+  const slot = Math.floor(now / GEM_SHOP_SLOT_MS);
+  const offers = getUndergroundGemShopOffers(state, now).map((o) => ({ ...o }));
+  const target = offers.find((o) => o.id === offerId);
+  if (!target || target.bought) return state;
+  if ((ug.gemShards ?? 0) < target.costShards) return state;
+
+  target.bought = true;
+  const nextGeodes = { ...(ug.geodes ?? {}) };
+  let nextLegGems = ug.legendaryGems ?? 0;
+  let nextSupGems = state.supremeGems ?? 0;
+  let nextRareCandies = state.candyFactory.rareCandies;
+
+  if (target.itemKind === 'legendaryGem') nextLegGems += 1;
+  else if (target.itemKind === 'supremeGem') nextSupGems += 1;
+  else if (target.itemKind === 'rareCandy') nextRareCandies += 1;
+  else if (target.itemKind === 'geode_rare') nextGeodes.rare = (nextGeodes.rare ?? 0) + 1;
+  else if (target.itemKind === 'geode_supreme') nextGeodes.supreme = (nextGeodes.supreme ?? 0) + 1;
+
+  return {
+    ...state,
+    supremeGems: nextSupGems,
+    candyFactory: { ...state.candyFactory, rareCandies: nextRareCandies },
+    underground: {
+      ...ug,
+      gemShards: (ug.gemShards ?? 0) - target.costShards,
+      legendaryGems: nextLegGems,
+      geodes: nextGeodes,
+      gemShopOffers: offers,
+      gemShopRefreshSlot: slot,
+    },
+    logs: pushLog(state.logs, 'system', `🏪 碎片商店兑换成功：【${target.label}】（-${target.costShards} 碎片）`, now),
+  };
+}
+
+export function rerollUndergroundGemShop(
+  state: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): GameState {
+  if (state.coins < GEM_SHOP_REROLL_COIN_COST) return state;
+  const ug = normalizeUndergroundState(state.underground);
+  const slot = Math.floor(now / GEM_SHOP_SLOT_MS);
+  const customSeed = slot + 1 + Math.floor(rng() * 9999);
+  const offers = generateGemShopOffers(customSeed).map((o, idx) => ({
+    ...o,
+    id: `gso_${slot}_r${idx}_${Math.floor(rng() * 999)}`,
+  }));
+  return {
+    ...state,
+    coins: state.coins - GEM_SHOP_REROLL_COIN_COST,
+    underground: {
+      ...ug,
+      gemShopOffers: offers,
+      gemShopRefreshSlot: slot,
+    },
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🔄 已刷新碎片特惠店（-${GEM_SHOP_REROLL_COIN_COST.toLocaleString()}金）`,
+      now
+    ),
+  };
+}
+
+export interface DepthSearchReport {
+  routeId: string;
+  partyUids: string[];
+  estStartLayer: number;
+  estEndLayer: number;
+  estDepthGain: number;
+  estGeodeChancePct: number;
+  totalPower: number;
+  typeMatches: number;
+}
+
+/** DepthSearch: predicts deepest safe underground expedition depth using best 3 idle Pokémon. */
+export function findOptimalUndergroundDepthTeam(
+  state: GameState,
+  routeId: string
+): DepthSearchReport {
+  const ug = normalizeUndergroundState(state.underground);
+  const route = EXPEDITION_ROUTE_MAP[routeId];
+  const curLayer = ug.layer;
+  if (!route) {
+    return {
+      routeId,
+      partyUids: [],
+      estStartLayer: curLayer,
+      estEndLayer: curLayer,
+      estDepthGain: 0,
+      estGeodeChancePct: 0,
+      totalPower: 0,
+      typeMatches: 0,
+    };
+  }
+  const team = pickIdleExpeditionTeam(state, routeId, 3);
+  const totalPower = team.reduce((s, m) => s + computePokemonStats(m).power, 0);
+  const typeMatches = countPreferredTypeMatches(team, route.preferredTypes);
+  const effectiveRatio = (totalPower * (1 + typeMatches * 0.16)) / Math.max(120, route.minPower * 3);
+  const estDepthGain = Math.max(1, Math.min(25, Math.round(effectiveRatio * 2.4)));
+  const estGeodeChancePct = Math.min(100, Math.round(65 + typeMatches * 10 + Math.min(15, effectiveRatio * 4)));
+  return {
+    routeId,
+    partyUids: team.map((m) => m.uid),
+    estStartLayer: curLayer,
+    estEndLayer: Math.min(UNDERGROUND_MAX_LAYER, curLayer + estDepthGain),
+    estDepthGain,
+    estGeodeChancePct,
+    totalPower,
+    typeMatches,
   };
 }

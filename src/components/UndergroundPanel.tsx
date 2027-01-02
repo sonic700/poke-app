@@ -5,19 +5,30 @@ import { TYPE_META } from '../data/types';
 import { playCatchSuccessSfx, playShinySparkleSfx } from '../engine/soundFx';
 import { computePokemonStats } from '../engine/stats';
 import {
+  ARCEUS_PLATE_TYPES,
   EXPEDITION_MAX_SLOTS,
   EXPEDITION_ROUTES,
   EXPEDITION_ROUTE_MAP,
   FOSSIL_DEFS,
   FOSSIL_MAP,
+  GEM_SHOP_REROLL_COIN_COST,
+  GEODE_DEFS,
+  THEME_REROLL_SHARD_COST,
   UNDERGROUND_MAX_LAYER,
+  buyUndergroundGemShopOffer,
   compareMainPartyForRoute,
   countPreferredTypeMatches,
+  getArceusPlateBonusPct,
   getExpeditionBusyUids,
   getRecommendedUndergroundCandidates,
   getUndergroundDepthMult,
+  getUndergroundGemShopOffers,
   getUndergroundTheme,
+  openAllGeodes,
+  openGeode,
   pickIdleExpeditionTeam,
+  rerollUndergroundGemShop,
+  rerollUndergroundTheme,
 } from '../engine/underground';
 import type { GameState, OwnedPokemon } from '../types/game';
 import { PokemonSprite } from './PokemonSprite';
@@ -35,6 +46,7 @@ export interface UndergroundPanelProps {
   onCraftSupremeGem?: () => void;
   onShatterGem?: () => void;
   onCraftShardsCandy?: () => void;
+  onUpdateState?: (nextState: GameState) => void;
 }
 
 interface ReviveBannerState {
@@ -61,13 +73,19 @@ export function UndergroundPanel({
   onCraftSupremeGem,
   onShatterGem,
   onCraftShardsCandy,
+  onUpdateState,
 }: UndergroundPanelProps) {
   const ug = state.underground;
   const layer = Math.max(1, ug?.layer ?? 1);
-  const theme = getUndergroundTheme(layer);
+  const theme = getUndergroundTheme(layer, ug?.themeOverrideId);
   const depthMult = getUndergroundDepthMult(layer);
   const gemShards = Math.max(0, ug?.gemShards ?? 0);
   const legendaryGems = Math.max(0, ug?.legendaryGems ?? 0);
+  const platesOwned = ug?.arceusPlates ?? [];
+  const plateBonusPct = Math.round(getArceusPlateBonusPct(state) * 100);
+  const geodesStock = ug?.geodes ?? {};
+  const totalGeodes = GEODE_DEFS.reduce((s, d) => s + (geodesStock[d.tier] ?? 0), 0);
+  const gemShopOffers = getUndergroundGemShopOffers(state);
   const fossils = ug?.fossils ?? {};
   const totalFossilStock = FOSSIL_DEFS.reduce(
     (sum, def) => sum + Math.max(0, fossils[def.id] ?? 0),
@@ -188,19 +206,31 @@ export function UndergroundPanel({
             <div className="mt-0.5 text-[9.5px] text-cyan-100/75">
               匹配推荐属性每只 <span className="font-black text-amber-300">+25%</span> 收益
             </div>
-            {onToggleAutoRepeatExpeditions && (
-              <button
-                type="button"
-                onClick={onToggleAutoRepeatExpeditions}
-                className={`mt-1.5 px-2.5 py-1 rounded-xl border text-[10px] font-black transition active:scale-95 ${
-                  ug?.autoRepeatExpeditions
-                    ? 'bg-emerald-500/25 border-emerald-300/70 text-emerald-100'
-                    : 'bg-slate-900/70 border-white/15 text-slate-300'
-                }`}
-              >
-                {`🔁 自动领奖续派:${ug?.autoRepeatExpeditions ? '开' : '关'}`}
-              </button>
-            )}
+            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+              {onToggleAutoRepeatExpeditions && (
+                <button
+                  type="button"
+                  onClick={onToggleAutoRepeatExpeditions}
+                  className={`px-2.5 py-1 rounded-xl border text-[10px] font-black transition active:scale-95 ${
+                    ug?.autoRepeatExpeditions
+                      ? 'bg-emerald-500/25 border-emerald-300/70 text-emerald-100'
+                      : 'bg-slate-900/70 border-white/15 text-slate-300'
+                  }`}
+                >
+                  {`🔁 自动领奖续派:${ug?.autoRepeatExpeditions ? '开' : '关'}`}
+                </button>
+              )}
+              {onUpdateState && (
+                <button
+                  type="button"
+                  disabled={gemShards < THEME_REROLL_SHARD_COST}
+                  onClick={() => onUpdateState(rerollUndergroundTheme(state))}
+                  className="px-2.5 py-1 rounded-xl border border-amber-300/50 bg-amber-400/18 disabled:opacity-40 text-[10px] font-black text-amber-100 active:scale-95"
+                >
+                  {`🎲 换主题(${THEME_REROLL_SHARD_COST}碎片)`}
+                </button>
+              )}
+            </div>
           </div>
           <div className="shrink-0 text-right tabular-nums">
             <div className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/45 text-[11px] font-black text-cyan-100">
@@ -227,6 +257,110 @@ export function UndergroundPanel({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </section>
+      )}
+
+      {/* Geodes & 17 Arceus Plates */}
+      {onUpdateState && (
+        <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-amber-200">
+              🪨 晶洞开箱 & 创世神石板 ({platesOwned.length}/{ARCEUS_PLATE_TYPES.length})
+            </span>
+            <span className="text-[9.5px] font-black text-emerald-300 tabular-nums">
+              阿尔宙斯+{plateBonusPct}%
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-black/50 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-400 via-purple-400 to-cyan-300 transition-all"
+              style={{ width: `${Math.round((platesOwned.length / ARCEUS_PLATE_TYPES.length) * 100)}%` }}
+            />
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {GEODE_DEFS.map((def) => {
+              const cnt = geodesStock[def.tier] ?? 0;
+              return (
+                <button
+                  key={def.tier}
+                  type="button"
+                  disabled={cnt <= 0}
+                  onClick={() => {
+                    const res = openGeode(state, def.tier);
+                    if (res) {
+                      onUpdateState(res.state);
+                      setClaimToast(res.rewardText);
+                    }
+                  }}
+                  className="rounded-xl p-1.5 border border-white/10 bg-black/40 disabled:opacity-45 flex flex-col items-center active:scale-95"
+                >
+                  <span className="text-sm leading-none">{def.icon}</span>
+                  <span className="text-[8px] font-bold text-slate-300 mt-0.5 truncate w-full text-center">
+                    {def.name.replace('晶洞', '')}
+                  </span>
+                  <span className="text-[9.5px] font-black text-amber-200 tabular-nums">×{cnt}</span>
+                </button>
+              );
+            })}
+          </div>
+          {totalGeodes > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const res = openAllGeodes(state);
+                if (res.opened > 0) {
+                  onUpdateState(res.state);
+                  setClaimToast(
+                    `🪨 已开启 ${res.opened} 枚晶洞${res.newPlates.length > 0 ? ` · 解锁 ${res.newPlates.length} 块新石板！` : ''}`
+                  );
+                }
+              }}
+              className="w-full py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-purple-400 text-slate-950 text-[10.5px] font-black active:scale-95"
+            >
+              {`✨ 一键开启全部晶洞 (${totalGeodes})`}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 3-hour Rotating Gem Shard Shop */}
+      {onUpdateState && (
+        <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-sky-200">
+              🏪 碎片特惠店（持 {gemShards} 碎片）
+            </span>
+            <button
+              type="button"
+              disabled={state.coins < GEM_SHOP_REROLL_COIN_COST}
+              onClick={() => onUpdateState(rerollUndergroundGemShop(state))}
+              className="px-2 py-1 rounded-lg bg-white/8 border border-white/15 disabled:opacity-40 text-[9px] font-black text-slate-200 active:scale-95"
+            >
+              {`🔄 刷新(${GEM_SHOP_REROLL_COIN_COST.toLocaleString()}金)`}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {gemShopOffers.map((offer) => (
+              <button
+                key={offer.id}
+                type="button"
+                disabled={Boolean(offer.bought) || gemShards < offer.costShards}
+                onClick={() => onUpdateState(buyUndergroundGemShopOffer(state, offer.id))}
+                className={`rounded-xl p-2 border text-left flex flex-col gap-0.5 active:scale-95 ${
+                  offer.bought
+                    ? 'bg-emerald-500/12 border-emerald-400/35 opacity-60'
+                    : gemShards >= offer.costShards
+                      ? 'bg-sky-500/12 border-sky-400/45'
+                      : 'bg-black/35 border-white/10 opacity-55'
+                }`}
+              >
+                <span className="text-[10px] font-black text-white truncate">{offer.label}</span>
+                <span className="text-[9px] font-bold text-amber-200 tabular-nums">
+                  {offer.bought ? '✓ 已兑换' : `${offer.costShards} 碎片`}
+                </span>
+              </button>
+            ))}
+          </div>
         </section>
       )}
 

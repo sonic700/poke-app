@@ -16,9 +16,16 @@ import { getMoonPhaseState } from './moonCycle';
 import { SHINY_RAID_POOL } from './shinyRaids';
 import {
   advanceUndergroundExpeditions,
+  getArceusPlateBonusPct,
   UNDERGROUND_MAX_ENERGY,
   UNDERGROUND_REGEN_MS,
 } from './underground';
+import {
+  advanceBuddyKoProgress,
+  getActiveRoamingEncounter,
+  getNightTypeDamageMult,
+  rollRegionalCollectibleDrop,
+} from './worldEvents';
 import {
   WONDER_TRADE_MAX_CHARGES,
   WONDER_TRADE_REGEN_MS,
@@ -1419,6 +1426,16 @@ export function stepGameState(
           rng
         );
       }
+      const arceusBonusPct = activeMon.speciesId === 493 ? getArceusPlateBonusPct(state) : 0;
+      const pStatsWithPlate =
+        arceusBonusPct > 0
+          ? computePokemonStats(activeMon, eliteTier, shinyDexMult, arceusBonusPct)
+          : pStats;
+      if (hit.damage > 0) {
+        const nightMult = getNightTypeDamageMult(hit.attackType, now);
+        const plateMult = arceusBonusPct > 0 ? pStatsWithPlate.attack / Math.max(1, pStats.attack) : 1;
+        hit.damage = Math.max(1, Math.round(hit.damage * nightMult * plateMult));
+      }
       const finalDmg = hit.damage;
       activeEnemy.hp = Math.max(0, activeEnemy.hp - finalDmg);
       if (finalDmg > 0) {
@@ -1859,6 +1876,8 @@ export function stepGameState(
         };
       }
       state = awardPartyExp(state, expGain, now);
+      state = advanceBuddyKoProgress(state, now);
+      state = rollRegionalCollectibleDrop(state, state.activeRegionId, rng, now);
       state = consumeBerryCharge(state, now);
       const partyTypes = Array.from(
         new Set<PokemonType>(
@@ -2719,6 +2738,46 @@ export function startShinyRaid(
       state.logs,
       'raid',
       `✨ 开启【${shiny ? '✨闪光 ' : ''}${enemy.name}】Lv.${raid.level} 闪光团战（25% 闪光率）！`,
+      now
+    ),
+  };
+}
+
+export function startRoamingBattle(
+  state: GameState,
+  now: number = Date.now()
+): GameState {
+  const roam = getActiveRoamingEncounter(state, now);
+  if (!roam) return state;
+  const partyCheck = validateBossParty(state);
+  if (!partyCheck.ok) {
+    return {
+      ...state,
+      logs: pushLog(state.logs, 'system', `⚠️ ${partyCheck.reason}`, now),
+    };
+  }
+  const enemy = buildEnemyUnit(roam.speciesId, roam.level, '⚡ 游走神兽', {
+    hpMult: 2.2,
+  });
+  return {
+    ...state,
+    farmLoopGymId: null,
+    battle: makeBattleShell(
+      state,
+      'raid_legendary',
+      `⚡ 游走拦截 · ${roam.name}`,
+      [enemy],
+      {
+        raidId: `roam_${roam.speciesId}`,
+        timeLimitMs: 65_000,
+        bossRage: 0,
+        bossRageMoveName: '疾风突袭',
+      }
+    ),
+    logs: pushLog(
+      state.logs,
+      'raid',
+      `⚡ 成功拦截游走神兽【${roam.name}】Lv.${roam.level}（${roam.regionName}）！`,
       now
     ),
   };

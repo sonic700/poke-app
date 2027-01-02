@@ -108,6 +108,7 @@ import {
   spinGameCornerSlots,
 } from './engine/gameCorner';
 import {
+  applyOptimalPokeblockPlan,
   applyRecommendedEvsWithVitamins,
   feedPokeblockTaste,
   maxEvStatWithVitamins,
@@ -117,6 +118,7 @@ import {
   useEvVitamin as applyEvVitamin,
   useGoldBottleCap as applyGoldBottleCap,
   useNatureMint as applyNatureMint,
+  useRainbowPokeblock as applyRainbowPokeblock,
 } from './engine/genetics';
 import { formatMissionReward, getMissionProgress } from './engine/missions';
 import {
@@ -135,11 +137,13 @@ import {
   resetBattleTelemetry,
   startGymBattle,
   startLegendaryRaid,
+  startRoamingBattle,
   startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
   tapBattleAssist,
 } from './engine/simulation';
+import { claimSpiritombSoulsReward, claimZygardeCellsReward } from './engine/worldEvents';
 import {
   TRAINER_AVATARS,
   TRAINER_BORDERS,
@@ -158,6 +162,7 @@ import {
 import { countTotalDex, getCurrentLevelCap, getRegionBadges, isRegionUnlocked } from './engine/stats';
 import {
   importSaveCode,
+  importSaveJson,
   loadGameState,
   resetGameState,
   saveGameState,
@@ -904,6 +909,23 @@ export default function App() {
                   );
                 }
               }}
+              onStartRoaming={() => setState((prev) => startRoamingBattle(prev))}
+              onClaimZygarde={() => {
+                const res = claimZygardeCellsReward(stateRef.current);
+                if (res) {
+                  stateRef.current = res.state;
+                  setState(res.state);
+                  showFloatingToast(`🧬 成功召唤${res.shiny ? '✨闪光' : ''}基格尔德！`);
+                }
+              }}
+              onClaimSpiritomb={() => {
+                const res = claimSpiritombSoulsReward(stateRef.current);
+                if (res) {
+                  stateRef.current = res.state;
+                  setState(res.state);
+                  showFloatingToast(`👻 成功召唤${res.shiny ? '✨闪光' : ''}花岩怪！`);
+                }
+              }}
               onOpenWonderTrade={() => {
                 setTeamSubTab('trade');
                 setActiveTab('team');
@@ -997,6 +1019,10 @@ export default function App() {
               onCraftSupremeGem={() => setState((prev) => craftSupremeGemFromLegendary(prev))}
               onShatterGem={() => setState((prev) => shatterLegendaryGem(prev))}
               onCraftShardsCandy={() => setState((prev) => craftRareCandyFromShards(prev))}
+              onUpdateState={(next) => {
+                stateRef.current = next;
+                setState(next);
+              }}
               onToggleRegionLock={() =>
                 setState((prev) => ({
                   ...prev,
@@ -1086,10 +1112,20 @@ export default function App() {
                 }
               }}
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
+              onUseRainbowPokeblock={(uid, nature) =>
+                setState((prev) => applyRainbowPokeblock(prev, uid, nature))
+              }
               onFeedTaste={(uid, statIdx) =>
                 setState((prev) => feedPokeblockTaste(prev, uid, statIdx, 5))
               }
               onResetTaste={(uid) => setState((prev) => resetPokeblockTaste(prev, uid))}
+              onApplyOptimalTaste={(uid) =>
+                setState((prev) => applyOptimalPokeblockPlan(prev, uid))
+              }
+              onUpdateState={(next) => {
+                stateRef.current = next;
+                setState(next);
+              }}
               onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
               onMaxEvStat={(uid, statIdx) =>
@@ -1187,9 +1223,20 @@ export default function App() {
               onUpgradeFactory={(kind) => setState((prev) => upgradeCandyFactory(prev, kind))}
               onFeedCandy={(uid, type) => setState((prev) => feedCandyToPokemon(prev, uid, type))}
               onFeedCandyBulk={(uid, type) => setState((prev) => feedCandyBulk(prev, uid, type))}
+              onUpdateState={(next) => {
+                stateRef.current = next;
+                setState(next);
+              }}
               onUpdateAutoCatch={(patch) => setState((prev) => updateAutoCatch(prev, patch))}
               onImportSave={(code) => {
                 const loaded = importSaveCode(code);
+                if (!loaded) return false;
+                setState(loaded);
+                saveGameState(loaded);
+                return true;
+              }}
+              onImportSaveJson={(rawText) => {
+                const loaded = importSaveJson(rawText);
                 if (!loaded) return false;
                 setState(loaded);
                 saveGameState(loaded);
@@ -1376,7 +1423,7 @@ export default function App() {
           />
         )}
 
-        {/* Standalone Free Team Simulator & Leveling Calculator Plugin */}
+        {/* Standalone Free Team Simulator, RoadSearch, DepthSearch & Leveling/Taste Calculator */}
         {plannerOpen && (
           <PlannerPluginModal
             state={state}
@@ -1385,6 +1432,15 @@ export default function App() {
               setState((prev) => applyOptimalParty(prev, uids));
               setPlannerOpen(false);
               showFloatingToast('✅ 已应用模拟队伍至出战栏');
+            }}
+            onUpdateState={(next) => {
+              stateRef.current = next;
+              setState(next);
+              showFloatingToast('✅ 已应用能量方块配点');
+            }}
+            onStartExpedition={(routeId, uids) => {
+              setState((prev) => startUndergroundExpedition(prev, routeId, uids));
+              showFloatingToast('🧭 已一键派出地下远征队！');
             }}
             onGoShop={() => {
               setPlannerOpen(false);

@@ -11,9 +11,11 @@ import {
 import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
+import { getSpecialEvolutionHint } from '../engine/worldEvents';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
 import type { GameState, NatureId, OwnedPokemon, RaidJumpTarget, WonderTradeRecord } from '../types/game';
 import { BranchEvolutionModal } from './BranchEvolutionModal';
+import { MaxCandyFeedModal } from './MaxCandyFeedModal';
 import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
@@ -70,8 +72,11 @@ interface TeamTabProps {
   onClearDaycareQueue?: () => void;
   onHatchAllReadyEggs?: () => void;
   onUseMint: (uid: string, nature: NatureId) => void;
+  onUseRainbowPokeblock?: (uid: string, nature: NatureId) => void;
   onFeedTaste?: (uid: string, statIdx: 1 | 2 | 3 | 4 | 5) => void;
   onResetTaste?: (uid: string) => void;
+  onApplyOptimalTaste?: (uid: string) => void;
+  onUpdateState?: (nextState: GameState) => void;
   onUseBottleCap?: (uid: string) => void;
   onUseVitamin?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
@@ -129,8 +134,11 @@ export function TeamTab({
   onClearDaycareQueue,
   onHatchAllReadyEggs,
   onUseMint,
+  onUseRainbowPokeblock,
   onFeedTaste,
   onResetTaste,
+  onApplyOptimalTaste,
+  onUpdateState,
   onUseBottleCap,
   onUseVitamin,
   onMaxEvStat,
@@ -145,6 +153,7 @@ export function TeamTab({
   const [swapMode, setSwapMode] = useState(false);
   const [swapFromIdx, setSwapFromIdx] = useState<number | null>(null);
   const [branchEvoUid, setBranchEvoUid] = useState<string | null>(null);
+  const [maxCandyMonUid, setMaxCandyMonUid] = useState<string | null>(null);
   const filter = boxFilter ?? internalFilter;
   const setFilter = (next: BoxFilter) => {
     setInternalFilter(next);
@@ -862,6 +871,15 @@ export function TeamTab({
               </button>
             )}
 
+            {onUpdateState && selectedMon.level < levelCap && (
+              <button
+                type="button"
+                onClick={() => setMaxCandyMonUid(selectedMon.uid)}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400/22 border border-amber-300/60 text-[10.5px] font-black text-amber-100 active:scale-95"
+              >
+                ⚡ Max喂糖
+              </button>
+            )}
             {selectedSp.evolvesTo.length > 1 ? (
               <button
                 type="button"
@@ -1058,15 +1076,30 @@ export function TeamTab({
               </div>
             </div>
           )}
-          {/* Authentic Pokéblock Taste & Nature Panel */}
+          {/* Special Evolution Hint (Weather / Day-Night / Party) */}
+          {(() => {
+            const hint = getSpecialEvolutionHint(selectedMon.speciesId, state);
+            if (!hint) return null;
+            return (
+              <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/40 text-[10px] font-bold text-indigo-100">
+                {hint}
+              </div>
+            );
+          })()}
+
+          {/* Pokéblock Taste & Nature Panel */}
           <div className="mt-2 pt-2 border-t border-white/10">
             <PokemonGeneticsPanel
               mon={selectedMon}
               coins={state.coins}
               stardust={state.stardust}
               onUseMint={onUseMint}
+              onUseRainbowPokeblock={onUseRainbowPokeblock}
               onFeedTaste={onFeedTaste}
               onResetTaste={onResetTaste}
+              onApplyOptimalTaste={onApplyOptimalTaste}
+              rainbowPokeblocks={state.candyFactory.rainbowPokeblocks ?? 0}
+              stateForTastePlan={state}
               onUseBottleCap={onUseBottleCap}
               onUseVitamin={onUseVitamin}
               onMaxEvStat={onMaxEvStat}
@@ -1251,6 +1284,19 @@ export function TeamTab({
             mon={mon}
             onSelectEvolution={(targetId) => onManualEvolve(mon.uid, targetId)}
             onClose={() => setBranchEvoUid(null)}
+          />
+        );
+      })()}
+
+      {maxCandyMonUid && onUpdateState && (() => {
+        const mon = state.collection.find((p) => p.uid === maxCandyMonUid);
+        if (!mon) return null;
+        return (
+          <MaxCandyFeedModal
+            state={state}
+            mon={mon}
+            onConfirm={(next) => onUpdateState(next)}
+            onClose={() => setMaxCandyMonUid(null)}
           />
         );
       })()}

@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  computeOptimalPokeblockPlan,
   getRecommendedBuild,
   POKEBLOCK_COIN_COST,
   TASTE_MAX_POINTS,
@@ -15,8 +16,12 @@ export interface PokemonGeneticsPanelProps {
   coins: number;
   stardust: number;
   onUseMint: (uid: string, nature: NatureId) => void;
+  onUseRainbowPokeblock?: (uid: string, nature: NatureId) => void;
   onFeedTaste?: (uid: string, statIdx: 1 | 2 | 3 | 4 | 5) => void;
   onResetTaste?: (uid: string) => void;
+  onApplyOptimalTaste?: (uid: string) => void;
+  rainbowPokeblocks?: number;
+  stateForTastePlan?: import('../types/game').GameState;
   // Legacy IV/EV props kept optional for compatibility
   onUseBottleCap?: (uid: string) => void;
   onUseVitamin?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
@@ -84,8 +89,12 @@ export function PokemonGeneticsPanel({
   coins,
   stardust,
   onUseMint,
+  onUseRainbowPokeblock,
   onFeedTaste,
   onResetTaste,
+  onApplyOptimalTaste,
+  rainbowPokeblocks = 0,
+  stateForTastePlan,
 }: PokemonGeneticsPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [mintSheetOpen, setMintSheetOpen] = useState(false);
@@ -110,6 +119,10 @@ export function PokemonGeneticsPanel({
     currentNatureId === rec.primaryNature || currentNatureId === rec.altNature;
   const canApplyRecMint = currentNatureId !== rec.primaryNature && stardust >= MINT_COST;
   const selectedNatureEntry = NATURE_BY_ID[selectedNature] ?? NATURE_LIST[0];
+  const optimalTastePlan = useMemo(
+    () => (stateForTastePlan ? computeOptimalPokeblockPlan(stateForTastePlan, mon.uid) : null),
+    [stateForTastePlan, mon.uid]
+  );
 
   const natureOptions = useMemo<BottomSheetOption[]>(() => {
     const sorted = [...NATURE_LIST].sort((a, b) => {
@@ -204,6 +217,27 @@ export function PokemonGeneticsPanel({
                 <span className="text-[8.5px] font-black text-emerald-300 shrink-0">✓已匹配</span>
               )}
             </div>
+
+            {optimalTastePlan && onApplyOptimalTaste && (
+              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                <span className="text-[9px] text-pink-200 min-w-0 truncate">
+                  {`推荐配点：${optimalTastePlan.statLabels[0]} + ${optimalTastePlan.statLabels[1]}（+${optimalTastePlan.gainPct}% 战力）`}
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    optimalTastePlan.pointsNeeded[0] + optimalTastePlan.pointsNeeded[1] <= 0 ||
+                    coins < POKEBLOCK_COIN_COST
+                  }
+                  onClick={() => onApplyOptimalTaste(mon.uid)}
+                  className="px-2 py-1 rounded-md bg-pink-500/25 border border-pink-400/55 disabled:opacity-40 text-[8.5px] font-black text-pink-100 shrink-0 active:scale-95"
+                >
+                  {optimalTastePlan.pointsNeeded[0] + optimalTastePlan.pointsNeeded[1] <= 0
+                    ? '✓已满点'
+                    : '⚡ 一键最优配点'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 5-row Pokéblock Taste Table */}
@@ -325,6 +359,16 @@ export function PokemonGeneticsPanel({
               薄荷(300尘)
             </button>
           </div>
+
+          {onUseRainbowPokeblock && rainbowPokeblocks > 0 && selectedNature !== currentNatureId && (
+            <button
+              type="button"
+              onClick={() => onUseRainbowPokeblock(mon.uid, selectedNature)}
+              className="w-full py-1.5 px-2 rounded-xl bg-gradient-to-r from-pink-500/25 via-amber-400/25 to-sky-500/25 border border-amber-300/55 text-[10px] font-black text-amber-100 active:scale-95"
+            >
+              {`🌈 消耗彩虹方块免费改性格为【${selectedNatureEntry.name}】（存 ${rainbowPokeblocks}）`}
+            </button>
+          )}
 
           <BottomSheetPicker
             open={mintSheetOpen}

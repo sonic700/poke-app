@@ -4,18 +4,21 @@ import { POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
 import {
   findOptimalPartyForTarget,
+  findOptimalRoadParty,
   listAdvisorTargets,
   simulateMatchupWinRate,
 } from '../engine/advisor';
 import { EXP_CANDY_TIERS } from '../engine/candyFactory';
+import { applyOptimalPokeblockPlan, computeOptimalPokeblockPlan } from '../engine/genetics';
 import {
   computeBattleBaseExp,
   computePokemonStats,
   expForLevel,
   MAX_LEVEL,
 } from '../engine/stats';
+import { EXPEDITION_ROUTES, findOptimalUndergroundDepthTeam } from '../engine/underground';
 import { estimateWorldBossTeamDamage, pickRecommendedWorldBossTeam } from '../engine/worldBoss';
-import type { GameState, OwnedPokemon } from '../types/game';
+import type { GameState, OwnedPokemon, RegionId } from '../types/game';
 import { ItemIcon } from './AssetIcons';
 import { BottomSheetPicker, type BottomSheetOption } from './BottomSheetPicker';
 import { PokemonSprite } from './PokemonSprite';
@@ -24,20 +27,26 @@ interface PlannerPluginModalProps {
   state: GameState;
   onClose: () => void;
   onApplyParty: (uids: string[]) => void;
+  onUpdateState?: (nextState: GameState) => void;
+  onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onGoShop?: () => void;
   onGoBestExpRoute?: () => void;
 }
 
-type PlannerTab = 'sim' | 'level';
+type PlannerTab = 'sim' | 'road' | 'depth' | 'level';
 
 export function PlannerPluginModal({
   state,
   onClose,
   onApplyParty,
+  onUpdateState,
+  onStartExpedition,
   onGoShop,
   onGoBestExpRoute,
 }: PlannerPluginModalProps) {
   const [tab, setTab] = useState<PlannerTab>('sim');
+  const [roadMode, setRoadMode] = useState<'league' | 'candy_run'>('league');
+  const [roadRegionId, setRoadRegionId] = useState<RegionId>(state.activeRegionId);
 
   // === Tab 1: Free Team Simulator ===
   const targets = useMemo(() => listAdvisorTargets(state), [state]);
@@ -295,6 +304,27 @@ export function PlannerPluginModal({
 
   const selectedSingleMon = byUid.get(singleUid) ?? sortedCollection[0] ?? null;
 
+  const roadReport = useMemo(
+    () => (tab === 'road' ? findOptimalRoadParty(state, roadMode, roadRegionId) : null),
+    [state, tab, roadMode, roadRegionId]
+  );
+
+  const depthReports = useMemo(
+    () =>
+      tab === 'depth'
+        ? EXPEDITION_ROUTES.map((route) => ({
+            route,
+            report: findOptimalUndergroundDepthTeam(state, route.id),
+          }))
+        : [],
+    [state, tab]
+  );
+
+  const tastePlan = useMemo(
+    () => (tab === 'level' && selectedSingleMon ? computeOptimalPokeblockPlan(state, selectedSingleMon.uid) : null),
+    [state, tab, selectedSingleMon]
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/78 backdrop-blur-sm sm:p-2.5"
@@ -327,37 +357,198 @@ export function PlannerPluginModal({
           </button>
         </div>
 
-        {/* 2-Tab Switcher */}
-        <div className="shrink-0 grid grid-cols-2 gap-1.5 px-3 pt-2.5 pb-1">
-          <button
-            type="button"
-            onClick={() => setTab('sim')}
-            className={`py-2.5 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
-              tab === 'sim'
-                ? 'bg-sky-500/25 border border-sky-400/60 text-sky-100'
-                : 'bg-black/35 border border-white/8 text-slate-400'
-            }`}
-          >
-            <Swords className="w-3.5 h-3.5" />
-            自由配队模拟
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('level')}
-            className={`py-2.5 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
-              tab === 'level'
-                ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-100'
-                : 'bg-black/35 border border-white/8 text-slate-400'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            练级计算器
-          </button>
+        {/* 4-Tab Switcher (Single Sim / RoadSearch / DepthSearch / Level & Taste) */}
+        <div className="shrink-0 grid grid-cols-4 gap-1 px-2.5 pt-2.5 pb-1">
+          {(
+            [
+              { id: 'sim' as const, label: '单场模拟', icon: Swords, cls: 'bg-sky-500/25 border-sky-400/60 text-sky-100' },
+              { id: 'road' as const, label: '连战优化', icon: Calculator, cls: 'bg-purple-500/25 border-purple-400/60 text-purple-100' },
+              { id: 'depth' as const, label: '地下深度', icon: Search, cls: 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100' },
+              { id: 'level' as const, label: '练级配点', icon: Sparkles, cls: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100' },
+            ]
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`py-2 px-0.5 rounded-2xl text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] border ${
+                  active ? item.cls : 'bg-black/35 border-white/8 text-slate-400'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-3">
-          {tab === 'sim' ? (
+          {tab === 'road' && roadReport ? (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRoadMode('league')}
+                  className={`py-2 rounded-xl border text-[11px] font-black ${
+                    roadMode === 'league'
+                      ? 'bg-purple-500/25 border-purple-400/60 text-purple-100'
+                      : 'bg-black/35 border-white/10 text-slate-400'
+                  }`}
+                >
+                  🏆 地区联盟 5 连战
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoadMode('candy_run')}
+                  className={`py-2 rounded-xl border text-[11px] font-black ${
+                    roadMode === 'candy_run'
+                      ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
+                      : 'bg-black/35 border-white/10 text-slate-400'
+                  }`}
+                >
+                  🍬 糖果工厂 10 层
+                </button>
+              </div>
+
+              {roadMode === 'league' && (
+                <div className="flex items-center gap-1 overflow-x-auto poke-scroll pb-0.5">
+                  {(['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola'] as RegionId[]).map((rid) => (
+                    <button
+                      key={rid}
+                      type="button"
+                      onClick={() => setRoadRegionId(rid)}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-black shrink-0 ${
+                        roadRegionId === rid
+                          ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
+                          : 'bg-black/35 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      {({ kanto: '关都', johto: '城都', hoenn: '丰缘', sinnoh: '神奥', unova: '合众', kalos: '卡洛斯', alola: '阿罗拉' })[rid]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <section className="rounded-2xl p-3 border border-purple-400/40 bg-purple-950/25 flex flex-col gap-2.5">
+                <div className="text-[11px] font-black text-purple-100">{roadReport.summary}</div>
+                <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+                  <div className="rounded-xl bg-black/40 p-2">
+                    <div className="text-[9px] text-slate-400">全通率</div>
+                    <div className="text-sm font-black text-emerald-300">{roadReport.winRatePct}%</div>
+                  </div>
+                  <div className="rounded-xl bg-black/40 p-2">
+                    <div className="text-[9px] text-slate-400">均通场数</div>
+                    <div className="text-sm font-black text-amber-200">
+                      {roadReport.expectedStagesCleared}/{roadReport.totalStages}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-black/40 p-2">
+                    <div className="text-[9px] text-slate-400">均存活</div>
+                    <div className="text-sm font-black text-sky-200">{roadReport.avgSurvivors}只</div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-6 gap-1">
+                  {roadReport.optimalPartyUids.map((uid) => {
+                    const m = byUid.get(uid);
+                    if (!m) return null;
+                    return (
+                      <div
+                        key={uid}
+                        className="rounded-xl bg-black/45 border border-white/10 p-1 flex flex-col items-center"
+                      >
+                        <PokemonSprite
+                          speciesId={m.speciesId}
+                          megaId={m.megaId}
+                          formId={m.formId}
+                          shiny={Boolean(m.shiny && !m.useNormalVisual)}
+                          size={34}
+                        />
+                        <span className="text-[7.5px] text-slate-300 tabular-nums">L{m.level}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={roadReport.optimalPartyUids.length === 0}
+                  onClick={() => {
+                    onApplyParty(roadReport.optimalPartyUids);
+                    onClose();
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-400 to-sky-400 text-slate-950 text-[11px] font-black active:scale-[0.98]"
+                >
+                  ✅ 应用连战最优队伍
+                </button>
+              </section>
+            </div>
+          ) : tab === 'depth' ? (
+            <div className="flex flex-col gap-2.5">
+              <div className="text-[10.5px] text-slate-300 px-1">
+                根据当前闲置池与路线推荐属性，自动预测各路线可推进深度（DepthSearch）：
+              </div>
+              {depthReports.map(({ route, report }) => (
+                <section
+                  key={route.id}
+                  className="poke-card rounded-2xl p-2.5 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-black text-white">
+                        {route.icon} {route.name}
+                      </div>
+                      <div className="text-[9.5px] text-cyan-200 tabular-nums">
+                        {`预测推进：F${report.estStartLayer} → F${report.estEndLayer} (+${report.estDepthGain}层) · 晶洞概率 ${report.estGeodeChancePct}%`}
+                      </div>
+                    </div>
+                    <span className="text-[9.5px] font-black text-amber-200 tabular-nums shrink-0">
+                      克制 {report.typeMatches}/3
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {report.partyUids.map((uid) => {
+                        const m = byUid.get(uid);
+                        if (!m) return null;
+                        return (
+                          <div
+                            key={uid}
+                            className="w-9 h-9 rounded-lg bg-black/45 border border-white/10 flex items-center justify-center"
+                          >
+                            <PokemonSprite
+                              speciesId={m.speciesId}
+                              megaId={m.megaId}
+                              formId={m.formId}
+                              shiny={Boolean(m.shiny && !m.useNormalVisual)}
+                              size={32}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {onStartExpedition && (
+                      <button
+                        type="button"
+                        disabled={report.partyUids.length === 0}
+                        onClick={() => {
+                          onStartExpedition(route.id, report.partyUids);
+                          onClose();
+                        }}
+                        className="px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 disabled:opacity-40 text-slate-950 text-[10.5px] font-black shrink-0 active:scale-95"
+                      >
+                        一键派出
+                      </button>
+                    )}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : tab === 'sim' ? (
             <>
               {/* Target Selector Card (replaces native select) */}
               <div className="flex flex-col gap-1.5">
@@ -828,6 +1019,35 @@ export function PlannerPluginModal({
                   )}
                 </div>
               </section>
+
+              {/* Taste Optimizer Card */}
+              {tastePlan && selectedSingleMon && (
+                <section className="rounded-2xl p-2.5 border border-pink-400/40 bg-pink-950/20 flex flex-col gap-2 text-[10.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-pink-200">
+                      🍬 能量方块推荐配点 · {POKEDEX[selectedSingleMon.speciesId]?.name ?? selectedSingleMon.speciesId}
+                    </span>
+                    <span className="font-black text-emerald-300 tabular-nums">
+                      +{tastePlan.gainPct}% 战力
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-300">
+                    {`推荐强化：${tastePlan.statLabels[0]} + ${tastePlan.statLabels[1]}（${tastePlan.reason}）· 预估花费 ${tastePlan.totalCoinCost.toLocaleString()} 金`}
+                  </div>
+                  {onUpdateState && (
+                    <button
+                      type="button"
+                      disabled={tastePlan.pointsNeeded[0] + tastePlan.pointsNeeded[1] <= 0}
+                      onClick={() => onUpdateState(applyOptimalPokeblockPlan(state, selectedSingleMon.uid))}
+                      className="w-full py-2 rounded-xl bg-gradient-to-r from-pink-400 to-amber-300 disabled:opacity-40 text-slate-950 text-[10.5px] font-black active:scale-[0.98]"
+                    >
+                      {tastePlan.pointsNeeded[0] + tastePlan.pointsNeeded[1] <= 0
+                        ? '✓ 已达最优配点'
+                        : '⚡ 一键按推荐喂能量方块'}
+                    </button>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>

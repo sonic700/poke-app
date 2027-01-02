@@ -71,6 +71,7 @@ import {
   spawnWildBattle,
   startGymBattle,
   startLegendaryRaid,
+  startRoamingBattle,
   startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
@@ -97,6 +98,8 @@ import {
 } from './worldBoss';
 import {
   awardBattleEvs,
+  applyOptimalPokeblockPlan,
+  computeOptimalPokeblockPlan,
   feedPokeblockTaste,
   getIvSummary,
   applyRecommendedEvsWithVitamins,
@@ -110,6 +113,7 @@ import {
   useEvVitamin,
   useGoldBottleCap,
   useNatureMint,
+  useRainbowPokeblock,
 } from './genetics';
 import {
   applyPrimalAbilityMult,
@@ -131,13 +135,14 @@ import {
   REGION_DIFFICULTY_SCALE,
   validateBossParty,
 } from './stats';
-import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
+import { createInitialGameState, exportSaveCode, exportSaveJson, importSaveCode, importSaveJson } from './storage';
 import {
   applyOptimalParty,
   autoEquipBestHeldItems,
   buildTrainedTeamPlans,
   buildTrainingRecommendations,
   findOptimalPartyForTarget,
+  findOptimalRoadParty,
   focusTrainPokemon,
   getOptimalFarmingRecommendations,
   listAdvisorTargets,
@@ -172,15 +177,34 @@ import {
   buyExpCandiesWithCoins,
   buyTieredExpCandy,
   estimateFarmingRates,
+  executeMaxCandyFeed,
   EXP_CANDY_COIN_PRICE,
   feedCandyBulk,
   feedCandyToPokemon,
   feedTieredExpCandy,
   getCandyStorageCap,
   getShinyDexBonus,
+  planMaxCandyFeed,
   tickCandyFactory,
   upgradeCandyFactory,
 } from './candyFactory';
+import {
+  challengeBlocBoss,
+  climbCandyRunBatch,
+  fightCandyRunFloor,
+  getTodayBlocBoss,
+} from './candyRun';
+import {
+  advanceBuddyKoProgress,
+  claimSpiritombSoulsReward,
+  claimZygardeCellsReward,
+  getActiveRoamingEncounter,
+  getNightTypeDamageMult,
+  getTimeOfDayState,
+  rollRegionalCollectibleDrop,
+  SPIRITOMB_SOULS_TARGET,
+  ZYGARDE_CELLS_TARGET,
+} from './worldEvents';
 import {
   advanceDaycareProgress,
   autoFillDaycareSlots,
@@ -228,14 +252,22 @@ import { enterSafariZone, safariAction } from './safari';
 import {
   advanceUndergroundExpeditions,
   advanceUndergroundLayer,
+  ARCEUS_PLATE_TYPES,
+  buyUndergroundGemShopOffer,
   claimUndergroundExpedition,
   compareMainPartyForRoute,
   craftRareCandyFromShards,
   craftSupremeGemFromLegendary,
   digUndergroundTile,
   ensureUndergroundGrid,
+  findOptimalUndergroundDepthTeam,
+  getArceusPlateBonusPct,
   getRecommendedUndergroundCandidates,
+  getUndergroundGemShopOffers,
   getUndergroundTheme,
+  openAllGeodes,
+  openGeode,
+  rerollUndergroundTheme,
   reviveFossil,
   shatterLegendaryGem,
   startUndergroundExpedition,
@@ -3241,5 +3273,161 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
     const report = findOptimalPartyForTarget(s, nihilego!);
     expect(report.optimalSim.winRatePct).toBeGreaterThanOrEqual(80);
+  });
+
+  it('supports v5.1.0 Candy Run, Bloc Boss, Max Candy Feed, Geodes & 17 Arceus Plates, DepthSearch, RoadSearch, Taste Optimizer, Buddy KO, Time/Roaming, Collectibles & JSON save', () => {
+    let s = createInitialGameState(1000);
+    const strongRoster = [445, 260, 376, 530, 65, 149, 248, 373, 448, 635].map((speciesId, idx) => ({
+      uid: `v51_${idx}`,
+      speciesId,
+      level: 100,
+      exp: 0,
+      shiny: idx === 0,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      gemRank: idx < 4 ? 2 : 1,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+    }));
+    s = {
+      ...s,
+      coins: 500_000,
+      clearedRegions: ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos'],
+      defeatedGymIds: REGIONS.flatMap((r) => r.gyms.map((g) => g.id)),
+      collection: strongRoster,
+      partyUids: strongRoster.slice(0, 6).map((m) => m.uid),
+      buddyUid: strongRoster[0].uid,
+      candyFactory: {
+        ...s.candyFactory,
+        expCandiesS: 5,
+        expCandiesM: 4,
+        expCandiesXL: 3,
+        expCandiesBig: 2,
+        rareCandies: 3,
+      },
+      underground: {
+        ...s.underground,
+        gemShards: 300,
+        geodes: { common: 2, supreme: 2 },
+        arceusPlates: [],
+      },
+    };
+
+    // 1. Candy Run & Bloc Boss
+    const cr1 = fightCandyRunFloor(s, () => 0.4, 2000);
+    expect(cr1.won).toBe(true);
+    expect(cr1.xlGained).toBeGreaterThanOrEqual(1);
+    const crBatch = climbCandyRunBatch(cr1.state, 3, () => 0.4, 3000);
+    expect(crBatch.cleared).toBeGreaterThanOrEqual(1);
+
+    expect(getTodayBlocBoss(4000).name.length).toBeGreaterThan(0);
+    const blocRes = challengeBlocBoss(crBatch.state, undefined, () => 0.5, 4000);
+    expect(blocRes.won).toBe(true);
+    expect(blocRes.state.candyFactory.rainbowPokeblocks).toBe(1);
+
+    // 2. Max Candy Feed (small_first, big_first, rare candy)
+    let lowMonState = {
+      ...blocRes.state,
+      collection: [
+        ...blocRes.state.collection,
+        {
+          uid: 'low_feed',
+          speciesId: 1,
+          level: 5,
+          exp: 0,
+          shiny: false,
+          stars: 1,
+          megaId: null,
+          supremeRank: 0,
+          gemRank: 0,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+    };
+    const planSmall = planMaxCandyFeed(lowMonState, 'low_feed', 20, 'small_first', false);
+    const planBig = planMaxCandyFeed(lowMonState, 'low_feed', 20, 'big_first', true);
+    expect(planSmall.totalCandiesUsed).toBeGreaterThan(0);
+    expect(planBig.toLv).toBeGreaterThanOrEqual(20);
+    lowMonState = executeMaxCandyFeed(lowMonState, 'low_feed', 20, 'big_first', true, 5000);
+    expect(lowMonState.collection.find((p) => p.uid === 'low_feed')!.level).toBeGreaterThanOrEqual(20);
+
+    // 3. Geodes, 17 Arceus Plates (+1%/plate, +20% at 17), Theme Reroll, Gem Shop, DepthSearch
+    const g1 = openGeode(lowMonState, 'supreme', () => 0.1, 6000);
+    expect(g1).not.toBeNull();
+    expect(g1!.unlockedPlate).toBeDefined();
+    const allG = openAllGeodes(g1!.state, () => 0.1, 6100);
+    expect(allG.opened).toBeGreaterThanOrEqual(1);
+    expect(
+      getArceusPlateBonusPct({
+        ...allG.state,
+        underground: { ...allG.state.underground, arceusPlates: [...ARCEUS_PLATE_TYPES] },
+      })
+    ).toBe(0.2);
+
+    const oldTheme = getUndergroundTheme(allG.state.underground.layer, allG.state.underground.themeOverrideId).id;
+    const rerolled = rerollUndergroundTheme(allG.state, () => 0.5, 6200);
+    const newTheme = getUndergroundTheme(rerolled.underground.layer, rerolled.underground.themeOverrideId).id;
+    expect(newTheme).not.toBe(oldTheme);
+
+    const offers = getUndergroundGemShopOffers(rerolled, 6300);
+    expect(offers).toHaveLength(4);
+    const boughtState = buyUndergroundGemShopOffer(rerolled, offers[0].id, 6300);
+    expect(boughtState.underground.gemShards).toBeLessThan(rerolled.underground.gemShards!);
+
+    const depth = findOptimalUndergroundDepthTeam(boughtState, 'exp_fossil');
+    expect(depth.partyUids.length).toBeGreaterThan(0);
+    expect(depth.estDepthGain).toBeGreaterThanOrEqual(1);
+
+    // 4. RoadSearch (League & Candy Run) & Taste Optimizer + Rainbow Pokéblock
+    const roadLeague = findOptimalRoadParty(boughtState, 'league', 'kanto');
+    expect(roadLeague.optimalPartyUids.length).toBeGreaterThan(0);
+    expect(roadLeague.totalStages).toBe(5);
+    const roadCandy = findOptimalRoadParty(boughtState, 'candy_run');
+    expect(roadCandy.totalStages).toBe(10);
+
+    const tastePlan = computeOptimalPokeblockPlan(boughtState, strongRoster[0].uid)!;
+    expect(tastePlan.recommendedStats).toHaveLength(2);
+    const afterTaste = applyOptimalPokeblockPlan(boughtState, strongRoster[0].uid, 6400);
+    expect(afterTaste.collection.find((p) => p.uid === strongRoster[0].uid)?.tastePoints?.some((v) => v > 0)).toBe(true);
+    const afterRainbow = useRainbowPokeblock(afterTaste, strongRoster[0].uid, 'jolly', 6500);
+    expect(afterRainbow.collection.find((p) => p.uid === strongRoster[0].uid)?.nature).toBe('jolly');
+
+    // 5. Buddy K.O. reward, Time of Day, Roaming Legendary, Regional Collectibles & JSON save round-trip
+    let koState: typeof s = { ...afterRainbow, buddyKoUid: strongRoster[0].uid, buddyKoCount: 49 };
+    const preM = koState.candyFactory.expCandiesM ?? 0;
+    koState = advanceBuddyKoProgress(koState, 6600);
+    expect((koState.candyFactory.expCandiesM ?? 0)).toBe(preM + 1);
+
+    const nightTs = new Date(2027, 0, 2, 22, 0, 0).getTime();
+    expect(getTimeOfDayState(nightTs).nightBoostActive).toBe(true);
+    expect(getNightTypeDamageMult('ghost', nightTs)).toBe(1.1);
+
+    // Find a slot timestamp where roaming is active
+    let activeRoamTs = 900_000;
+    while (!getActiveRoamingEncounter(koState, activeRoamTs) && activeRoamTs < 900_000 * 10) {
+      activeRoamTs += 900_000;
+    }
+    expect(getActiveRoamingEncounter(koState, activeRoamTs)).not.toBeNull();
+    const roamBattleState = startRoamingBattle(koState, activeRoamTs);
+    expect(roamBattleState.battle?.title).toContain('游走拦截');
+
+    let colState: typeof s = { ...koState, zygardeCells: ZYGARDE_CELLS_TARGET - 1, spiritombSouls: SPIRITOMB_SOULS_TARGET - 1 };
+    colState = rollRegionalCollectibleDrop(colState, 'kalos', () => 0.01, 7000);
+    colState = rollRegionalCollectibleDrop(colState, 'sinnoh', () => 0.05, 7001);
+    expect(colState.zygardeCells).toBe(ZYGARDE_CELLS_TARGET);
+    expect(colState.spiritombSouls).toBe(SPIRITOMB_SOULS_TARGET);
+    const zygRes = claimZygardeCellsReward(colState, () => 0.5, 7010)!;
+    const sptRes = claimSpiritombSoulsReward(zygRes.state, () => 0.5, 7020)!;
+    expect(sptRes.state.pokedex[718]?.caught).toBe(true);
+    expect(sptRes.state.pokedex[442]?.caught).toBe(true);
+
+    const jsonSave = exportSaveJson(sptRes.state);
+    const jsonLoaded = importSaveJson(jsonSave)!;
+    expect(jsonLoaded.pokedex[718]?.caught).toBe(true);
+    expect(jsonLoaded.candyFactory.rainbowPokeblocks).toBe(0);
   });
 });

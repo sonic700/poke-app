@@ -1022,6 +1022,11 @@ export function importSaveCode(code: string): GameState | null {
         : [],
       migratedToV5: Boolean(parsed.migratedToV5),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
+      buddyKoCount: typeof parsed.buddyKoCount === 'number' ? Math.max(0, Math.floor(parsed.buddyKoCount)) : 0,
+      buddyKoUid: typeof parsed.buddyKoUid === 'string' ? parsed.buddyKoUid : null,
+      zygardeCells: typeof parsed.zygardeCells === 'number' ? Math.max(0, Math.floor(parsed.zygardeCells)) : 0,
+      spiritombSouls: typeof parsed.spiritombSouls === 'number' ? Math.max(0, Math.floor(parsed.spiritombSouls)) : 0,
+      roamingEncounter: parsed.roamingEncounter ?? null,
     };
     const migrated = migrateSaveToV5(
       migrateRemovedMarketAndBallSaver(
@@ -1033,6 +1038,39 @@ export function importSaveCode(code: string): GameState | null {
     );
     migrated.battle = spawnWildBattle(migrated);
     return migrated;
+  } catch {
+    return null;
+  }
+}
+
+export function exportSaveJson(state: GameState): string {
+  const clean: GameState = { ...state, pendingOfflineReport: null };
+  return JSON.stringify(
+    {
+      pokecatchIdleFormat: 1,
+      exportedAt: new Date().toISOString(),
+      state: clean,
+    },
+    null,
+    2
+  );
+}
+
+export function importSaveJson(rawText: string): GameState | null {
+  try {
+    const trimmed = rawText.trim();
+    if (!trimmed) return null;
+    const parsed = JSON.parse(trimmed) as { pokecatchIdleFormat?: number; state?: GameState } & Partial<GameState>;
+    const payload = parsed.pokecatchIdleFormat === 1 && parsed.state ? parsed.state : parsed;
+    if (!payload || !Array.isArray(payload.collection)) return null;
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    const code = btoa(bin);
+    return importSaveCode(code);
   } catch {
     return null;
   }

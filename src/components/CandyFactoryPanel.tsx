@@ -13,8 +13,20 @@ import {
   getExpCandyGain,
   getShinyDexBonus,
 } from '../engine/candyFactory';
+import {
+  BLOC_BOSS_MAX_CLEARS_PER_DAY,
+  CANDY_RUN_MAX_FLOOR,
+  challengeBlocBoss,
+  climbCandyRunBatch,
+  fightCandyRunFloor,
+  getTodayBlocBoss,
+  isCandyRunUnlocked,
+  pickRecommendedBlocBossTeam,
+} from '../engine/candyRun';
+import { getTodayDateKey } from '../engine/missions';
 import { expForLevel, getCurrentLevelCap } from '../engine/stats';
 import type { GameState, OwnedPokemon } from '../types/game';
+import { MaxCandyFeedModal } from './MaxCandyFeedModal';
 import { PokemonSprite } from './PokemonSprite';
 
 interface CandyFactoryPanelProps {
@@ -22,6 +34,7 @@ interface CandyFactoryPanelProps {
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
+  onUpdateState?: (nextState: GameState) => void;
 }
 
 function formatRate(value: number): string {
@@ -46,8 +59,12 @@ export function CandyFactoryPanel({
   onUpgradeFactory,
   onFeedCandy,
   onFeedCandyBulk,
+  onUpdateState,
 }: CandyFactoryPanelProps) {
   const [feedScope, setFeedScope] = useState<'party' | 'all'>('party');
+  const [factoryTab, setFactoryTab] = useState<'idle' | 'run' | 'bloc'>('idle');
+  const [maxFeedMonUid, setMaxFeedMonUid] = useState<string | null>(null);
+  const [runToast, setRunToast] = useState<string | null>(null);
 
   const shinyBonus = useMemo(() => getShinyDexBonus(state), [state]);
   const rates = useMemo(() => estimateFarmingRates(state), [state]);
@@ -113,9 +130,197 @@ export function CandyFactoryPanel({
 
   const nextSpeedSec = (getCandyProductionIntervalMs(Math.min(CANDY_MAX_LEVEL, cf.speedLevel + 1)) / 1000).toFixed(1);
   const nextStorageCap = getCandyStorageCap(Math.min(CANDY_MAX_LEVEL, cf.storageLevel + 1));
+  const candyRunUnlocked = isCandyRunUnlocked(state);
+  const curRunFloor = Math.max(1, cf.candyRunCurrentFloor ?? 1);
+  const bestRunFloor = cf.candyRunBestFloor ?? 0;
+  const blocBoss = useMemo(() => getTodayBlocBoss(), []);
+  const blocClearsUsed =
+    cf.blocBossDateKey === getTodayDateKey() ? (cf.blocBossClearsToday ?? 0) : 0;
+  const blocClearsLeft = Math.max(0, BLOC_BOSS_MAX_CLEARS_PER_DAY - blocClearsUsed);
+  const blocTeamUids = useMemo(() => pickRecommendedBlocBossTeam(state), [state]);
+  const maxFeedMon = maxFeedMonUid
+    ? (state.collection.find((p) => p.uid === maxFeedMonUid) ?? null)
+    : null;
 
   return (
     <div className="flex flex-col gap-3">
+      {/* 3-Tab Switcher: Idle Factory / Candy Run / Bloc Boss */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setFactoryTab('idle')}
+          className={`py-2 rounded-xl text-[10.5px] font-black transition active:scale-95 ${
+            factoryTab === 'idle'
+              ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🏭 挂机喂糖
+        </button>
+        <button
+          type="button"
+          onClick={() => setFactoryTab('run')}
+          className={`py-2 rounded-xl text-[10.5px] font-black transition active:scale-95 ${
+            factoryTab === 'run'
+              ? 'bg-amber-400/25 border border-amber-300/60 text-amber-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🍬 糖果闯关
+        </button>
+        <button
+          type="button"
+          onClick={() => setFactoryTab('bloc')}
+          className={`py-2 rounded-xl text-[10.5px] font-black transition active:scale-95 ${
+            factoryTab === 'bloc'
+              ? 'bg-pink-500/25 border border-pink-400/60 text-pink-100'
+              : 'text-slate-400'
+          }`}
+        >
+          🧁 甜点Boss
+        </button>
+      </div>
+
+      {runToast && (
+        <div className="rounded-xl px-3 py-2 border border-amber-300/50 bg-amber-500/15 text-[10.5px] font-bold text-amber-100">
+          {runToast}
+        </div>
+      )}
+
+      {factoryTab === 'run' && (
+        <section className="poke-card rounded-2xl p-3 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-amber-200">🍬 糖果工厂闯关</h3>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                6人无尽爬塔（{CANDY_RUN_MAX_FLOOR}层）· 60层起敌人升阶 · 产 XL/BIG 经验糖
+              </p>
+            </div>
+            <span className="px-2 py-1 rounded-xl bg-amber-400/20 border border-amber-300/55 text-[10px] font-black text-amber-100 tabular-nums shrink-0">
+              最高 {bestRunFloor} 层
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+            <div className="rounded-xl bg-black/40 border border-white/8 p-2">
+              <div className="text-[9px] text-slate-400">当前层</div>
+              <div className="text-sm font-black text-white">F{curRunFloor}</div>
+            </div>
+            <div className="rounded-xl bg-black/40 border border-white/8 p-2">
+              <div className="text-[9px] text-slate-400">XL 糖果</div>
+              <div className="text-sm font-black text-cyan-200">{cf.expCandiesXL ?? 0}</div>
+            </div>
+            <div className="rounded-xl bg-black/40 border border-white/8 p-2">
+              <div className="text-[9px] text-slate-400">BIG 糖果</div>
+              <div className="text-sm font-black text-amber-200">{cf.expCandiesBig ?? 0}</div>
+            </div>
+          </div>
+
+          {!candyRunUnlocked ? (
+            <div className="rounded-xl bg-black/40 border border-white/10 p-3 text-center text-[11px] text-slate-400">
+              🔒 通关丰缘联盟或集齐 24 枚徽章后解锁
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const res = fightCandyRunFloor(state);
+                  onUpdateState?.(res.state);
+                  setRunToast(
+                    res.won
+                      ? `✅ 通关第 ${res.floor} 层！XL×${res.xlGained}${res.bigGained ? ` · BIG×${res.bigGained}` : ''}`
+                      : `❌ 第 ${res.floor} 层失利，调整阵容后再战`
+                  );
+                }}
+                className="py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 text-[11px] font-black active:scale-95"
+              >
+                ⚔️ 挑战第 {curRunFloor} 层
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = climbCandyRunBatch(state, 10);
+                  onUpdateState?.(res.state);
+                  setRunToast(
+                    res.cleared > 0
+                      ? `⚡ 连爬 ${res.cleared} 层！XL×${res.xlGained}${res.bigGained ? ` · BIG×${res.bigGained}` : ''}`
+                      : `❌ 当前层暂未攻破`
+                  );
+                }}
+                className="py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 text-[11px] font-black active:scale-95"
+              >
+                ⚡ 连爬 10 层
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {factoryTab === 'bloc' && (
+        <section className="poke-card rounded-2xl p-3 flex flex-col gap-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-pink-200">🧁 {blocBoss.name}</h3>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                今日偏好：{blocBoss.flavorLabel} · 10人围攻产出🌈彩虹方块（免费改性格）
+              </p>
+            </div>
+            <span className="px-2 py-1 rounded-xl bg-pink-500/20 border border-pink-400/50 text-[10px] font-black text-pink-100 tabular-nums shrink-0">
+              剩 {blocClearsLeft}/{BLOC_BOSS_MAX_CLEARS_PER_DAY} 次
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-black/35 border border-white/10 text-[10.5px]">
+            <span className="text-slate-300">🌈 持有彩虹能量方块</span>
+            <span className="font-black text-amber-200 tabular-nums">
+              {cf.rainbowPokeblocks ?? 0} 颗
+            </span>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1">
+            {blocTeamUids.map((uid) => {
+              const mon = state.collection.find((p) => p.uid === uid);
+              if (!mon) return null;
+              return (
+                <div
+                  key={uid}
+                  className="rounded-xl p-1 bg-black/40 border border-white/8 flex flex-col items-center"
+                >
+                  <PokemonSprite
+                    speciesId={mon.speciesId}
+                    megaId={mon.megaId}
+                    formId={mon.formId}
+                    shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                    size={34}
+                  />
+                  <span className="text-[8px] text-slate-300 tabular-nums">L{mon.level}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={blocClearsLeft <= 0 || blocTeamUids.length === 0}
+            onClick={() => {
+              const res = challengeBlocBoss(state, blocTeamUids);
+              onUpdateState?.(res.state);
+              setRunToast(
+                res.won
+                  ? `🎉 击败甜点Boss！彩虹方块+1 · MVP【${res.mvpName}】口味+5`
+                  : `❌ 伤害不足，提升战力或能量方块后再战`
+              );
+            }}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-400 via-amber-300 to-sky-400 disabled:opacity-40 text-slate-950 text-[11px] font-black active:scale-[0.98]"
+          >
+            {blocClearsLeft > 0 ? `⚔️ 10人围攻甜点 Boss（剩 ${blocClearsLeft} 次）` : '今日 3 次已用完'}
+          </button>
+        </section>
+      )}
+
+      {factoryTab === 'idle' && (
+        <>
       {/* 1. 闪光图鉴全局光环 */}
       <section className="poke-card-active rounded-2xl p-3">
         <div className="flex items-center justify-between gap-2">
@@ -494,6 +699,15 @@ export function CandyFactoryPanel({
                         </button>
                       )}
                     </div>
+                    {onUpdateState && !atCap && (
+                      <button
+                        type="button"
+                        onClick={() => setMaxFeedMonUid(mon.uid)}
+                        className="px-2 py-1 rounded-lg bg-amber-400/22 border border-amber-300/55 text-[9.5px] font-black text-amber-100 active:scale-95"
+                      >
+                        ⚡ Max喂糖
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -501,6 +715,17 @@ export function CandyFactoryPanel({
           )}
         </div>
       </section>
+        </>
+      )}
+
+      {maxFeedMon && onUpdateState && (
+        <MaxCandyFeedModal
+          state={state}
+          mon={maxFeedMon}
+          onConfirm={(next) => onUpdateState(next)}
+          onClose={() => setMaxFeedMonUid(null)}
+        />
+      )}
     </div>
   );
 }

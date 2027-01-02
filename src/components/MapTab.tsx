@@ -41,6 +41,7 @@ interface MapTabProps {
   onCraftSupremeGem?: () => void;
   onShatterGem?: () => void;
   onCraftShardsCandy?: () => void;
+  onUpdateState?: (nextState: GameState) => void;
 }
 
 export function MapTab({
@@ -63,6 +64,7 @@ export function MapTab({
   onCraftSupremeGem,
   onShatterGem,
   onCraftShardsCandy,
+  onUpdateState,
 }: MapTabProps) {
   const [subTab, setSubTab] = useState<'routes' | 'underground' | 'casino'>('routes');
   const activeExpeditions = state.underground?.expeditions ?? [];
@@ -176,6 +178,7 @@ export function MapTab({
           onCraftSupremeGem={onCraftSupremeGem}
           onShatterGem={onShatterGem}
           onCraftShardsCandy={onCraftShardsCandy}
+          onUpdateState={onUpdateState}
         />
       ) : subTab === 'casino' ? (
         <GameCornerPanel

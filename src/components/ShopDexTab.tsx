@@ -16,7 +16,7 @@ import { EXP_CANDY_TIERS, type ExpCandyTierId } from '../engine/candyFactory';
 import { ItemIcon } from './AssetIcons';
 import { countClaimableCelebrityDailyGifts } from '../engine/celebrities';
 import { playVolumePreviewSfx, setMasterVolume } from '../engine/soundFx';
-import { exportSaveCode } from '../engine/storage';
+import { exportSaveCode, exportSaveJson } from '../engine/storage';
 import {
   getAppInfo,
   saveUpdateConfig,
@@ -66,8 +66,10 @@ interface ShopDexTabProps {
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
+  onUpdateState?: (nextState: GameState) => void;
   onUpdateAutoCatch: (patch: Partial<AutoCatchSettings>) => void;
   onImportSave: (code: string) => boolean;
+  onImportSaveJson?: (rawText: string) => boolean;
   onResetSave: () => void;
   onSimulateOffline: () => void;
   onTravelRoute?: (routeId: string) => void;
@@ -107,8 +109,10 @@ export function ShopDexTab({
   onUpgradeFactory,
   onFeedCandy,
   onFeedCandyBulk,
+  onUpdateState,
   onUpdateAutoCatch,
   onImportSave,
+  onImportSaveJson,
   onResetSave,
   onSimulateOffline,
   onTravelRoute,
@@ -245,6 +249,7 @@ export function ShopDexTab({
           onUpgradeFactory={onUpgradeFactory}
           onFeedCandy={onFeedCandy}
           onFeedCandyBulk={onFeedCandyBulk}
+          onUpdateState={onUpdateState}
         />
       )}
 
@@ -867,6 +872,45 @@ export function ShopDexTab({
               >
                 清空重开
               </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const json = exportSaveJson(state);
+                    const blob = new Blob([json], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `pokecatch-save-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setSaveMsg('已导出 JSON 存档文件！');
+                  } catch {
+                    setSaveMsg('导出 JSON 失败，请改用存档码备份。');
+                  }
+                }}
+                className="py-2 rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-indigo-100 font-bold text-[10.5px] active:scale-95"
+              >
+                📄 导出 JSON 文件
+              </button>
+              <label className="py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-100 font-bold text-[10.5px] text-center cursor-pointer active:scale-95">
+                📂 导入 JSON 文件
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file || !onImportSaveJson) return;
+                    const text = await file.text();
+                    const ok = onImportSaveJson(text);
+                    setSaveMsg(ok ? '✓ JSON 存档导入成功！' : '✗ JSON 文件无效');
+                  }}
+                />
+              </label>
             </div>
             {saveMsg && <div className="text-[10px] text-amber-200">{saveMsg}</div>}
           </section>

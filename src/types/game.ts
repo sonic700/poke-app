@@ -422,6 +422,17 @@ export interface UndergroundExpeditionRun {
   completed: boolean;
 }
 
+export type GeodeTier = 'common' | 'rare' | 'radiant' | 'legendary' | 'supreme';
+export type TimeOfDay = 'morning' | 'day' | 'night';
+
+export interface UndergroundGemOffer {
+  id: string;
+  itemKind: 'legendaryGem' | 'supremeGem' | 'rareCandy' | 'geode_rare' | 'geode_supreme';
+  label: string;
+  costShards: number;
+  bought?: boolean;
+}
+
 export interface UndergroundState {
   energy: number;
   energyCooldownMs: number;
@@ -430,6 +441,11 @@ export interface UndergroundState {
   fossils: Record<string, number>;
   gemShards?: number;
   legendaryGems?: number;
+  geodes?: Partial<Record<GeodeTier, number>>;
+  arceusPlates?: PokemonType[];
+  themeOverrideId?: string | null;
+  gemShopOffers?: UndergroundGemOffer[];
+  gemShopRefreshSlot?: number;
   totalDigs: number;
   totalRevived: number;
   expeditions?: UndergroundExpeditionRun[];
@@ -450,6 +466,11 @@ export interface CandyFactoryState {
   expCandiesM?: number;
   expCandiesXL?: number;
   expCandiesBig?: number;
+  candyRunBestFloor?: number;
+  candyRunCurrentFloor?: number;
+  blocBossDateKey?: string;
+  blocBossClearsToday?: number;
+  rainbowPokeblocks?: number;
   progressMs: number;
   totalProduced: number;
 }
@@ -643,6 +664,11 @@ export interface GameState {
   claimedLeagueShinyEggs?: RegionId[];
   migratedToV5?: boolean;
   jirachiWishDateKey?: string;
+  buddyKoCount?: number;
+  buddyKoUid?: string | null;
+  zygardeCells?: number;
+  spiritombSouls?: number;
+  roamingEncounter?: { speciesId: number; regionId: RegionId; expiresAt: number } | null;
   soundEnabled: boolean;
   soundVolume: number;
 }

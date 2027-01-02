@@ -2049,3 +2049,212 @@ export function getOptimalFarmingRecommendations(state: GameState): FarmingRecom
   if (bestDex) out.push(bestDex.rec);
   return out;
 }
+
+export interface RoadSearchReport {
+  mode: 'league' | 'candy_run';
+  regionId?: RegionId;
+  optimalPartyUids: string[];
+  expectedStagesCleared: number;
+  totalStages: number;
+  winRatePct: number;
+  avgSurvivors: number;
+  summary: string;
+}
+
+/**
+ * RoadSearch: multi-stage sequential combat optimizer for Regional Leagues (5 battles)
+ * or Candy Run endurance (10 floors with 35% camp heal between stages).
+ */
+export function findOptimalRoadParty(
+  state: GameState,
+  mode: 'league' | 'candy_run',
+  regionId?: RegionId
+): RoadSearchReport {
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const eligible = state.collection.filter((m) => !daycareSet.has(m.uid));
+  if (eligible.length === 0) {
+    return {
+      mode,
+      regionId,
+      optimalPartyUids: [],
+      expectedStagesCleared: 0,
+      totalStages: mode === 'league' ? 5 : 10,
+      winRatePct: 0,
+      avgSurvivors: 0,
+      summary: '暂无可用宝可梦',
+    };
+  }
+
+  const totalStages = mode === 'league' ? 5 : 10;
+  const reg = regionId ? REGION_MAP[regionId] : REGION_MAP[state.activeRegionId];
+  const leagueGym = reg?.gyms.find((g) => g.isLeague) ?? reg?.gyms[reg.gyms.length - 1];
+  const stageEnemies: EnemyUnit[] =
+    mode === 'league' && leagueGym
+      ? leagueGym.team.slice(0, 5).map((m) =>
+          buildEnemyUnitLocal(m.speciesId, m.level, '联盟劲敌', {
+            megaId: m.megaId ?? null,
+            hpMult: COMBAT_DIFFICULTY.leagueHpMult,
+          })
+        )
+      : Array.from({ length: totalStages }, (_, idx) => {
+          const pool = [143, 149, 248, 373, 376, 445, 448, 609, 635, 658];
+          const sid = pool[idx % pool.length];
+          const lv = Math.min(100, 80 + idx * 2);
+          return buildEnemyUnitLocal(sid, lv, '糖果守卫', { hpMult: 1.1 });
+        });
+
+  const sortedByPower = [...eligible].sort(
+    (a, b) => computePokemonStats(b, 0, shinyDexMult).power - computePokemonStats(a, 0, shinyDexMult).power
+  );
+
+  // Build candidate teams: current party, pure top-power, type-balanced counter team
+  const pickLegalSix = (list: OwnedPokemon[]): OwnedPokemon[] => {
+    const out: OwnedPokemon[] = [];
+    let hasMega = false;
+    let hasLeg = false;
+    for (const mon of list) {
+      if (out.length >= 6) break;
+      if (mon.megaId && hasMega) continue;
+      if (isLegendaryOrMythical(mon) && hasLeg) continue;
+      if (mon.megaId) hasMega = true;
+      if (isLegendaryOrMythical(mon)) hasLeg = true;
+      out.push(mon);
+    }
+    return out;
+  };
+
+  const scoredCounter = [...eligible].sort(
+    (a, b) =>
+      scorePokemonAgainstTarget(b, stageEnemies, 0, shinyDexMult) -
+      scorePokemonAgainstTarget(a, stageEnemies, 0, shinyDexMult)
+  );
+
+  const candidates: OwnedPokemon[][] = [
+    pickLegalSix(getActivePartyMons(state)),
+    pickLegalSix(sortedByPower),
+    pickLegalSix(scoredCounter),
+  ].filter((c) => c.length > 0);
+
+  const evalTeam = (team: OwnedPokemon[]) => {
+    const stats = team.map((m) => computePokemonStats(m, 0, shinyDexMult));
+    const abilities = team.map(
+      (m, i) => getPokemonAbility(m.speciesId, stats[i].types, m.megaId, m.formId).id
+    );
+    const maxHp = stats.map((s) => s.maxHp);
+    let wins = 0;
+    let totalCleared = 0;
+    let totalSurv = 0;
+    const runs = 6;
+    for (let r = 0; r < runs; r += 1) {
+      const rng = mulberry32(hashSeed(`road_${mode}_${r}_${team.map((t) => t.uid).join(',')}`));
+      const hp = [...maxHp];
+      let cleared = 0;
+      for (const enemy of stageEnemies) {
+        let eHp = enemy.maxHp;
+        const eAb = getPokemonAbility(enemy.speciesId, enemy.types, enemy.megaId, enemy.formId).id;
+        let slot = hp.findIndex((v) => v > 0);
+        let guard = 0;
+        while (slot >= 0 && eHp > 0 && guard < 100) {
+          guard += 1;
+          const pMon = team[slot];
+          const pSt = stats[slot];
+          const hit = calculateDamage(
+            {
+              speciesId: pMon.speciesId,
+              types: pSt.types,
+              attack: pSt.attack,
+              spAttack: pSt.spAttack,
+              level: pMon.level,
+              abilityId: abilities[slot],
+            },
+            {
+              level: enemy.level,
+              types: enemy.types,
+              defense: enemy.defense,
+              spDefense: enemy.spDefense,
+              megaId: enemy.megaId,
+              abilityId: eAb,
+            },
+            'clear',
+            1,
+            rng
+          );
+          eHp = Math.max(0, eHp - hit.damage);
+          if (eHp <= 0) break;
+          const eHit = calculateDamage(
+            {
+              speciesId: enemy.speciesId,
+              types: enemy.types,
+              attack: enemy.attack,
+              spAttack: enemy.spAttack,
+              level: enemy.level,
+              abilityId: eAb,
+            },
+            {
+              level: pMon.level,
+              types: pSt.types,
+              defense: pSt.defense,
+              spDefense: pSt.spDefense,
+              megaId: pMon.megaId,
+              abilityId: abilities[slot],
+            },
+            'clear',
+            mode === 'league' ? COMBAT_DIFFICULTY.leagueEnemyDmg : 0.9,
+            rng
+          );
+          hp[slot] = Math.max(0, hp[slot] - eHit.damage);
+          if (hp[slot] <= 0) slot = hp.findIndex((v) => v > 0);
+        }
+        if (eHp <= 0) {
+          cleared += 1;
+          // 35% camp heal between stages
+          for (let i = 0; i < hp.length; i += 1) {
+            if (hp[i] > 0) hp[i] = Math.min(maxHp[i], hp[i] + Math.round(maxHp[i] * 0.35));
+          }
+        } else {
+          break;
+        }
+      }
+      totalCleared += cleared;
+      const surv = hp.filter((v) => v > 0).length;
+      totalSurv += surv;
+      if (cleared >= stageEnemies.length) wins += 1;
+    }
+    return {
+      expectedStagesCleared: Math.round((totalCleared / runs) * 10) / 10,
+      winRatePct: Math.round((wins / runs) * 100),
+      avgSurvivors: Math.round((totalSurv / runs) * 10) / 10,
+    };
+  };
+
+  let bestTeam = candidates[0];
+  let bestEval = evalTeam(bestTeam);
+  for (let i = 1; i < candidates.length; i += 1) {
+    const res = evalTeam(candidates[i]);
+    if (
+      res.winRatePct > bestEval.winRatePct ||
+      (res.winRatePct === bestEval.winRatePct && res.expectedStagesCleared > bestEval.expectedStagesCleared) ||
+      (res.winRatePct === bestEval.winRatePct &&
+        res.expectedStagesCleared === bestEval.expectedStagesCleared &&
+        res.avgSurvivors > bestEval.avgSurvivors)
+    ) {
+      bestTeam = candidates[i];
+      bestEval = res;
+    }
+  }
+
+  return {
+    mode,
+    regionId: mode === 'league' ? reg?.id : undefined,
+    optimalPartyUids: bestTeam.map((m) => m.uid),
+    expectedStagesCleared: bestEval.expectedStagesCleared,
+    totalStages: stageEnemies.length,
+    winRatePct: bestEval.winRatePct,
+    avgSurvivors: bestEval.avgSurvivors,
+    summary:
+      mode === 'league'
+        ? `${reg?.name ?? ''}联盟连战：预计通关 ${bestEval.expectedStagesCleared}/${stageEnemies.length} 场（全通率 ${bestEval.winRatePct}%）`
+        : `糖果工厂10层连爬：预计推进 ${bestEval.expectedStagesCleared}/${stageEnemies.length} 层（全通率 ${bestEval.winRatePct}%）`,
+  };
+}
