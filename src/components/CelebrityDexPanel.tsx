@@ -293,10 +293,10 @@ export function CelebrityDexPanel({
           <div className="min-w-0">
             <div className="text-xs font-black text-transparent bg-clip-text bg-gradient-to-r from-rose-200 via-amber-200 to-rose-100 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">名人图鉴 · 羁绊光环</span>
+              <span className="truncate">名人图鉴 · 纯收集</span>
             </div>
             <div className="text-[9.5px] text-rose-200/75 mt-0.5 tabular-nums">
-              {`解锁 ${bonuses.unlockedCount}/${counts.all} · 总羁绊 ♥ ${bonuses.totalBondLevels}${
+              {`解锁 ${bonuses.unlockedCount}/${counts.all} · 总好感 ♥ ${bonuses.totalBondLevels}${
                 bonuses.maxLevelCount > 0 ? ` · 满级 ${bonuses.maxLevelCount}` : ''
               }`}
             </div>
@@ -307,25 +307,8 @@ export function CelebrityDexPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 text-[9.5px] font-extrabold tabular-nums">
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.power.colorClass}`}>
-            {`战力+${formatPct((bonuses.powerMult - 1) * 100)}`}
-          </div>
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.coins.colorClass}`}>
-            {`金币+${formatPct((bonuses.coinMult - 1) * 100)}`}
-          </div>
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.exp.colorClass}`}>
-            {`经验+${formatPct((bonuses.expMult - 1) * 100)}`}
-          </div>
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.shiny.colorClass}`}>
-            {`闪光+${formatPct((bonuses.shinyMult - 1) * 100)}`}
-          </div>
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.catch.colorClass}`}>
-            {`捕获+${formatPct(bonuses.catchBonusPct)}`}
-          </div>
-          <div className={`px-2 py-1 rounded-xl border text-center ${BUFF_META.raid.colorClass}`}>
-            {`团战+${formatPct((bonuses.raidMult - 1) * 100)}`}
-          </div>
+        <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 text-[9.5px] text-slate-300 text-center">
+          ✨ 纯收集与换装图鉴 · <strong className="text-emerald-300">零战力加成</strong>（数值完全回归原版）
         </div>
       </section>
 

@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Crown, Gem, Globe, Shield, Sparkles, Star } from 'lucide-react';
+import { ArrowUpCircle, Crown, Gem, Globe, Shield, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getPokemonMovePool, SIGNATURE_MOVES } from '../data/moves';
 import { MEGA_BY_SPECIES, MEGA_FORMS, POKEDEX } from '../data/pokedex';
@@ -7,14 +7,13 @@ import { TYPE_META } from '../data/types';
 import {
   countConsolidatableDuplicates,
   getGemRankUpgradeCost,
-  SUPREME_MIN_LEVEL,
-  SUPREME_RANK_COSTS,
 } from '../engine/actions';
 import { getShinyDexBonus } from '../engine/candyFactory';
 import { getPartyPokemon } from '../engine/simulation';
 import { computePokemonStats, getCurrentLevelCap, getNextUndefeatedGym } from '../engine/stats';
 import { WONDER_TRADE_MAX_CHARGES } from '../engine/wonderTrade';
 import type { GameState, NatureId, OwnedPokemon, RaidJumpTarget, WonderTradeRecord } from '../types/game';
+import { BranchEvolutionModal } from './BranchEvolutionModal';
 import { PokemonGeneticsPanel } from './PokemonGeneticsPanel';
 import { PokemonSprite } from './PokemonSprite';
 import { DaycarePanel } from './DaycarePanel';
@@ -71,11 +70,13 @@ interface TeamTabProps {
   onClearDaycareQueue?: () => void;
   onHatchAllReadyEggs?: () => void;
   onUseMint: (uid: string, nature: NatureId) => void;
-  onUseBottleCap: (uid: string) => void;
-  onUseVitamin: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
+  onFeedTaste?: (uid: string, statIdx: 1 | 2 | 3 | 4 | 5) => void;
+  onResetTaste?: (uid: string) => void;
+  onUseBottleCap?: (uid: string) => void;
+  onUseVitamin?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onMaxEvStat?: (uid: string, statIdx: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onApplyRecommendedEvs?: (uid: string) => void;
-  onResetEvs: (uid: string) => void;
+  onResetEvs?: (uid: string) => void;
   onToggleEvLock?: (uid: string) => void;
 }
 
@@ -97,8 +98,6 @@ export function TeamTab({
   onEquipMega,
   onSwitchForm,
   onManualEvolve,
-  onUpgradeSupreme,
-  onUpgradeSupremeRank,
   onUpgradeGemRank,
   onUnlockDaycareSlot,
   onAutoCounterTeam,
@@ -130,6 +129,8 @@ export function TeamTab({
   onClearDaycareQueue,
   onHatchAllReadyEggs,
   onUseMint,
+  onFeedTaste,
+  onResetTaste,
   onUseBottleCap,
   onUseVitamin,
   onMaxEvStat,
@@ -143,6 +144,7 @@ export function TeamTab({
   const [presetManageOpen, setPresetManageOpen] = useState(false);
   const [swapMode, setSwapMode] = useState(false);
   const [swapFromIdx, setSwapFromIdx] = useState<number | null>(null);
+  const [branchEvoUid, setBranchEvoUid] = useState<string | null>(null);
   const filter = boxFilter ?? internalFilter;
   const setFilter = (next: BoxFilter) => {
     setInternalFilter(next);
@@ -860,30 +862,45 @@ export function TeamTab({
               </button>
             )}
 
-            {selectedSp.evolvesTo.map((evo) => {
-              const ready = selectedMon.level >= evo.level;
-              return (
-                <button
-                  key={evo.to}
-                  type="button"
-                  disabled={!ready}
-                  onClick={() => onManualEvolve(selectedMon.uid, evo.to)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
-                    ready
-                      ? 'bg-emerald-500/28 border-emerald-400 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
-                      : 'bg-sky-500/15 border-sky-400/35 text-sky-200/60 opacity-50'
-                  }`}
-                >
-                  <ArrowUpCircle className="w-3 h-3" />
-                  {ready
-                    ? `✨ 立即进化→${POKEDEX[evo.to]?.name}`
-                    : `Lv.${evo.level}进化→${POKEDEX[evo.to]?.name}`}
-                </button>
-              );
-            })}
+            {selectedSp.evolvesTo.length > 1 ? (
+              <button
+                type="button"
+                onClick={() => setBranchEvoUid(selectedMon.uid)}
+                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                  selectedSp.evolvesTo.some((e) => selectedMon.level >= e.level)
+                    ? 'bg-emerald-500/28 border-emerald-400 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                    : 'bg-sky-500/15 border-sky-400/35 text-sky-200/80'
+                }`}
+              >
+                <ArrowUpCircle className="w-3 h-3" />
+                {`🌿 选择进化分支 (${selectedSp.evolvesTo.length})`}
+              </button>
+            ) : (
+              selectedSp.evolvesTo.map((evo) => {
+                const ready = selectedMon.level >= evo.level;
+                return (
+                  <button
+                    key={evo.to}
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => onManualEvolve(selectedMon.uid, evo.to)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 active:scale-95 ${
+                      ready
+                        ? 'bg-emerald-500/28 border-emerald-400 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                        : 'bg-sky-500/15 border-sky-400/35 text-sky-200/60 opacity-50'
+                    }`}
+                  >
+                    <ArrowUpCircle className="w-3 h-3" />
+                    {ready
+                      ? `✨ 立即进化→${POKEDEX[evo.to]?.name}`
+                      : `Lv.${evo.level}进化→${POKEDEX[evo.to]?.name}`}
+                  </button>
+                );
+              })
+            )}
           </div>
 
-          {/* Gem Rank Upgrade (Rank I-V, any level) */}
+          {/* Gem Rank Upgrade (Rank I-V, any level, authentic 1.15^rank) */}
           {(() => {
             const gemRank = Math.max(0, Math.min(5, selectedMon.gemRank ?? 0));
             const gemRoman = SUPREME_ROMAN[gemRank] ?? String(gemRank);
@@ -893,7 +910,7 @@ export function TeamTab({
               <div className="mt-2 rounded-xl bg-cyan-500/10 border border-cyan-400/45 p-2 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="font-black text-cyan-200">
-                    💎 宝石升阶 Rank I–V (+6%全属性/阶 · 任意等级可用)
+                    💎 原版宝石升阶 · ×1.15/阶（满阶 ×2.01）
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
@@ -901,12 +918,12 @@ export function TeamTab({
                     当前 Rank {gemRoman} ({gemRank}/5)
                   </span>
                   <span className="font-black text-cyan-300">
-                    +{gemRank * 6}% 全属性
+                    ×{Math.pow(1.15, gemRank).toFixed(2)} 全属性
                   </span>
                 </div>
                 {gemCost === null ? (
                   <div className="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-300/65 text-[10px] font-black text-cyan-100 text-center">
-                    ✓ 已达 Rank V 满阶
+                    ✓ 已达 Rank V 满阶（×2.01）
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2">
@@ -926,46 +943,6 @@ export function TeamTab({
                       💎 升阶
                     </button>
                   </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Supreme Breakthrough (Lv.100+, all Pokémon) */}
-          {(() => {
-            const rank = Math.max(0, Math.min(5, selectedMon.supremeRank ?? 0));
-            const cost = SUPREME_RANK_COSTS[rank] ?? rank + 1;
-            const romanLabel = SUPREME_ROMAN[rank] ?? String(rank);
-            const nextRomanLabel = SUPREME_ROMAN[rank + 1] ?? String(rank + 1);
-            const handleUpgrade = onUpgradeSupremeRank ?? onUpgradeSupreme;
-            return (
-              <div className="mt-2 pt-2 border-t border-white/10 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="font-black text-purple-200 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-purple-300" />
-                    💠 至尊突破
-                  </span>
-                  <span className="font-bold text-amber-200 tabular-nums">
-                    Rank {romanLabel} ({rank}/5) · 全属性 +{rank * 10}%
-                  </span>
-                </div>
-                {selectedMon.level < SUPREME_MIN_LEVEL ? (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 text-[9.5px] font-bold text-slate-400 text-center">
-                    Lv.{SUPREME_MIN_LEVEL} 解锁至尊突破（每阶全属性 +10%，最高 +50%）
-                  </div>
-                ) : rank >= 5 ? (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-orange-500/25 border border-amber-300/70 text-[10px] font-black text-amber-100 text-center shadow-[0_0_12px_rgba(251,191,36,0.25)]">
-                    👑 至尊圆满 Rank V（全属性 +50%）
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={state.supremeGems < cost}
-                    onClick={() => handleUpgrade?.(selectedMon.uid)}
-                    className="w-full py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-purple-500/35 to-fuchsia-500/30 border border-purple-300/65 disabled:opacity-40 text-[10px] font-black text-purple-100 active:scale-[0.98] tabular-nums"
-                  >
-                    {`💠 突破至 Rank ${nextRomanLabel}（${cost}宝石 · 持有${state.supremeGems}）`}
-                  </button>
                 )}
               </div>
             );
@@ -1081,13 +1058,15 @@ export function TeamTab({
               </div>
             </div>
           )}
-          {/* Authentic Genetics (Nature / IV / EV) Panel */}
+          {/* Authentic Pokéblock Taste & Nature Panel */}
           <div className="mt-2 pt-2 border-t border-white/10">
             <PokemonGeneticsPanel
               mon={selectedMon}
               coins={state.coins}
               stardust={state.stardust}
               onUseMint={onUseMint}
+              onFeedTaste={onFeedTaste}
+              onResetTaste={onResetTaste}
               onUseBottleCap={onUseBottleCap}
               onUseVitamin={onUseVitamin}
               onMaxEvStat={onMaxEvStat}
@@ -1247,7 +1226,7 @@ export function TeamTab({
                 </span>
                 <span className="text-[8px] text-slate-400 tabular-nums flex items-center justify-center gap-0.5 max-w-full">
                   <span className="truncate">
-                    Lv.{mon.level} ★{mon.stars}
+                    Lv.{mon.level}
                   </span>
                   {(mon.gemRank ?? 0) > 0 && (
                     <span className="px-1 rounded bg-cyan-500/25 border border-cyan-300/60 text-cyan-200 text-[7px] font-black leading-tight tabular-nums shrink-0">
@@ -1262,6 +1241,19 @@ export function TeamTab({
       </section>
         </>
       )}
+
+      {branchEvoUid && (() => {
+        const mon = state.collection.find((p) => p.uid === branchEvoUid);
+        if (!mon) return null;
+        return (
+          <BranchEvolutionModal
+            state={state}
+            mon={mon}
+            onSelectEvolution={(targetId) => onManualEvolve(mon.uid, targetId)}
+            onClose={() => setBranchEvoUid(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

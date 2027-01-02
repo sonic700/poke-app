@@ -11,8 +11,10 @@ import {
   FOSSIL_DEFS,
   FOSSIL_MAP,
   UNDERGROUND_MAX_LAYER,
+  compareMainPartyForRoute,
   countPreferredTypeMatches,
   getExpeditionBusyUids,
+  getRecommendedUndergroundCandidates,
   getUndergroundDepthMult,
   getUndergroundTheme,
   pickIdleExpeditionTeam,
@@ -400,26 +402,77 @@ export function UndergroundPanel({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 flex-wrap">
-                <span className="text-[9px] font-bold text-slate-400">推荐属性:</span>
-                {route.preferredTypes.map((t) => (
-                  <span
-                    key={t}
-                    className="px-1.5 py-[1px] rounded text-[8.5px] font-black"
-                    style={{
-                      color: TYPE_META[t].color,
-                      backgroundColor: TYPE_META[t].bg,
-                    }}
-                  >
-                    {TYPE_META[t].name}
-                  </span>
-                ))}
-                {recommended.length > 0 && recMatchCount > 0 && (
-                  <span className="ml-auto text-[9px] font-black text-emerald-300 tabular-nums">
-                    匹配 {recMatchCount} 只 (+{recMatchCount * 25}%)
-                  </span>
-                )}
-              </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="text-[9px] font-bold text-slate-400">推荐属性:</span>
+                    {route.preferredTypes.map((t) => (
+                      <span
+                        key={t}
+                        className="px-1.5 py-[1px] rounded text-[8.5px] font-black"
+                        style={{
+                          color: TYPE_META[t].color,
+                          backgroundColor: TYPE_META[t].bg,
+                        }}
+                      >
+                        {TYPE_META[t].name}
+                      </span>
+                    ))}
+                    {recommended.length > 0 && recMatchCount > 0 && (
+                      <span className="ml-auto text-[9px] font-black text-emerald-300 tabular-nums">
+                        匹配 {recMatchCount} 只 (+{recMatchCount * 25}%)
+                      </span>
+                    )}
+                  </div>
+
+                  {/* v0.6.42 Recommended Idle Band + Borrow Main Party Hint */}
+                  {(() => {
+                    const topCandidates = getRecommendedUndergroundCandidates(state, route.id, 8);
+                    const mainCmp = compareMainPartyForRoute(state, route.id);
+                    return (
+                      <>
+                        {topCandidates.length > 0 && (
+                          <div className="flex items-center gap-1 overflow-x-auto poke-scroll py-0.5">
+                            <span className="text-[8.5px] font-bold text-slate-400 shrink-0">推荐:</span>
+                            {topCandidates.map(({ mon, matchesType }) => (
+                              <div
+                                key={mon.uid}
+                                title={`${POKEDEX[mon.speciesId]?.name ?? mon.speciesId} Lv.${mon.level}`}
+                                className={`shrink-0 px-1 py-0.5 rounded-lg border flex items-center gap-0.5 ${
+                                  matchesType
+                                    ? 'bg-emerald-500/15 border-emerald-400/45'
+                                    : 'bg-black/35 border-white/10'
+                                }`}
+                              >
+                                <PokemonSprite
+                                  speciesId={mon.speciesId}
+                                  megaId={mon.megaId}
+                                  formId={mon.formId}
+                                  shiny={Boolean(mon.shiny && !mon.useNormalVisual)}
+                                  size={20}
+                                />
+                                <span className="text-[8px] font-bold text-slate-200 tabular-nums">
+                                  L{mon.level}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {mainCmp.estDepthGain >= 5 && mainCmp.mainPartyUids.length > 0 && !slotsFull && onStartExpedition && (
+                          <div className="rounded-lg px-2 py-1 bg-amber-400/12 border border-amber-300/40 flex items-center justify-between gap-2 text-[9px]">
+                            <span className="text-amber-100 font-bold">
+                              {`💡 冒险主力预计可多推 +${mainCmp.estDepthGain} 层`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onStartExpedition(route.id, mainCmp.mainPartyUids)}
+                              className="shrink-0 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 font-black active:scale-95"
+                            >
+                              借调主力
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 min-w-0">

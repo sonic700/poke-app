@@ -25,8 +25,8 @@ export const ARCEUS_ELITE_TIERS: readonly ArceusEliteTierDef[] = [
   {
     tier: 1,
     label: 'E-I',
-    bossLevel: 125,
-    recPower: 12000,
+    bossLevel: 85,
+    recPower: 4500,
     gemReward: 2,
     coinReward: 30000,
     stardustReward: 300,
@@ -34,8 +34,8 @@ export const ARCEUS_ELITE_TIERS: readonly ArceusEliteTierDef[] = [
   {
     tier: 2,
     label: 'E-II',
-    bossLevel: 140,
-    recPower: 18000,
+    bossLevel: 90,
+    recPower: 6800,
     gemReward: 3,
     coinReward: 50000,
     stardustReward: 450,
@@ -43,8 +43,8 @@ export const ARCEUS_ELITE_TIERS: readonly ArceusEliteTierDef[] = [
   {
     tier: 3,
     label: 'E-III',
-    bossLevel: 155,
-    recPower: 26000,
+    bossLevel: 95,
+    recPower: 9500,
     gemReward: 4,
     coinReward: 80000,
     stardustReward: 650,
@@ -52,8 +52,8 @@ export const ARCEUS_ELITE_TIERS: readonly ArceusEliteTierDef[] = [
   {
     tier: 4,
     label: 'E-IV',
-    bossLevel: 170,
-    recPower: 36000,
+    bossLevel: 100,
+    recPower: 12500,
     gemReward: 5,
     coinReward: 120000,
     stardustReward: 900,
@@ -61,8 +61,8 @@ export const ARCEUS_ELITE_TIERS: readonly ArceusEliteTierDef[] = [
   {
     tier: 5,
     label: 'E-V✨',
-    bossLevel: 190,
-    recPower: 48000,
+    bossLevel: 100,
+    recPower: 16000,
     gemReward: 8,
     coinReward: 200000,
     stardustReward: 1400,
@@ -179,18 +179,137 @@ export function getWorldBossState(state: GameState, now = Date.now()): WorldBoss
   };
 }
 
-export function pickRecommendedWorldBossTeam(state: GameState, now = Date.now()): string[] {
+export function estimateWorldBossTeamDamage(
+  state: GameState,
+  teamUids: string[],
+  now = Date.now(),
+  shieldPhaseOverride?: 1 | 2
+): {
+  totalDamage: number;
+  activePlate: PokemonType;
+  perMon: Array<{ uid: string; name: string; damage: number; eff: number }>;
+} {
+  const wb = getWorldBossState(state, now);
+  const attackingPhase2 =
+    shieldPhaseOverride !== undefined
+      ? shieldPhaseOverride === 2
+      : Boolean(wb.shieldBroken && !wb.secondShieldBroken);
+  const activePlate = attackingPhase2 ? (wb.secondPlateType ?? wb.plateType) : wb.plateType;
+  const formId = `arceus_${activePlate}`;
+  const bossLevel = 100;
+  const boss = buildEnemyUnit(493, bossLevel, '世界Boss', {
+    formId,
+    hpMult: 1,
+  });
+  const bossAbility = getPokemonAbility(493, boss.types, null, formId).id;
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const shinyDexMult = getShinyDexBonus(state).statMult;
+  const perMon: Array<{ uid: string; name: string; damage: number; eff: number }> = [];
+  let totalDamage = 0;
+
+  for (const uid of teamUids.slice(0, 6)) {
+    const mon = byUid.get(uid);
+    if (!mon) continue;
+    const pStats = computePokemonStats(mon, 0, shinyDexMult);
+    const hit = calculateDamage(
+      {
+        speciesId: mon.speciesId,
+        types: pStats.types,
+        attack: pStats.attack,
+        spAttack: pStats.spAttack,
+        level: mon.level,
+        abilityId: getPokemonAbility(mon.speciesId, pStats.types, mon.megaId, mon.formId).id,
+      },
+      {
+        level: bossLevel,
+        types: boss.types,
+        defense: boss.defense,
+        spDefense: boss.spDefense,
+        abilityId: bossAbility,
+      },
+      'clear',
+      1,
+      () => 0.5
+    );
+    const monDmg = Math.max(0, Math.round(hit.damage * 4.2));
+    totalDamage += monDmg;
+    perMon.push({ uid, name: pStats.name, damage: monDmg, eff: hit.mult });
+  }
+
+  return { totalDamage, activePlate, perMon };
+}
+
+export function pickRecommendedWorldBossTeam(
+  state: GameState,
+  now = Date.now(),
+  shieldPhaseOverride?: 1 | 2
+): string[] {
   const wb = getWorldBossState(state, now);
   const usedSet = new Set(wb.usedPokemonUidsToday);
-  const eliteTier = state.elite?.highestTierCleared ?? 0;
+  const daycareSet = new Set<string>([
+    ...(state.daycare?.slotUids ?? []),
+    ...(state.daycare?.helperUids ?? []),
+    ...(state.daycare?.dittoUid ? [state.daycare.dittoUid] : []),
+  ]);
+  const expSet = new Set<string>(
+    (state.underground?.expeditions ?? []).flatMap((r) => r.partyUids)
+  );
+
+  const attackingPhase2 =
+    shieldPhaseOverride !== undefined
+      ? shieldPhaseOverride === 2
+      : Boolean(wb.shieldBroken && !wb.secondShieldBroken);
+  const activePlate = attackingPhase2 ? (wb.secondPlateType ?? wb.plateType) : wb.plateType;
+  const formId = `arceus_${activePlate}`;
+  const boss = buildEnemyUnit(493, 100, '世界Boss', { formId, hpMult: 1 });
+  const bossAbility = getPokemonAbility(493, boss.types, null, formId).id;
   const shinyDexMult = getShinyDexBonus(state).statMult;
 
-  return state.collection
-    .filter((p) => !usedSet.has(p.uid))
-    .map((p) => ({ uid: p.uid, power: computePokemonStats(p, eliteTier, shinyDexMult).power }))
-    .sort((a, b) => b.power - a.power)
-    .slice(0, 6)
-    .map((entry) => entry.uid);
+  const scored = state.collection
+    .filter((p) => !usedSet.has(p.uid) && !daycareSet.has(p.uid) && !expSet.has(p.uid))
+    .map((p) => {
+      const pStats = computePokemonStats(p, 0, shinyDexMult);
+      const hit = calculateDamage(
+        {
+          speciesId: p.speciesId,
+          types: pStats.types,
+          attack: pStats.attack,
+          spAttack: pStats.spAttack,
+          level: p.level,
+          abilityId: getPokemonAbility(p.speciesId, pStats.types, p.megaId, p.formId).id,
+        },
+        {
+          level: 100,
+          types: boss.types,
+          defense: boss.defense,
+          spDefense: boss.spDefense,
+          abilityId: bossAbility,
+        },
+        'clear',
+        1,
+        () => 0.5
+      );
+      return {
+        uid: p.uid,
+        isMega: Boolean(p.megaId),
+        isLegend: Boolean(p.speciesId && (p.speciesId === 150 || p.speciesId === 151 || p.speciesId >= 243 && p.speciesId <= 251 || p.speciesId >= 377 && p.speciesId <= 386 || p.speciesId >= 480 && p.speciesId <= 494 || p.speciesId >= 638 && p.speciesId <= 649 || p.speciesId >= 716 && p.speciesId <= 721 || p.speciesId >= 785)),
+        dmg: hit.damage,
+      };
+    })
+    .sort((a, b) => b.dmg - a.dmg);
+
+  const picked: string[] = [];
+  let hasMega = false;
+  let hasLegend = false;
+  for (const item of scored) {
+    if (picked.length >= 6) break;
+    if (item.isMega && hasMega) continue;
+    if (item.isLegend && hasLegend) continue;
+    if (item.isMega) hasMega = true;
+    if (item.isLegend) hasLegend = true;
+    picked.push(item.uid);
+  }
+  return picked;
 }
 
 export function attackWorldBoss(
@@ -255,10 +374,7 @@ export function attackWorldBoss(
   const attackingPhase2 = Boolean(wb.shieldBroken && !wb.secondShieldBroken);
   const activePlate = attackingPhase2 ? (wb.secondPlateType ?? wb.plateType) : wb.plateType;
   const formId = `arceus_${activePlate}`;
-  const bossLevel = Math.min(
-    150,
-    Math.max(100, Math.round(100 + ((wb.shieldMax - 9000) / (45000 - 9000)) * 50))
-  ) + (attackingPhase2 ? 10 : 0);
+  const bossLevel = 100;
   const boss = buildEnemyUnit(493, bossLevel, attackingPhase2 ? '世界Boss·二阶段' : '世界Boss', {
     formId,
   });

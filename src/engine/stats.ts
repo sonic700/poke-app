@@ -1,13 +1,9 @@
 import type { AbilityId } from '../data/abilities';
-import { BALLS } from '../data/items';
 import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { ALL_GYMS, REGION_MAP, REGIONS } from '../data/regions';
 import { bestAttackType, typeEffectiveness } from '../data/types';
-import { getCelebrityBonuses } from './celebrities';
-import { getEliteBonuses } from './eliteTiers';
-import { getMoonPhaseState } from './moonCycle';
 import type {
   BallId,
   GameState,
@@ -16,7 +12,6 @@ import type {
   PokemonType,
   RegionId,
   StatusCondition,
-  StatTuple,
   WeatherType,
 } from '../types/game';
 
@@ -58,48 +53,39 @@ function natureMod(nature: NatureId | undefined, statIdx: 1 | 2 | 3 | 4 | 5): nu
   return 1.0;
 }
 
-const DEFAULT_IVS: StatTuple = [15, 15, 15, 15, 15, 15];
-const DEFAULT_EVS: StatTuple = [0, 0, 0, 0, 0, 0];
-
-const CALIBRATED_BALL_MULT: Partial<Record<BallId, number>> = {
-  poke: 1.0,
-  great: 1.5,
-  ultra: 2.0,
-  dusk: 2.5,
-  timer: 2.7,
-};
+export const MAX_LEVEL = 100;
 
 export const COMBAT_DIFFICULTY = {
   wildHpMult: 1.0,
-  gymHpMult: 2.05,
-  leagueHpMult: 2.65,
-  raidHpScale: 1.85,
+  gymHpMult: 1.3,
+  leagueHpMult: 1.5,
+  raidHpScale: 4.5,
   wildEnemyDmg: 0.85,
-  gymEnemyDmg: 1.18,
-  leagueEnemyDmg: 1.32,
-  raidEnemyDmg: 1.42,
-  eliteEnemyDmg: 1.45,
+  gymEnemyDmg: 1.3,
+  leagueEnemyDmg: 1.3,
+  raidEnemyDmg: 1.0,
+  eliteEnemyDmg: 1.0,
   raidAllyAssistPct: 0.08,
-  enemyBaseCdMs: 760,
+  enemyBaseCdMs: 650,
 } as const;
 
 export const REGION_DIFFICULTY_SCALE: Record<RegionId, { hpMult: number; dmgMult: number }> = {
   kanto: { hpMult: 1.0, dmgMult: 1.0 },
-  johto: { hpMult: 1.2, dmgMult: 1.08 },
-  hoenn: { hpMult: 1.45, dmgMult: 1.16 },
-  sinnoh: { hpMult: 1.75, dmgMult: 1.26 },
-  unova: { hpMult: 2.05, dmgMult: 1.36 },
-  kalos: { hpMult: 2.35, dmgMult: 1.46 },
-  alola: { hpMult: 2.75, dmgMult: 1.58 },
+  johto: { hpMult: 1.0, dmgMult: 1.0 },
+  hoenn: { hpMult: 1.0, dmgMult: 1.0 },
+  sinnoh: { hpMult: 1.0, dmgMult: 1.0 },
+  unova: { hpMult: 1.0, dmgMult: 1.0 },
+  kalos: { hpMult: 1.0, dmgMult: 1.0 },
+  alola: { hpMult: 1.0, dmgMult: 1.0 },
 };
 
 export const RAID_TIER_CONFIG = [
   { tier: 0, label: '普通', shortLabel: '普通', hpMult: 1.0, dmgMult: 1.0, lvBonus: 0, gemBonus: 0, coinMult: 1.0, unlocksShiny: false },
-  { tier: 1, label: '精英 I', shortLabel: 'E-I', hpMult: 1.4, dmgMult: 1.16, lvBonus: 8, gemBonus: 1, coinMult: 1.4, unlocksShiny: false },
-  { tier: 2, label: '精英 II', shortLabel: 'E-II', hpMult: 1.9, dmgMult: 1.32, lvBonus: 16, gemBonus: 1, coinMult: 1.9, unlocksShiny: false },
-  { tier: 3, label: '精英 III', shortLabel: 'E-III', hpMult: 2.6, dmgMult: 1.5, lvBonus: 24, gemBonus: 2, coinMult: 2.6, unlocksShiny: false },
-  { tier: 4, label: '精英 IV', shortLabel: 'E-IV', hpMult: 3.5, dmgMult: 1.72, lvBonus: 32, gemBonus: 2, coinMult: 3.5, unlocksShiny: false },
-  { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 4.8, dmgMult: 1.98, lvBonus: 42, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
+  { tier: 1, label: '精英 I', shortLabel: 'E-I', hpMult: 1.35, dmgMult: 1.12, lvBonus: 0, gemBonus: 1, coinMult: 1.4, unlocksShiny: false },
+  { tier: 2, label: '精英 II', shortLabel: 'E-II', hpMult: 1.8, dmgMult: 1.25, lvBonus: 0, gemBonus: 1, coinMult: 1.9, unlocksShiny: false },
+  { tier: 3, label: '精英 III', shortLabel: 'E-III', hpMult: 2.4, dmgMult: 1.4, lvBonus: 0, gemBonus: 2, coinMult: 2.6, unlocksShiny: false },
+  { tier: 4, label: '精英 IV', shortLabel: 'E-IV', hpMult: 3.2, dmgMult: 1.58, lvBonus: 0, gemBonus: 2, coinMult: 3.5, unlocksShiny: false },
+  { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 4.2, dmgMult: 1.78, lvBonus: 0, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
 ] as const;
 
 export function applyPrimalAbilityMult(
@@ -191,11 +177,16 @@ export interface ComputedPokemonStats {
   isMega: boolean;
 }
 
-export function expForLevel(level: number): number {
-  const base = 12 * Math.pow(level, 2.2) + 50 * level;
-  const midSlow = Math.max(0, level - 30) * 0.055;
-  const lateSlow = Math.max(0, level - 60) * 0.09;
-  return Math.max(45, Math.round(base * (1 + midSlow + lateSlow)));
+/**
+ * Exact pokecatch-online.app v0.6.421 EXP curve:
+ * xpForNext(L, rank) = floor(floor(0.8 * L^2.4 + 10) * g(L) * 3 * 1.5^rank)
+ */
+export function expForLevel(level: number, rank = 0): number {
+  const L = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const base = Math.floor(0.8 * Math.pow(L, 2.4) + 10);
+  const g = L <= 10 ? 1 : Math.pow(40, (L - 10) / 104);
+  const safeRank = Math.max(0, Math.min(5, Math.floor(rank || 0)));
+  return Math.max(30, Math.floor(base * g * 3 * Math.pow(1.5, safeRank)));
 }
 
 /**
@@ -203,17 +194,46 @@ export function expForLevel(level: number): number {
  * Wild foes give ~1x, trainer/gym/league foes give 1.5x.
  */
 export function computeBattleBaseExp(enemyLevel: number, isTrainerOrGym = false): number {
-  const safeLv = Math.max(1, Math.floor(enemyLevel));
+  const safeLv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(enemyLevel)));
   const lowBoost = safeLv < 10 ? 1 + 2 * Math.min(1, (10 - safeLv) / 8) : 1;
   const levelXp = Math.floor(0.8 * Math.pow(safeLv, 2.4) + 10);
-  const raw = ((lowBoost * levelXp) / 15) * 1.45 * (isTrainerOrGym ? 1.5 : 1.0);
+  const raw = ((lowBoost * levelXp) / 15) * 1.5 * (isTrainerOrGym ? 1.5 : 1.0);
   return Math.max(12, Math.round(raw));
 }
 
+/**
+ * Exact pokecatch-online.app Taste / Nature modifier (Es.TASTES):
+ * - Liked stat starts at +10%, scales via Pokéblock points (0..25) up to +20%.
+ * - Hated stat is -10% unmodified or -20% when Taste points are applied.
+ * - Neutral stats with Taste points scale 0 -> +20%.
+ */
+export function computeTasteMult(p: OwnedPokemon, statIdx: 1 | 2 | 3 | 4 | 5): number {
+  const pts = Math.max(0, Math.min(25, Math.floor(p.tastePoints?.[statIdx - 1] ?? 0)));
+  const hasAnyTastePts = Boolean(p.tastePoints && p.tastePoints.some((v) => v > 0));
+  const eff = (val: number) => {
+    const t = Math.max(0, Math.min(1, val / 25));
+    return 0.2 * (0.6 * (1 - (1 - t) * (1 - t)) + 0.4 * t);
+  };
+  const mod = p.nature ? NATURE_MODS[p.nature] : [null, null];
+  const isUp = mod[0] === statIdx;
+  const isDown = mod[1] === statIdx;
+  if (hasAnyTastePts) {
+    const boost = pts > 0 ? Math.max(isUp ? 0.1 : 0, eff(pts)) : isUp ? 0.1 : 0;
+    const penalty = isDown ? 0.2 : 0;
+    return Math.max(0.75, 1 + boost - penalty);
+  }
+  return natureMod(p.nature, statIdx);
+}
+
+/**
+ * Exact pokecatch-online.app v0.6.421 Pokémon stat formula (Game.statsOf & Game.maxHp).
+ * No IVs, no EVs, no Stars, no Supreme Rank, no Elite or Pokérus inflation!
+ */
 export function computePokemonStats(
   p: OwnedPokemon,
-  eliteTier = 0,
-  shinyDexMult = 1
+  _eliteTier = 0,
+  shinyDexMult = 1,
+  arceusBonusPct = 0
 ): ComputedPokemonStats {
   const sp = POKEDEX[p.speciesId] ?? POKEDEX[25];
   const mega = p.megaId ? MEGA_FORMS[p.megaId] : null;
@@ -222,45 +242,29 @@ export function computePokemonStats(
   const types = mega ? mega.types : specialForm ? specialForm.types : sp.types;
   const name = mega ? mega.name : specialForm ? specialForm.name : sp.name;
 
-  const lv = Math.max(1, p.level);
-  const iv = p.ivs ?? DEFAULT_IVS;
-  const ev = p.evs ?? DEFAULT_EVS;
+  const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(p.level)));
+  const rank = Math.max(0, Math.min(5, Math.floor(p.gemRank ?? 0)));
+  const rankMult = Math.pow(1.15, rank);
+  const shinyBonus = Math.max(p.shiny ? 0.1 : 0, Math.max(0, shinyDexMult - 1));
+  const T = (1 + shinyBonus) * (1 + Math.max(0, Math.min(0.2, arceusBonusPct))) * rankMult;
 
-  // Exact official Gen 6 6-stat formulas
-  const hpBase = Math.floor(((2 * base[0] + iv[0] + Math.floor(ev[0] / 4)) * lv) / 100) + lv + 10;
+  const hpBase = Math.floor((Math.floor((2 * base[0] * lv) / 100) + lv + 10) * T);
+  const tt = Math.min(2.5, 1 + 1.5 * (lv / 100));
+  const maxHp = Math.max(20, Math.floor(hpBase * tt * 1.1));
+
   const calcOther = (idx: 1 | 2 | 3 | 4 | 5) =>
-    Math.floor(
-      (Math.floor(((2 * base[idx] + iv[idx] + Math.floor(ev[idx] / 4)) * lv) / 100) + 5) *
-        natureMod(p.nature, idx)
+    Math.max(
+      5,
+      Math.floor((Math.floor((2 * base[idx] * lv) / 100) + 5) * T * computeTasteMult(p, idx))
     );
 
-  const atkRaw = calcOther(1);
-  const defRaw = calcOther(2);
-  const spaRaw = calcOther(3);
-  const spdRaw = calcOther(4);
-  const speRaw = calcOther(5);
-
-  // Calibrated additive bonus pool (eliminates exponential multiplicative explosion; max ~2.575x):
-  // Shiny +10%, Fusion stars +2.5%/star, Gem Rank +6%/rank, Supreme +10%/rank, Elite +5%/tier, Shiny Dex aura
-  const bonusPct =
-    (p.shiny ? 0.1 : 0) +
-    Math.max(0, p.stars - 1) * 0.025 +
-    Math.max(0, Math.min(5, p.gemRank ?? 0)) * 0.06 +
-    Math.max(0, Math.min(5, p.supremeRank ?? 0)) * 0.1 +
-    Math.max(0, Math.min(5, eliteTier)) * 0.05 +
-    Math.max(0, shinyDexMult - 1);
-  const globalMult = 1 + bonusPct;
-
-  const pokerusMult = p.pokerus ? 1.06 : 1.0;
-
-  const maxHp = Math.max(20, Math.round(hpBase * globalMult));
-  const attack = Math.max(8, Math.round(atkRaw * globalMult * pokerusMult));
-  const defense = Math.max(8, Math.round(defRaw * globalMult * pokerusMult));
-  const spAttack = Math.max(8, Math.round(spaRaw * globalMult * pokerusMult));
-  const spDefense = Math.max(8, Math.round(spdRaw * globalMult * pokerusMult));
-  const speed = Math.max(8, Math.round(speRaw * globalMult));
+  const attack = calcOther(1);
+  const defense = calcOther(2);
+  const spAttack = calcOther(3);
+  const spDefense = calcOther(4);
+  const speed = calcOther(5);
   const power = Math.round(
-    maxHp * 0.75 + Math.max(attack, spAttack) * 1.9 + (defense + spDefense) * 0.65 + speed * 0.65
+    maxHp * 0.42 + Math.max(attack, spAttack) * 2.0 + (defense + spDefense) * 0.65 + speed * 0.65
   );
 
   return {
@@ -306,9 +310,16 @@ export function getNextUndefeatedGym(state: GameState) {
 }
 
 export function getCurrentLevelCap(state: GameState): number {
+  const activeReg = REGION_MAP[state.activeRegionId];
+  if (activeReg && isRegionUnlocked(state, activeReg.id)) {
+    const regGym = activeReg.gyms.find((g) => !state.defeatedGymIds.includes(g.id));
+    if (regGym) {
+      return Math.min(MAX_LEVEL, regGym.levelCapBefore);
+    }
+  }
   const nextGym = getNextUndefeatedGym(state);
-  if (!nextGym) return 250; // All 6 Leagues cleared!
-  return nextGym.levelCapBefore;
+  if (!nextGym) return MAX_LEVEL;
+  return Math.min(MAX_LEVEL, nextGym.levelCapBefore);
 }
 
 export function countRegionDex(
@@ -437,38 +448,29 @@ export function getPokedexMilestoneBonus(state: GameState): PokedexMilestoneInfo
 export function computeShinyChance(
   state: GameState,
   regionId: RegionId,
-  options?: { moonNow?: number }
+  _options?: { moonNow?: number }
 ): number {
-  // Authentic base 1/2048 shiny odds!
+  // Exact pokecatch-online.app shiny rate: 1/2048 base, x2 regional dex complete, x2 Starf Berry
   let chance = 1 / 2048;
-  const charmLv = state.upgrades.shiny_charm ?? 0;
-  chance *= 1 + charmLv * 0.45;
-  if (state.activeBerry === 'starf' && state.activeBerryRemaining > 0) {
-    chance *= 2.0;
-  }
   if (countRegionDex(state, regionId).complete) {
     chance *= 2.0;
   }
-  chance *= getEliteBonuses(state).shinyMult;
-  chance *= getCelebrityBonuses(state).shinyMult;
-  chance *= getPokedexMilestoneBonus(state).shinyMult;
-  if (options?.moonNow !== undefined) {
-    chance *= getMoonPhaseState(options.moonNow).shinyMult;
+  if (state.activeBerry === 'starf' && state.activeBerryRemaining > 0) {
+    chance *= 2.0;
   }
-  if (state.hardcoreRegionLock) {
-    chance *= 1.25;
-  }
-  return Math.min(0.32, chance);
+  return Math.min(0.25, chance);
 }
 
 export function weatherDamageMult(attackType: PokemonType, weather: WeatherType): number {
-  if (weather === 'clear' && attackType === 'fire') return 1.5;
-  if (weather === 'clear' && attackType === 'grass') return 1.15;
-  if (weather === 'rain' && attackType === 'water') return 1.5;
-  if (weather === 'thunderstorm' && attackType === 'electric') return 1.15;
-  if (weather === 'gale' && (attackType === 'flying' || attackType === 'dragon')) return 1.15;
-  if (weather === 'blizzard' && attackType === 'ice') return 1.15;
-  if (weather === 'sandstorm' && (attackType === 'rock' || attackType === 'ground' || attackType === 'steel')) return 1.15;
+  if (weather === 'clear' && attackType === 'fire') return 1.1;
+  if (weather === 'clear' && attackType === 'water') return 0.9;
+  if (weather === 'rain' && attackType === 'water') return 1.1;
+  if (weather === 'rain' && attackType === 'fire') return 0.9;
+  if (weather === 'thunderstorm' && (attackType === 'electric' || attackType === 'water')) return 1.1;
+  if (weather === 'thunderstorm' && attackType === 'fire') return 0.9;
+  if (weather === 'gale' && (attackType === 'flying' || attackType === 'dragon')) return 1.1;
+  if (weather === 'blizzard' && attackType === 'ice') return 1.1;
+  if (weather === 'sandstorm' && (attackType === 'rock' || attackType === 'ground' || attackType === 'steel')) return 1.1;
   return 1.0;
 }
 
@@ -480,42 +482,19 @@ export function computeCaptureChancePct(
 ): number {
   if (ballId === 'master') return 100;
   const sp = POKEDEX[speciesId];
-  let ballMult = CALIBRATED_BALL_MULT[ballId] ?? BALLS[ballId].multiplier;
-  if (
-    ballId === 'dusk' &&
-    (options.isRaid || options.isNight || (options.weather && options.weather !== 'clear'))
-  ) {
-    ballMult = 3.0;
-  }
-  if (ballId === 'timer' && options.isRaid) {
-    ballMult = 3.0;
-  }
-
   let berryMult = 1.0;
   if (state.activeBerry === 'razz' && state.activeBerryRemaining > 0) berryMult = 1.25;
   if (state.activeBerry === 'golden_razz' && state.activeBerryRemaining > 0) berryMult = 1.5;
 
-  const charmLv = state.upgrades.catch_charm ?? 0;
-  const raidBonus = (state.upgrades.raid_power ?? 0) * 0.8;
-  const celebCatchBonus = getCelebrityBonuses(state).catchBonusPct;
-  const dexCatchBonus = getPokedexMilestoneBonus(state).catchBonusPct;
-
-  if (sp?.isLegendary || sp?.isMythical || options.isRaid) {
-    const base = sp?.isMythical ? 1.2 : 1.5;
-    const pct =
-      base * Math.pow(ballMult, 0.85) * berryMult * 2.2 +
-      raidBonus +
-      charmLv * 0.4 +
-      celebCatchBonus +
-      dexCatchBonus;
-    return Math.max(1, Math.min(55, Math.round(pct * 10) / 10));
+  if (options.isRaid || sp?.isLegendary || sp?.isMythical) {
+    return Math.max(1, Math.min(100, Math.round(1.0 * berryMult * 10) / 10));
   }
 
-  // Exact Poke'Catch Online wild catch scaling (Pidgey 60%, Squirtle ~10.6%, Snorlax ~5.9%)
+  // Exact pokecatch-online.app wild catch formula: min(60%, captureRate * 0.6 / 255) * berryMult
   const catchRate = sp?.catchRate ?? 90;
   const base = Math.min(60, (catchRate / 255) * 100 * 0.6);
-  const pct = base * ballMult * berryMult + charmLv * 3 + celebCatchBonus + dexCatchBonus;
-  return Math.max(1, Math.min(92, Math.round(pct * 10) / 10));
+  const maxCap = Math.min(90, 60 * berryMult);
+  return Math.max(1, Math.min(maxCap, Math.round(base * berryMult * 10) / 10));
 }
 
 export function calculateDamage(
@@ -529,6 +508,7 @@ export function calculateDamage(
     status?: StatusCondition | null;
   },
   defender: {
+    level?: number;
     types: PokemonType[];
     defense: number;
     spDefense?: number;
@@ -673,9 +653,11 @@ export function calculateDamage(
         ? 2.0
         : 1.5
       : 1.0;
-  const critChance = 0.0625 + (picked.move.critBonus ?? 0);
+  const critChance = 1 / 24 + (picked.move.critBonus ?? 0);
   const isCrit = rng() < critChance;
   const critMult = isCrit ? 1.5 : 1.0;
+  const defLv = Math.max(1, Math.min(MAX_LEVEL, defender.level ?? lv));
+  const levelGapMult = Math.pow(1.06, Math.max(-30, Math.min(30, lv - defLv)));
   const primalRes = picked.ignoreImmunity
     ? { mult: 1, blockedText: undefined }
     : applyPrimalAbilityMult(picked.move.type, defender.types, defender.megaId);
@@ -686,7 +668,7 @@ export function calculateDamage(
   const damage =
     !picked.ignoreImmunity && eff === 0
       ? 0
-      : Math.max(1, Math.round(base * stab * critMult * eff * wMult * rand * modExtraMult));
+      : Math.max(1, Math.round(base * stab * critMult * eff * wMult * levelGapMult * rand * modExtraMult));
 
   return {
     damage,

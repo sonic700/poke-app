@@ -7,6 +7,7 @@ import { ALL_MOVES, pickBestMoveForTarget, SIGNATURE_MOVES } from '../data/moves
 import { MOVE_VFX_STYLE_MAP, resolveMoveVfxStyle } from '../components/BattleFxCanvas';
 import { POKEDEX, POKEDEX_LIST, MEGA_LIST, SPRITE_SHEETS } from '../data/pokedex';
 import { SPECIAL_FORM_LIST, SPECIAL_FORMS_BY_SPECIES } from '../data/specialForms';
+import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
 import { REGIONS, ALL_GYMS } from '../data/regions';
 import { typeEffectiveness } from '../data/types';
@@ -20,11 +21,13 @@ import {
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimJirachiWish,
+  claimLeagueShinyEgg,
   claimMissionReward,
   consolidateDuplicatePokemon,
   deleteTeamPreset,
   equipMegaStone,
   evolveAllReadyPokemon,
+  getClaimableLeagueShinyEggRegions,
   getGemRankUpgradeCost,
   getMissionClaimKey,
   manualEvolvePokemon,
@@ -86,6 +89,7 @@ import {
   ARCEUS_ELITE_TIERS,
   attackWorldBoss,
   challengeArceusElite,
+  estimateWorldBossTeamDamage,
   getWorldBossState,
   pickRecommendedWorldBossTeam,
   throwWorldBossBall,
@@ -93,12 +97,14 @@ import {
 } from './worldBoss';
 import {
   awardBattleEvs,
+  feedPokeblockTaste,
   getIvSummary,
   applyRecommendedEvsWithVitamins,
   getRecommendedBuild,
   maxEvStatWithVitamins,
   mergeIvs,
   resetPokemonEvs,
+  resetPokeblockTaste,
   rollIvs,
   togglePokemonEvLock,
   useEvVitamin,
@@ -119,6 +125,7 @@ import {
   getRouteMasteryBonus,
   isRegionUnlocked,
   isSpeciesAllowedByRegionLock,
+  MAX_LEVEL,
   RAID_TIER_CONFIG,
   REGION_DIFFICULTY_SCALE,
   validateBossParty,
@@ -162,10 +169,12 @@ import {
 } from './celebrities';
 import {
   buyExpCandiesWithCoins,
+  buyTieredExpCandy,
   estimateFarmingRates,
   EXP_CANDY_COIN_PRICE,
   feedCandyBulk,
   feedCandyToPokemon,
+  feedTieredExpCandy,
   getCandyStorageCap,
   getShinyDexBonus,
   tickCandyFactory,
@@ -219,10 +228,12 @@ import {
   advanceUndergroundExpeditions,
   advanceUndergroundLayer,
   claimUndergroundExpedition,
+  compareMainPartyForRoute,
   craftRareCandyFromShards,
   craftSupremeGemFromLegendary,
   digUndergroundTile,
   ensureUndergroundGrid,
+  getRecommendedUndergroundCandidates,
   getUndergroundTheme,
   reviveFossil,
   shatterLegendaryGem,
@@ -270,16 +281,16 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
 
   it('enforces Gym Level Cap, lifts cap on victory, and unlocks next region after League', () => {
     let s = createInitialGameState(1000);
-    expect(getCurrentLevelCap(s)).toBe(14);
+    expect(getCurrentLevelCap(s)).toBe(15);
     expect(isRegionUnlocked(s, 'kanto')).toBe(true);
     expect(isRegionUnlocked(s, 'johto')).toBe(false);
 
-    // Level up party to Lv.14 & give strong water/grass coverage to beat Brock (kanto_g1)
-    const bulba = buildEnemyUnit(1, 14, '野生');
+    // Level up party to Lv.15 & give strong water/grass coverage to beat Brock (kanto_g1)
+    const bulba = buildEnemyUnit(1, 15, '野生');
     s = registerCapture(s, bulba, 2000).state;
     s = {
       ...s,
-      collection: s.collection.map((m) => ({ ...m, level: 14, stars: 3 })),
+      collection: s.collection.map((m) => ({ ...m, level: 15, gemRank: 2 })),
     };
     s = autoBuildPartyForNextGym(s, 'kanto_g1');
     s = startGymBattle(s, 'kanto_g1');
@@ -287,7 +298,7 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       s = stepGameState(s, 250, () => 0.3, 3000 + i * 250);
     }
     expect(s.defeatedGymIds).toContain('kanto_g1');
-    expect(getCurrentLevelCap(s)).toBe(21);
+    expect(getCurrentLevelCap(s)).toBe(22);
   });
 
   it('runs wild auto-battle, captures, fuses duplicates into stars, preserves shiny +25% through evolution & 1-Mega limit', () => {
@@ -343,18 +354,18 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     // Overpowered squad clears Weather Mega Pidgeot Raid and receives Pidgeotite!
     s = {
       ...s,
-      collection: s.collection.map((m) => ({ ...m, level: 80, stars: 5 })),
+      collection: s.collection.map((m) => ({ ...m, level: 100, gemRank: 5 })),
     };
     s = startWeatherMegaRaid(s, 'mega_raid_pidgeot');
-    for (let i = 0; i < 120 && s.battle?.kind === 'raid_mega'; i++) {
+    for (let i = 0; i < 160 && s.battle?.kind === 'raid_mega'; i++) {
       s = stepGameState(s, 250, () => 0.1, 5000 + i * 250);
     }
     expect(s.ownedMegaStones).toContain('mega_pidgeot');
 
-    // Legendary Articuno Raid victory + capture attempt
+    // Legendary Articuno Raid victory + capture attempt (official 1% raid catch rate -> roll 0.005)
     s = startLegendaryRaid(s, 'raid_articuno', () => 0.5);
-    for (let i = 0; i < 150 && s.battle?.kind === 'raid_legendary'; i++) {
-      s = stepGameState(s, 250, () => 0.01, 20000 + i * 250);
+    for (let i = 0; i < 200 && s.battle?.kind === 'raid_legendary'; i++) {
+      s = stepGameState(s, 250, () => 0.005, 20000 + i * 250);
     }
     expect(s.pokedex[144]?.caught).toBe(true);
 
@@ -781,18 +792,19 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
     };
     const neutral = computePokemonStats(baseMon);
-    expect(neutral.maxHp).toBe(297); // floor((2*78+31)*100/100)+110 = 297
-    expect(neutral.attack).toBe(204); // floor((2*84+31)*100/100)+5 = 204
-    expect(neutral.spAttack).toBe(254); // floor((2*109+31)*100/100)+5 = 254
+    // Exact v5.0.0 PokéCatch v0.6.421 formulas (no IV/EV inflation, Tt(100)=2.5 * 1.1 HP)
+    expect(neutral.maxHp).toBe(731); // floor((floor(2*78*100/100)+100+10) * 2.5 * 1.1) = 731
+    expect(neutral.attack).toBe(173); // floor(2*84*100/100)+5 = 173
+    expect(neutral.spAttack).toBe(223); // floor(2*109*100/100)+5 = 223
 
     const adamant = computePokemonStats({ ...baseMon, nature: 'adamant' });
-    expect(adamant.attack).toBe(Math.floor(204 * 1.1));
-    expect(adamant.spAttack).toBe(Math.floor(254 * 0.9));
+    expect(adamant.attack).toBe(Math.floor(173 * 1.1));
+    expect(adamant.spAttack).toBe(Math.floor(223 * 0.9));
 
     const banded = computePokemonStats({ ...baseMon, heldItem: 'choice_band' });
-    expect(banded.attack).toBe(204); // Held items removed in v4.1.0
+    expect(banded.attack).toBe(173); // Held items removed in v4.1.0
     const specs = computePokemonStats({ ...baseMon, heldItem: 'choice_specs' });
-    expect(specs.spAttack).toBe(254);
+    expect(specs.spAttack).toBe(223);
 
     // 2. IV rolling (3V min), mergeIvs max inheritance, Gold Bottle Cap, Nature Mint, EV Vitamin & awardBattleEvs
     const iv3 = rollIvs(3, () => 0.1);
@@ -993,15 +1005,17 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const fresh = createInitialGameState(1000);
     expect(computeShinyChance(fresh, 'kanto')).toBeCloseTo(1 / 2048, 8);
     expect(COMBAT_DIFFICULTY.wildHpMult).toBe(1.0);
-    expect(COMBAT_DIFFICULTY.gymHpMult).toBe(2.05);
-    expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(2.65);
-    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(1.85);
+    expect(COMBAT_DIFFICULTY.gymHpMult).toBe(1.3);
+    expect(COMBAT_DIFFICULTY.leagueHpMult).toBe(1.5);
+    expect(COMBAT_DIFFICULTY.raidHpScale).toBe(4.5);
     expect(COMBAT_DIFFICULTY.raidAllyAssistPct).toBe(0.08);
 
-    // Fusion star bonus calibrated to +3%/star
-    const s1 = computePokemonStats({ ...fresh.collection[0], stars: 1, level: 50 });
-    const s5 = computePokemonStats({ ...fresh.collection[0], stars: 5, level: 50 });
-    expect(s5.maxHp / s1.maxHp).toBeCloseTo(1.12, 1);
+    // v5.0.0: Fusion stars no longer inflate stats; Gem Rank scales 1.15^rank
+    const s1 = computePokemonStats({ ...fresh.collection[0], stars: 1, gemRank: 0, level: 50 });
+    const s5 = computePokemonStats({ ...fresh.collection[0], stars: 5, gemRank: 0, level: 50 });
+    const r5 = computePokemonStats({ ...fresh.collection[0], stars: 1, gemRank: 5, level: 50 });
+    expect(s5.maxHp).toBe(s1.maxHp);
+    expect(r5.attack / s1.attack).toBeCloseTo(Math.pow(1.15, 5), 1);
 
     // Full-boss target list includes all 62 legendaries (incl. Suicune & Primal Groudon), 42 megas, 15 elites
     const allTargets = listAdvisorTargets(fresh);
@@ -1114,7 +1128,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     const pgE5 = scaleAdvisorTargetForTier(pgTarget!, 5);
     expect(pgE5.raidTier).toBe(5);
     expect(pgE5.enemies[0].shiny).toBe(true);
-    expect(pgE5.bossLevel).toBeGreaterThan(pgTarget!.bossLevel);
+    expect(pgE5.bossLevel).toBeLessThanOrEqual(100);
+    expect(pgE5.enemies[0].maxHp).toBeGreaterThan(pgTarget!.enemies[0].maxHp);
     expect(RAID_TIER_CONFIG).toHaveLength(6);
 
     const opt = findOptimalPartyForTarget({ ...s, partyUids: ['l1', 'l2', 'm1'] }, pgE5);
@@ -1649,7 +1664,8 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
       s = giftCelebrity(s, 'sinnoh_league', 'stardust', 3000 + i * 10);
     }
     expect(getCelebrityProgress(s, 'sinnoh_league').level).toBeGreaterThanOrEqual(5);
-    expect(getCelebrityBonuses(s).powerMult).toBeGreaterThan(1);
+    // v5.0.0: Celebrity Dex is pure collection (zero stat inflation)
+    expect(getCelebrityBonuses(s).powerMult).toBe(1);
 
     s = setShowcaseCelebrity(s, 'sinnoh_league');
     expect(s.celebrities?.showcaseId).toBe('sinnoh_league');
@@ -2325,9 +2341,9 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
   });
 
   it('supports v4.1.0 rebalance, berry stacking/auto-refill, Jirachi wish, Daycare 2.0, Hordes, Move VFX, World Boss 2.0, Tower 201+ Shiny & Gym victory phase', () => {
-    // 1. Progressive Region Difficulty Scaling & steeper EXP curve above Lv.30/60
+    // 1. Uniform PokéCatch v0.6.421 Region Difficulty Scaling (Lv.1-100) & steeper EXP curve
     expect(REGION_DIFFICULTY_SCALE.kanto.hpMult).toBe(1.0);
-    expect(REGION_DIFFICULTY_SCALE.alola.hpMult).toBe(2.75);
+    expect(REGION_DIFFICULTY_SCALE.alola.hpMult).toBe(1.0);
     expect(expForLevel(80)).toBeGreaterThan(expForLevel(40) * 5);
 
     // 2. Berry stacking (qty=5) + auto-refill
@@ -3029,5 +3045,165 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(vs.reducedBattleVfx).toBe(true);
     vs = toggleReducedBattleVfx(vs);
     expect(vs.reducedBattleVfx).toBe(false);
+  });
+
+  it('supports v5.0.0 exact 1:1 PokéCatch formulas, Lv.100 cap, 4-tier EXP candy, Pokéblock Taste, League shiny eggs, World Boss dual-shield est, Underground recommend & lossless migration', () => {
+    // 1. All regions, raids, and elite challenges capped at Lv.100
+    expect(MAX_LEVEL).toBe(100);
+    for (const r of REGIONS) {
+      for (const rt of r.routes) {
+        expect(rt.minLevel).toBeLessThanOrEqual(100);
+        expect(rt.maxLevel).toBeLessThanOrEqual(100);
+      }
+      for (const g of r.gyms) {
+        expect(g.levelCapBefore).toBeLessThanOrEqual(100);
+        expect(g.levelCapAfter).toBeLessThanOrEqual(100);
+        for (const tm of g.team) {
+          expect(tm.level).toBeLessThanOrEqual(100);
+        }
+      }
+    }
+    for (const raid of LEGENDARY_RAIDS) {
+      expect(raid.level).toBeLessThanOrEqual(100);
+    }
+    for (const mraid of WEATHER_MEGA_RAIDS) {
+      expect(mraid.level).toBeLessThanOrEqual(100);
+    }
+    for (const el of ELITE_CHALLENGES) {
+      expect(el.level).toBeLessThanOrEqual(100);
+    }
+
+    // 2. Exact EXP scaling by gemRank (1.5^5x)
+    const expR0 = expForLevel(50, 0);
+    const expR5 = expForLevel(50, 5);
+    expect(expR5 / expR0).toBeCloseTo(Math.pow(1.5, 5), 1);
+
+    // 3. Stats ignore IV/EV/Star inflation, honor Pokéblock Taste (±20%, max 2 raised stats) & Gem Rank (1.15^rank)
+    let st = createInitialGameState(1000);
+    st = { ...st, coins: 100_000 };
+    const monId = st.partyUids[0];
+    const baseMon = {
+      ...st.collection.find((p) => p.uid === monId)!,
+      speciesId: 6,
+      level: 50,
+      nature: 'adamant' as const,
+      stars: 1,
+      gemRank: 0,
+      ivs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
+      evs: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number],
+      tastePoints: [0, 0, 0, 0, 0] as [number, number, number, number, number],
+    };
+    const inflatedMon = {
+      ...baseMon,
+      stars: 5,
+      ivs: [31, 31, 31, 31, 31, 31] as [number, number, number, number, number, number],
+      evs: [252, 252, 0, 0, 0, 6] as [number, number, number, number, number, number],
+    };
+    expect(computePokemonStats(baseMon).attack).toBe(computePokemonStats(inflatedMon).attack);
+    expect(computePokemonStats(baseMon).maxHp).toBe(computePokemonStats(inflatedMon).maxHp);
+
+    st = {
+      ...st,
+      collection: st.collection.map((p) => (p.uid === monId ? baseMon : p)),
+    };
+    const preTasteAtk = computePokemonStats(st.collection.find((p) => p.uid === monId)!).attack;
+    const preTasteSpa = computePokemonStats(st.collection.find((p) => p.uid === monId)!).spAttack;
+    st = feedPokeblockTaste(st, monId, 1, 25); // max Attack (+20%)
+    st = feedPokeblockTaste(st, monId, 5, 15); // second raised stat: Speed
+    // Attempting a 3rd raised stat must be blocked
+    const afterThirdAttempt = feedPokeblockTaste(st, monId, 2, 5);
+    expect(afterThirdAttempt.collection.find((p) => p.uid === monId)?.tastePoints?.[1] ?? 0).toBe(0);
+    const postTaste = computePokemonStats(st.collection.find((p) => p.uid === monId)!);
+    expect(postTaste.attack).toBeGreaterThan(preTasteAtk);
+    expect(postTaste.spAttack).toBeLessThan(preTasteSpa);
+    st = resetPokeblockTaste(st, monId);
+    expect(st.collection.find((p) => p.uid === monId)?.tastePoints).toEqual([0, 0, 0, 0, 0]);
+
+    // 4. 4-tier EXP candy purchase & feeding
+    const baseCs = createInitialGameState(1000);
+    let cs: typeof baseCs = {
+      ...baseCs,
+      coins: 1_000_000,
+      defeatedGymIds: REGIONS[0].gyms.map((g) => g.id),
+      clearedRegions: ['kanto'],
+    };
+    cs = buyTieredExpCandy(cs, 's', 2);
+    cs = buyTieredExpCandy(cs, 'big', 1);
+    expect(cs.candyFactory.expCandiesS).toBe(2);
+    expect(cs.candyFactory.expCandiesBig).toBe(1);
+    const targetUid = cs.partyUids[0];
+    const lvBefore = cs.collection.find((p) => p.uid === targetUid)!.level;
+    cs = feedTieredExpCandy(cs, targetUid, 'big');
+    expect(cs.candyFactory.expCandiesBig).toBe(0);
+    expect(cs.collection.find((p) => p.uid === targetUid)!.level).toBeGreaterThan(lvBefore);
+
+    // 5. League clear guaranteed shiny egg (once per cleared region, Lv.5 shiny)
+    const claimable = getClaimableLeagueShinyEggRegions(cs);
+    expect(claimable).toContain('kanto');
+    const eggRes = claimLeagueShinyEgg(cs, 'kanto', () => 0.1, 2000);
+    expect(eggRes).not.toBeNull();
+    expect(eggRes!.isNewShinyFamily).toBe(true);
+    const hatched = eggRes!.state.collection[eggRes!.state.collection.length - 1];
+    expect(hatched.shiny).toBe(true);
+    expect(hatched.level).toBe(5);
+    expect(getClaimableLeagueShinyEggRegions(eggRes!.state)).not.toContain('kanto');
+    expect(claimLeagueShinyEgg(eggRes!.state, 'kanto', () => 0.1, 3000)).toBeNull();
+
+    // 6. World Boss Arceus dual-shield optimization & damage estimation
+    const wbTeam1 = pickRecommendedWorldBossTeam(eggRes!.state, 5000, 1);
+    const wbEst1 = estimateWorldBossTeamDamage(eggRes!.state, wbTeam1, 5000, 1);
+    expect(wbEst1.totalDamage).toBeGreaterThan(0);
+    const wbTeam2 = pickRecommendedWorldBossTeam(eggRes!.state, 5000, 2);
+    const wbEst2 = estimateWorldBossTeamDamage(eggRes!.state, wbTeam2, 5000, 2);
+    expect(wbEst2.totalDamage).toBeGreaterThan(0);
+
+    // 7. Underground recommended idle candidates & borrow-main-party compare
+    const ugCands = getRecommendedUndergroundCandidates(eggRes!.state, 'exp_fossil', 8);
+    expect(Array.isArray(ugCands)).toBe(true);
+    const ugCmp = compareMainPartyForRoute(eggRes!.state, 'exp_fossil');
+    expect(typeof ugCmp.mainPower).toBe('number');
+    expect(typeof ugCmp.estDepthGain).toBe('number');
+
+    // 8. Lossless v5.0.0 save migration (clamp Lv > 100, refund upgrades, merge supremeRank -> gemRank, grant BIG candies)
+    const preV5 = {
+      ...createInitialGameState(1000),
+      migratedToV5: false,
+      coins: 500,
+      stardust: 50,
+      upgrades: {
+        catch_charm: 2,
+        shiny_charm: 1,
+        exp_share: 1,
+        battle_speed: 1,
+        ball_saver: 0,
+        raid_power: 1,
+      },
+      collection: [
+        {
+          uid: 'old_high',
+          speciesId: 6,
+          level: 180,
+          exp: 0,
+          shiny: false,
+          stars: 5,
+          megaId: null,
+          supremeRank: 3,
+          gemRank: 1,
+          caughtAt: 1000,
+          caughtRegion: 'kanto' as const,
+          locked: false,
+        },
+      ],
+      partyUids: ['old_high'],
+    };
+    const migratedV5 = importSaveCode(exportSaveCode(preV5))!;
+    expect(migratedV5.migratedToV5).toBe(true);
+    expect(migratedV5.coins).toBeGreaterThan(500);
+    expect(migratedV5.upgrades.catch_charm).toBe(0);
+    expect(migratedV5.upgrades.ball_saver).toBe(0);
+    const migMon = migratedV5.collection.find((p) => p.uid === 'old_high')!;
+    expect(migMon.level).toBe(100);
+    expect(migMon.gemRank).toBe(3);
+    expect(migratedV5.candyFactory.expCandiesBig).toBe(16); // floor((180-100)/5) = 16
   });
 });

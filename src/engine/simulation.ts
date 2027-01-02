@@ -602,9 +602,16 @@ export function registerCapture(
     const old = nextCollection[existingIdx];
     const upgradedShiny = !old.shiny && enemy.shiny;
     const nextStars = Math.min(10, old.stars + 1);
+    const capNow = getCurrentLevelCap(state);
     let fedLevel = old.level;
     let fedExp = old.exp;
     let overflowFeedNote = '';
+    // Authentic pokecatch-online.app rule: catching a higher-level duplicate upgrades a Rank-0 mon directly!
+    if ((old.gemRank ?? 0) === 0 && enemy.level > fedLevel) {
+      fedLevel = Math.min(capNow, enemy.level);
+      fedExp = 0;
+      overflowFeedNote = `（高等级同种直升 Lv.${fedLevel}）`;
+    }
     const targetSpName = POKEDEX[old.speciesId]?.name ?? sp.name;
     if (!sp.isLegendary && !sp.isMythical) {
       if (old.stars >= 10) {
@@ -793,7 +800,6 @@ function awardPartyExp(
   now: number
 ): GameState {
   const cap = getCurrentLevelCap(state);
-  const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1.0;
 
@@ -806,19 +812,16 @@ function awardPartyExp(
     let level = mon.level;
     let exp = mon.exp;
     let speciesId = mon.speciesId;
+    const rank = Math.max(0, Math.min(5, Math.floor(mon.gemRank ?? 0)));
 
     if (level < cap) {
       const buddyMult = state.buddyUid === mon.uid ? 1.3 : 1.0;
-      const pokerusExpMult = mon.pokerus ? 1.5 : 1.0;
       exp =
         mon.exp +
-        Math.max(
-          4,
-          Math.round(baseExp * expShareMult * luckyEggMult * buddyMult * pokerusExpMult)
-        );
+        Math.max(4, Math.round(baseExp * luckyEggMult * buddyMult));
 
-      while (level < cap && exp >= expForLevel(level)) {
-        exp -= expForLevel(level);
+      while (level < cap && exp >= expForLevel(level, rank)) {
+        exp -= expForLevel(level, rank);
         level += 1;
       }
     }
@@ -1402,6 +1405,7 @@ export function stepGameState(
             status: battle.playerStatus,
           },
           {
+            level: activeEnemy.level,
             types: activeEnemy.types,
             defense: activeEnemy.defense,
             spDefense: activeEnemy.spDefense,
@@ -1571,6 +1575,7 @@ export function stepGameState(
           status: battle.enemyStatus,
         },
         {
+          level: activeMon.level,
           types: pStats.types,
           defense: pStats.defense,
           spDefense: pStats.spDefense,
@@ -2597,7 +2602,7 @@ export function startLegendaryRaid(
   }
   const cfg = RAID_TIER_CONFIG[tier];
   const dailyBonus = getRaidDailyBonuses(raid.id, now);
-  const level = Math.min(250, raid.level + cfg.lvBonus);
+  const level = Math.min(100, raid.level + cfg.lvBonus);
   const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * cfg.hpMult * 10) / 10;
   const shiny = cfg.unlocksShiny
     ? true

@@ -99,12 +99,6 @@ export interface CelebrityBonuses {
 }
 
 export function getCelebrityBonuses(state: GameState): CelebrityBonuses {
-  let powerSum = 0;
-  let coinSum = 0;
-  let expSum = 0;
-  let shinySum = 0;
-  let catchSum = 0;
-  let raidSum = 0;
   let unlockedCount = 0;
   let maxLevelCount = 0;
   let totalBondLevels = 0;
@@ -116,37 +110,16 @@ export function getCelebrityBonuses(state: GameState): CelebrityBonuses {
     unlockedCount += 1;
     totalBondLevels += lv;
     if (lv >= 10) maxLevelCount += 1;
-
-    const bonus = lv * celeb.buffPerLevel;
-    switch (celeb.buffType) {
-      case 'power':
-        powerSum += bonus;
-        break;
-      case 'coins':
-        coinSum += bonus;
-        break;
-      case 'exp':
-        expSum += bonus;
-        break;
-      case 'shiny':
-        shinySum += bonus;
-        break;
-      case 'catch':
-        catchSum += bonus;
-        break;
-      case 'raid':
-        raidSum += bonus;
-        break;
-    }
   }
 
+  // v5.0.0: Pure collection Dex — zero combat/economy stat inflation!
   return {
-    powerMult: 1 + Math.min(0.25, powerSum),
-    coinMult: 1 + Math.min(0.35, coinSum),
-    expMult: 1 + Math.min(0.3, expSum),
-    shinyMult: 1 + Math.min(0.4, shinySum),
-    catchBonusPct: Math.min(8, catchSum),
-    raidMult: 1 + Math.min(0.25, raidSum),
+    powerMult: 1,
+    coinMult: 1,
+    expMult: 1,
+    shinyMult: 1,
+    catchBonusPct: 0,
+    raidMult: 1,
     unlockedCount,
     maxLevelCount,
     totalBondLevels,

@@ -23,6 +23,14 @@ export const SHINY_DEX_TIERS: Array<{ threshold: number; bonusPct: number; statM
 const MAX_LOGS = 60;
 const RARE_CANDY_CHANCE = 0.12;
 
+export const EXP_CANDY_TIERS = {
+  s: { id: 's' as const, name: '经验糖果 S', price: 1_200, exp: 600, requiredBadges: 0, iconKey: 'exp-candy-s' },
+  m: { id: 'm' as const, name: '经验糖果 M', price: 7_200, exp: 9_000, requiredBadges: 3, iconKey: 'exp-candy-m' },
+  xl: { id: 'xl' as const, name: '经验糖果 XL', price: 48_000, exp: 150_000, requiredBadges: 6, iconKey: 'exp-candy-xl' },
+  big: { id: 'big' as const, name: '大经验糖果 BIG', price: 96_000, exp: 600_000, requiredBadges: 8, iconKey: 'exp-candy-big' },
+} as const;
+export type ExpCandyTierId = keyof typeof EXP_CANDY_TIERS;
+
 export function getExpCandyGain(levelCap: number): number {
   return Math.max(500, Math.round(expForLevel(Math.min(Math.max(10, levelCap), 100)) * 0.08));
 }
@@ -49,6 +57,10 @@ function normalizeCandyFactory(cf?: Partial<CandyFactoryState>): CandyFactorySta
     storageLevel: Math.min(CANDY_MAX_LEVEL, Math.max(0, Math.floor(cf?.storageLevel ?? 0))),
     rareCandies: Math.max(0, Math.floor(cf?.rareCandies ?? 0)),
     expCandies: Math.max(0, Math.floor(cf?.expCandies ?? 0)),
+    expCandiesS: Math.max(0, Math.floor(cf?.expCandiesS ?? 0)),
+    expCandiesM: Math.max(0, Math.floor(cf?.expCandiesM ?? 0)),
+    expCandiesXL: Math.max(0, Math.floor(cf?.expCandiesXL ?? 0)),
+    expCandiesBig: Math.max(0, Math.floor(cf?.expCandiesBig ?? 0)),
     progressMs:
       typeof cf?.progressMs === 'number' && Number.isFinite(cf.progressMs)
         ? Math.max(0, cf.progressMs)
@@ -114,11 +126,10 @@ export function estimateFarmingRates(state: GameState): {
     battlesPerHour * (14 + avgLv * 3.8) * eliteCoinMult * amuletMult * celebBonuses.coinMult
   );
 
-  const expShareMult = 1 + (state.upgrades.exp_share ?? 0) * 0.14;
   const luckyEggMult =
     state.activeBerry === 'lucky_egg' && state.activeBerryRemaining > 0 ? 1.5 : 1;
   const expPerHour = Math.round(
-    battlesPerHour * computeBattleBaseExp(avgLv) * expShareMult * luckyEggMult * celebBonuses.expMult
+    battlesPerHour * computeBattleBaseExp(avgLv) * luckyEggMult
   );
 
   return { coinsPerHour, expPerHour, battlesPerHour };
@@ -316,9 +327,10 @@ export function feedCandyToPokemon(
   } else {
     const startLevel = level;
     const expGain = getExpCandyGain(cap);
+    const rank = Math.max(0, Math.min(5, Math.floor(mon.gemRank ?? 0)));
     exp += expGain;
-    while (level < cap && exp >= expForLevel(level)) {
-      exp -= expForLevel(level);
+    while (level < cap && exp >= expForLevel(level, rank)) {
+      exp -= expForLevel(level, rank);
       level += 1;
       if (state.autoCatch.autoEvolve) {
         const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
@@ -431,6 +443,107 @@ export function buyExpCandiesWithCoins(
       state.logs,
       'system',
       `🍭 金币直购了 ${count} 颗【经验糖果】（-${totalCost.toLocaleString()}金）`,
+      now
+    ),
+  };
+}
+
+function getTierField(tier: ExpCandyTierId): 'expCandiesS' | 'expCandiesM' | 'expCandiesXL' | 'expCandiesBig' {
+  switch (tier) {
+    case 's': return 'expCandiesS';
+    case 'm': return 'expCandiesM';
+    case 'xl': return 'expCandiesXL';
+    case 'big': return 'expCandiesBig';
+  }
+}
+
+export function buyTieredExpCandy(
+  state: GameState,
+  tier: ExpCandyTierId,
+  qty: number,
+  now: number = Date.now()
+): GameState {
+  const def = EXP_CANDY_TIERS[tier];
+  if ((state.defeatedGymIds?.length ?? 0) < def.requiredBadges) return state;
+  const count = Math.max(0, Math.floor(Number.isFinite(qty) ? qty : 0));
+  if (count <= 0) return state;
+  const totalCost = def.price * count;
+  if (state.coins < totalCost) return state;
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const field = getTierField(tier);
+  return {
+    ...state,
+    coins: state.coins - totalCost,
+    candyFactory: {
+      ...cf,
+      [field]: (cf[field] ?? 0) + count,
+    },
+    logs: appendLog(
+      state.logs,
+      'system',
+      `🍭 购入了 ${count} 颗【${def.name}】（+${(def.exp * count).toLocaleString()} EXP · -${totalCost.toLocaleString()}金）`,
+      now
+    ),
+  };
+}
+
+export function feedTieredExpCandy(
+  state: GameState,
+  uid: string,
+  tier: ExpCandyTierId,
+  qty = 1,
+  now: number = Date.now()
+): GameState {
+  const def = EXP_CANDY_TIERS[tier];
+  const field = getTierField(tier);
+  const cf = normalizeCandyFactory(state.candyFactory);
+  const stock = cf[field] ?? 0;
+  const count = Math.min(stock, Math.max(1, Math.floor(Number.isFinite(qty) ? qty : 1)));
+  if (count <= 0) return state;
+
+  const monIndex = state.collection.findIndex((p) => p.uid === uid);
+  if (monIndex === -1) return state;
+  const mon = state.collection[monIndex];
+  const cap = Math.min(100, getCurrentLevelCap(state));
+  if (mon.level >= cap) return state;
+
+  const rank = Math.max(0, Math.min(5, Math.floor(mon.gemRank ?? 0)));
+  let level = mon.level;
+  let exp = mon.exp;
+  let used = 0;
+  let speciesId = mon.speciesId;
+  let nextPokedex = state.pokedex;
+  let nextLogs = state.logs;
+
+  for (let i = 0; i < count && level < cap; i += 1) {
+    exp += def.exp;
+    used += 1;
+    while (level < cap && exp >= expForLevel(level, rank)) {
+      exp -= expForLevel(level, rank);
+      level += 1;
+      if (state.autoCatch.autoEvolve) {
+        const evoRes = tryEvolveOnce(mon, speciesId, level, nextPokedex, nextLogs, now);
+        speciesId = evoRes.speciesId;
+        nextPokedex = evoRes.pokedex;
+        nextLogs = evoRes.logs;
+      }
+    }
+  }
+  if (level >= cap) exp = 0;
+  if (used <= 0) return state;
+
+  const nextCollection = state.collection.slice();
+  nextCollection[monIndex] = { ...mon, speciesId, level, exp };
+  const initName = POKEDEX[mon.speciesId]?.name ?? `#${mon.speciesId}`;
+  return {
+    ...state,
+    collection: nextCollection,
+    pokedex: nextPokedex,
+    candyFactory: { ...cf, [field]: Math.max(0, stock - used) },
+    logs: appendLog(
+      nextLogs,
+      'system',
+      `🍭 投喂 ${used} 颗【${def.name}】给【${mon.shiny ? '✨' : ''}${initName}】，Lv.${mon.level} → Lv.${level}！`,
       now
     ),
   };

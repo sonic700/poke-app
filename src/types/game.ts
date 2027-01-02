@@ -90,8 +90,10 @@ export interface OwnedPokemon {
   formId?: string | null;
   /** Supreme Gem enhancement rank for Legendary Megas (0..5) */
   supremeRank: number;
-  /** Gem Rank enhancement (0..5, +8% all stats/rank, ANY level!) */
+  /** Gem Rank enhancement (0..5, authentic 1.15^rank all stats) */
   gemRank?: number;
+  /** Pokéblock / Taste points [atk, def, spa, spd, spe], 0..25 each, max 2 raised stats */
+  tastePoints?: [number, number, number, number, number];
   caughtAt: number;
   caughtRegion: RegionId;
   locked: boolean;
@@ -444,6 +446,10 @@ export interface CandyFactoryState {
   storageLevel: number;
   rareCandies: number;
   expCandies: number;
+  expCandiesS?: number;
+  expCandiesM?: number;
+  expCandiesXL?: number;
+  expCandiesBig?: number;
   progressMs: number;
   totalProduced: number;
 }
@@ -634,6 +640,8 @@ export interface GameState {
   autoRefillBerry?: boolean;
   autoBuyBerry?: boolean;
   reducedBattleVfx?: boolean;
+  claimedLeagueShinyEggs?: RegionId[];
+  migratedToV5?: boolean;
   jirachiWishDateKey?: string;
   soundEnabled: boolean;
   soundVolume: number;

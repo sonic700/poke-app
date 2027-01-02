@@ -5,6 +5,7 @@ import { getShinyDexBonus } from '../engine/candyFactory';
 import { computePokemonStats } from '../engine/stats';
 import {
   ARCEUS_ELITE_TIERS,
+  estimateWorldBossTeamDamage,
   getWorldBossState,
   pickRecommendedWorldBossTeam,
   WORLD_BOSS_MAX_ATTACKS,
@@ -50,20 +51,22 @@ export function WorldBossPanel({
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
 
-  const { recUids, recTeam, totalPower } = useMemo(() => {
-    const uids = pickRecommendedWorldBossTeam(state);
+  const { recUids, recTeam, totalPower, estTotalDamage } = useMemo(() => {
+    const uids = pickRecommendedWorldBossTeam(state, Date.now(), activePhase);
+    const est = estimateWorldBossTeamDamage(state, uids, Date.now(), activePhase);
+    const dmgByUid = new Map(est.perMon.map((p) => [p.uid, p.damage]));
     const byUid = new Map(state.collection.map((p) => [p.uid, p]));
-    const team: Array<{ mon: OwnedPokemon; name: string; power: number }> = [];
+    const team: Array<{ mon: OwnedPokemon; name: string; power: number; estDmg: number }> = [];
     let powerSum = 0;
     for (const uid of uids) {
       const mon = byUid.get(uid);
       if (!mon) continue;
       const st = computePokemonStats(mon, eliteTier, shinyDexMult);
-      team.push({ mon, name: st.name, power: st.power });
+      team.push({ mon, name: st.name, power: st.power, estDmg: dmgByUid.get(uid) ?? 0 });
       powerSum += st.power;
     }
-    return { recUids: uids, recTeam: team, totalPower: powerSum };
-  }, [state, eliteTier, shinyDexMult]);
+    return { recUids: uids, recTeam: team, totalPower: powerSum, estTotalDamage: est.totalDamage };
+  }, [state, eliteTier, shinyDexMult, activePhase]);
 
   const canAttack = !allShieldsBroken && attacksLeft > 0 && recUids.length > 0;
   const pityProgressPct = Math.min(
@@ -303,13 +306,13 @@ export function WorldBossPanel({
                 : `推荐出战第 ${Math.min(WORLD_BOSS_MAX_ATTACKS, wb.attacksUsedToday + 1)} 队（未参战）`}
             </div>
             <span className="text-[10px] font-black text-amber-300 tabular-nums shrink-0">
-              总战力 {totalPower.toLocaleString()}
+              预估伤害 ~{estTotalDamage.toLocaleString()} · 战力 {totalPower.toLocaleString()}
             </span>
           </div>
 
           {recTeam.length > 0 ? (
             <div className="grid grid-cols-3 gap-1.5">
-              {recTeam.map(({ mon, name, power }) => (
+              {recTeam.map(({ mon, name, power, estDmg }) => (
                 <div
                   key={mon.uid}
                   className="p-1.5 rounded-xl bg-black/40 border border-white/10 flex flex-col items-center text-center min-w-0"
@@ -328,7 +331,10 @@ export function WorldBossPanel({
                   <div className="text-[8.5px] text-slate-300 tabular-nums">
                     Lv.{mon.level}
                   </div>
-                  <div className="text-[8px] font-bold text-sky-300 tabular-nums">
+                  <div className="text-[8px] font-bold text-amber-300 tabular-nums">
+                    ~{estDmg.toLocaleString()} 伤害
+                  </div>
+                  <div className="text-[7.5px] text-sky-300/80 tabular-nums">
                     战力 {power.toLocaleString()}
                   </div>
                 </div>

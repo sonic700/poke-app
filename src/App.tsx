@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureTab } from './components/AdventureTab';
 import { MapTab } from './components/MapTab';
 import { MissionsModal, type MissionViewItem } from './components/MissionsModal';
+import { PlannerPluginModal } from './components/PlannerPluginModal';
 import { PokemonSprite } from './components/PokemonSprite';
 import { RaidsTab } from './components/RaidsTab';
 import { ShopDexTab, type ShopSubTab } from './components/ShopDexTab';
@@ -25,6 +26,7 @@ import {
   chooseStarterPokemon,
   claimAllMissionRewards,
   claimJirachiWish,
+  claimLeagueShinyEgg,
   claimMissionReward,
   consolidateDuplicatePokemon,
   deleteTeamPreset,
@@ -71,7 +73,7 @@ import {
   startBattleTowerRun,
   useTowerEmergencyHeal as applyTowerEmergencyHeal,
 } from './engine/battleTower';
-import { buyExpCandiesWithCoins, feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
+import { buyExpCandiesWithCoins, buyTieredExpCandy, feedCandyBulk, feedCandyToPokemon, upgradeCandyFactory } from './engine/candyFactory';
 import {
   claimAllCelebrityDailyGifts,
   giftCelebrity,
@@ -107,8 +109,10 @@ import {
 } from './engine/gameCorner';
 import {
   applyRecommendedEvsWithVitamins,
+  feedPokeblockTaste,
   maxEvStatWithVitamins,
   resetPokemonEvs,
+  resetPokeblockTaste,
   togglePokemonEvLock,
   useEvVitamin as applyEvVitamin,
   useGoldBottleCap as applyGoldBottleCap,
@@ -151,7 +155,7 @@ import {
   playVolumePreviewSfx,
   setMasterVolume,
 } from './engine/soundFx';
-import { countTotalDex, getCurrentLevelCap } from './engine/stats';
+import { countTotalDex, getCurrentLevelCap, getRegionBadges, isRegionUnlocked } from './engine/stats';
 import {
   importSaveCode,
   loadGameState,
@@ -188,6 +192,7 @@ export default function App() {
   const [teamBoxFilter, setTeamBoxFilter] = useState<BoxFilter>('all');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const [trainerCardOpen, setTrainerCardOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [raidJumpTarget, setRaidJumpTarget] = useState<RaidJumpTarget | null>(null);
@@ -886,6 +891,17 @@ export default function App() {
               claimableMissionsCount={claimableMissionsCount}
               onOpenMissions={() => setMissionsOpen(true)}
               onOpenAdvisor={() => setAdvisorOpen(true)}
+              onOpenPlanner={() => setPlannerOpen(true)}
+              onClaimLeagueShinyEgg={(regionId) => {
+                const res = claimLeagueShinyEgg(stateRef.current, regionId);
+                if (res) {
+                  stateRef.current = res.state;
+                  setState(res.state);
+                  showFloatingToast(
+                    `✨ 孵化出 ${res.name}${res.isNewShinyFamily ? '（全新闪光家族！）' : ''}`
+                  );
+                }
+              }}
               onOpenWonderTrade={() => {
                 setTeamSubTab('trade');
                 setActiveTab('team');
@@ -1068,6 +1084,10 @@ export default function App() {
                 }
               }}
               onUseMint={(uid, nature) => setState((prev) => applyNatureMint(prev, uid, nature))}
+              onFeedTaste={(uid, statIdx) =>
+                setState((prev) => feedPokeblockTaste(prev, uid, statIdx, 5))
+              }
+              onResetTaste={(uid) => setState((prev) => resetPokeblockTaste(prev, uid))}
               onUseBottleCap={(uid) => setState((prev) => applyGoldBottleCap(prev, uid))}
               onUseVitamin={(uid, statIdx) => setState((prev) => applyEvVitamin(prev, uid, statIdx))}
               onMaxEvStat={(uid, statIdx) =>
@@ -1160,6 +1180,7 @@ export default function App() {
               onToggleAutoRefillBerry={() => setState((prev) => toggleAutoRefillBerry(prev))}
               onToggleAutoBuyBerry={() => setState((prev) => toggleAutoBuyBerry(prev))}
               onBuyExpCandy={(qty) => setState((prev) => buyExpCandiesWithCoins(prev, qty))}
+              onBuyTieredExpCandy={(tier, qty) => setState((prev) => buyTieredExpCandy(prev, tier, qty))}
               onBuyUpgrade={(uid) => setState((prev) => buyUpgrade(prev, uid))}
               onUpgradeFactory={(kind) => setState((prev) => upgradeCandyFactory(prev, kind))}
               onFeedCandy={(uid, type) => setState((prev) => feedCandyToPokemon(prev, uid, type))}
@@ -1348,6 +1369,38 @@ export default function App() {
             }}
             onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
             onChallengeTarget={handleChallengeAdvisorTarget}
+          />
+        )}
+
+        {/* Standalone Free Team Simulator & Leveling Calculator Plugin */}
+        {plannerOpen && (
+          <PlannerPluginModal
+            state={state}
+            onClose={() => setPlannerOpen(false)}
+            onApplyParty={(uids) => {
+              setState((prev) => applyOptimalParty(prev, uids));
+              setPlannerOpen(false);
+              showFloatingToast('✅ 已应用模拟队伍至出战栏');
+            }}
+            onGoShop={() => {
+              setPlannerOpen(false);
+              setShopSubTab('shop');
+              setActiveTab('shop');
+            }}
+            onGoBestExpRoute={() => {
+              const unlockedRoutes = Object.values(ROUTE_MAP).filter(
+                (r) =>
+                  isRegionUnlocked(state, r.regionId) &&
+                  getRegionBadges(state, r.regionId) >= r.requiredBadges
+              );
+              const best = unlockedRoutes.sort((a, b) => b.maxLevel - a.maxLevel)[0];
+              if (best) {
+                setState((prev) => travelToRoute(prev, best.id));
+                setActiveTab('adventure');
+                showFloatingToast(`🗺 已前往经验最高路线：${best.name} (Lv.${best.minLevel}~${best.maxLevel})`);
+              }
+              setPlannerOpen(false);
+            }}
           />
         )}
 

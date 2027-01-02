@@ -1,11 +1,101 @@
 import { HELD_ITEMS } from '../data/heldItems';
-import { upgradeCost } from '../data/items';
+import { UPGRADE_ORDER, UPGRADES, upgradeCost } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import type { GameState, HeldItemId } from '../types/game';
 import { createEmptyDailyProgress } from './missions';
 import { createEmptyTelemetry, nextUid, spawnWildBattle } from './simulation';
 
 const STORAGE_KEY = 'pokecatch_idle_save_v1';
+
+function migrateSaveToV5(state: GameState): GameState {
+  if (state.migratedToV5) return state;
+
+  let refundCoins = 0;
+  let refundStardust = 0;
+  for (const uid of UPGRADE_ORDER) {
+    const lv = Math.max(0, Math.floor(state.upgrades?.[uid] ?? 0));
+    const def = UPGRADES[uid];
+    if (!def || lv <= 0) continue;
+    for (let i = 0; i < lv; i += 1) {
+      const cost = upgradeCost(uid, i);
+      if (def.currency === 'coins') refundCoins += cost;
+      else refundStardust += cost;
+    }
+  }
+
+  let clampedLevelsTotal = 0;
+  const nextCollection = state.collection.map((mon) => {
+    const mergedGemRank = Math.min(
+      5,
+      Math.max(0, Math.max(mon.gemRank ?? 0, mon.supremeRank ?? 0))
+    );
+    const clampedLv = Math.max(1, Math.min(100, mon.level));
+    if (mon.level > 100) {
+      clampedLevelsTotal += mon.level - 100;
+    }
+    return {
+      ...mon,
+      level: clampedLv,
+      exp: mon.level > 100 ? 0 : mon.exp,
+      gemRank: mergedGemRank,
+      supremeRank: 0,
+    };
+  });
+
+  const bonusBigCandies = Math.floor(clampedLevelsTotal / 5);
+  const prevCf = state.candyFactory ?? {
+    speedLevel: 0,
+    storageLevel: 0,
+    rareCandies: 0,
+    expCandies: 0,
+    progressMs: 0,
+    totalProduced: 0,
+  };
+  const nextCf = {
+    ...prevCf,
+    expCandiesBig: (prevCf.expCandiesBig ?? 0) + bonusBigCandies,
+  };
+
+  const parts: string[] = ['已回归原版 1:1 Lv.100 数值体系'];
+  if (refundCoins > 0) parts.push(`退还金币 +${refundCoins.toLocaleString()}`);
+  if (refundStardust > 0) parts.push(`退还星尘 +${refundStardust.toLocaleString()}`);
+  if (bonusBigCandies > 0) parts.push(`超100级折算大经验糖果 ×${bonusBigCandies}`);
+
+  const hadChanges =
+    refundCoins > 0 || refundStardust > 0 || clampedLevelsTotal > 0 || Object.keys(state.upgrades ?? {}).length > 0;
+  const nextLogs = hadChanges
+    ? [
+        {
+          id: nextUid('migv5'),
+          ts: Date.now(),
+          kind: 'system' as const,
+          text: `♻️ v5.0.0 无损迁移：${parts.join(' · ')}`,
+        },
+        ...(state.logs ?? []),
+      ].slice(0, 60)
+    : state.logs;
+
+  return {
+    ...state,
+    coins: state.coins + refundCoins,
+    stardust: state.stardust + refundStardust,
+    upgrades: {
+      catch_charm: 0,
+      shiny_charm: 0,
+      exp_share: 0,
+      battle_speed: 0,
+      ball_saver: 0,
+      raid_power: 0,
+    },
+    collection: nextCollection,
+    candyFactory: nextCf,
+    claimedLeagueShinyEggs: Array.isArray(state.claimedLeagueShinyEggs)
+      ? state.claimedLeagueShinyEggs
+      : [],
+    migratedToV5: true,
+    logs: nextLogs,
+  };
+}
 
 function migrateRemovedMarketAndBallSaver(state: GameState): GameState {
   let changed = false;
@@ -643,12 +733,18 @@ export function loadGameState(): GameState {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       autoBuyBerry: Boolean(parsed.autoBuyBerry),
       reducedBattleVfx: Boolean(parsed.reducedBattleVfx),
+      claimedLeagueShinyEggs: Array.isArray(parsed.claimedLeagueShinyEggs)
+        ? parsed.claimedLeagueShinyEggs
+        : [],
+      migratedToV5: Boolean(parsed.migratedToV5),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = migrateRemovedMarketAndBallSaver(
-      backfillTradeCopiesIfNeeded(
-        migrateLegacyHeldItems(merged),
-        parsed.tradeCopies !== undefined
+    const migrated = migrateSaveToV5(
+      migrateRemovedMarketAndBallSaver(
+        backfillTradeCopiesIfNeeded(
+          migrateLegacyHeldItems(merged),
+          parsed.tradeCopies !== undefined
+        )
       )
     );
     if (!migrated.battle) migrated.battle = spawnWildBattle(migrated);
@@ -921,12 +1017,18 @@ export function importSaveCode(code: string): GameState | null {
       autoRefillBerry: Boolean(parsed.autoRefillBerry),
       autoBuyBerry: Boolean(parsed.autoBuyBerry),
       reducedBattleVfx: Boolean(parsed.reducedBattleVfx),
+      claimedLeagueShinyEggs: Array.isArray(parsed.claimedLeagueShinyEggs)
+        ? parsed.claimedLeagueShinyEggs
+        : [],
+      migratedToV5: Boolean(parsed.migratedToV5),
       jirachiWishDateKey: typeof parsed.jirachiWishDateKey === 'string' ? parsed.jirachiWishDateKey : '',
     };
-    const migrated = migrateRemovedMarketAndBallSaver(
-      backfillTradeCopiesIfNeeded(
-        migrateLegacyHeldItems(merged),
-        parsed.tradeCopies !== undefined
+    const migrated = migrateSaveToV5(
+      migrateRemovedMarketAndBallSaver(
+        backfillTradeCopiesIfNeeded(
+          migrateLegacyHeldItems(merged),
+          parsed.tradeCopies !== undefined
+        )
       )
     );
     migrated.battle = spawnWildBattle(migrated);

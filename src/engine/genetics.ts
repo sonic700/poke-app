@@ -506,3 +506,69 @@ export function applyRecommendedEvsWithVitamins(
     ),
   };
 }
+
+export const TASTE_MAX_POINTS = 25;
+export const TASTE_MAX_RAISED_STATS = 2;
+export const POKEBLOCK_COIN_COST = 5_000;
+
+/** Feed Pokéblock Taste points (Es.TASTES) to statIdx 1..5 (atk/def/spa/spd/spe), max 2 raised stats, up to 25 pts each. */
+export function feedPokeblockTaste(
+  state: GameState,
+  uid: string,
+  statIdx: 1 | 2 | 3 | 4 | 5,
+  pts = 5,
+  now = Date.now()
+): GameState {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon) return state;
+  const cur: [number, number, number, number, number] = [
+    mon.tastePoints?.[0] ?? 0,
+    mon.tastePoints?.[1] ?? 0,
+    mon.tastePoints?.[2] ?? 0,
+    mon.tastePoints?.[3] ?? 0,
+    mon.tastePoints?.[4] ?? 0,
+  ];
+  const idx = statIdx - 1;
+  const raisedCount = cur.filter((v, i) => v > 0 && i !== idx).length;
+  if (cur[idx] === 0 && raisedCount >= TASTE_MAX_RAISED_STATS) return state;
+  const room = TASTE_MAX_POINTS - cur[idx];
+  const add = Math.min(room, Math.max(1, Math.floor(pts)));
+  if (add <= 0) return state;
+  const totalCost = POKEBLOCK_COIN_COST * Math.ceil(add / 5);
+  if (state.coins < totalCost) return state;
+  cur[idx] = Math.min(TASTE_MAX_POINTS, cur[idx] + add);
+  return {
+    ...state,
+    coins: state.coins - totalCost,
+    collection: state.collection.map((p) =>
+      p.uid === uid ? { ...p, tastePoints: cur } : p
+    ),
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🍬 【${getSpeciesName(mon)}】的${STAT_LABELS[statIdx]}能量方块提升至 ${cur[idx]}/${TASTE_MAX_POINTS}（-${totalCost.toLocaleString()}金）`,
+      now
+    ),
+  };
+}
+
+export function resetPokeblockTaste(
+  state: GameState,
+  uid: string,
+  now = Date.now()
+): GameState {
+  const mon = state.collection.find((p) => p.uid === uid);
+  if (!mon || !mon.tastePoints?.some((v) => v > 0)) return state;
+  return {
+    ...state,
+    collection: state.collection.map((p) =>
+      p.uid === uid ? { ...p, tastePoints: [0, 0, 0, 0, 0] } : p
+    ),
+    logs: pushLog(
+      state.logs,
+      'system',
+      `🔄 已重置【${getSpeciesName(mon)}】的能量方块（性格恢复基准）`,
+      now
+    ),
+  };
+}

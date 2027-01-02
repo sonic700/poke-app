@@ -258,7 +258,7 @@ function computeCurrentLevelCap(state: GameState): number {
       }
     }
   }
-  return 250;
+  return 100;
 }
 
 export function getDigPatternIndices(
@@ -1149,4 +1149,72 @@ export function claimUndergroundExpedition(
   };
 
   return { state: nextState, summary };
+}
+
+export function getRecommendedUndergroundCandidates(
+  state: GameState,
+  routeId: string,
+  limit = 10
+): Array<{ mon: OwnedPokemon; power: number; matchesType: boolean }> {
+  const route = EXPEDITION_ROUTE_MAP[routeId];
+  if (!route) return [];
+  const busy = getExpeditionBusyUids(state);
+  const preferred = new Set<PokemonType>(route.preferredTypes);
+  return state.collection
+    .filter((m) => !busy.has(m.uid))
+    .map((mon) => {
+      const st = computePokemonStats(mon);
+      const matchesType = st.types.some((t) => preferred.has(t));
+      const score = st.power * (matchesType ? 1.25 : 1.0);
+      return { mon, power: st.power, matchesType, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Math.max(1, limit))
+    .map(({ mon, power, matchesType }) => ({ mon, power, matchesType }));
+}
+
+export function compareMainPartyForRoute(
+  state: GameState,
+  routeId: string
+): {
+  mainPartyUids: string[];
+  mainPower: number;
+  idlePower: number;
+  advantagePct: number;
+  estDepthGain: number;
+} {
+  const route = EXPEDITION_ROUTE_MAP[routeId];
+  if (!route) {
+    return { mainPartyUids: [], mainPower: 0, idlePower: 0, advantagePct: 0, estDepthGain: 0 };
+  }
+  const byUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const inExp = new Set<string>(
+    (state.underground?.expeditions ?? []).flatMap((r) => r.partyUids)
+  );
+  const idleTeam = pickIdleExpeditionTeam(state, routeId, 3);
+  const idlePower = idleTeam.reduce((s, m) => s + computePokemonStats(m).power, 0);
+  const mainCandidates = state.partyUids
+    .map((uid) => byUid.get(uid))
+    .filter((m): m is OwnedPokemon => Boolean(m && !inExp.has(m.uid)))
+    .sort((a, b) => computePokemonStats(b).power - computePokemonStats(a).power)
+    .slice(0, 3);
+  const mainPower = mainCandidates.reduce((s, m) => s + computePokemonStats(m).power, 0);
+  if (mainCandidates.length === 0 || mainPower <= idlePower) {
+    return {
+      mainPartyUids: mainCandidates.map((m) => m.uid),
+      mainPower,
+      idlePower,
+      advantagePct: 0,
+      estDepthGain: 0,
+    };
+  }
+  const advantagePct = Math.round(((mainPower - idlePower) / Math.max(1, idlePower)) * 100);
+  const estDepthGain = Math.max(0, Math.floor(advantagePct / 5));
+  return {
+    mainPartyUids: mainCandidates.map((m) => m.uid),
+    mainPower,
+    idlePower,
+    advantagePct,
+    estDepthGain,
+  };
 }

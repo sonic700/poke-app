@@ -9,6 +9,7 @@ import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
 import { LEGENDARY_RAIDS } from '../data/raids';
 import { REGION_MAP, ROUTE_MAP } from '../data/regions';
 import { TYPE_META } from '../data/types';
+import { getClaimableLeagueShinyEggRegions } from '../engine/actions';
 import { estimateFarmingRates, getShinyDexBonus } from '../engine/candyFactory';
 import {
   getCelebrityActivePortrait,
@@ -32,7 +33,7 @@ import {
   getRouteMasteryBonus,
   RAID_TIER_CONFIG,
 } from '../engine/stats';
-import type { BerryId, FarmLoopRaid, GameState } from '../types/game';
+import type { BerryId, FarmLoopRaid, GameState, RegionId } from '../types/game';
 import { BattleFxCanvas } from './BattleFxCanvas';
 import { BattleStageBackdrop } from './BattleStageBackdrop';
 import { PokeballIcon, PokemonSprite } from './PokemonSprite';
@@ -42,6 +43,8 @@ interface AdventureTabProps {
   claimableMissionsCount?: number;
   onOpenMissions?: () => void;
   onOpenAdvisor?: () => void;
+  onOpenPlanner?: () => void;
+  onClaimLeagueShinyEgg?: (regionId: RegionId) => void;
   onOpenWonderTrade?: () => void;
   onOpenMegaStudio?: () => void;
   onOpenTeamEvolve?: () => void;
@@ -91,6 +94,8 @@ export function AdventureTab({
   claimableMissionsCount = 0,
   onOpenMissions,
   onOpenAdvisor,
+  onOpenPlanner,
+  onClaimLeagueShinyEgg,
   onOpenWonderTrade,
   onOpenMegaStudio,
   onOpenTeamEvolve,
@@ -220,7 +225,7 @@ export function AdventureTab({
   const playerHpPct = Math.max(0, Math.min(100, (playerHp / Math.max(1, playerMaxHp)) * 100));
   const expPct =
     activeMon && activeMon.level < levelCap
-      ? Math.min(100, Math.round((activeMon.exp / expForLevel(activeMon.level)) * 100))
+      ? Math.min(100, Math.round((activeMon.exp / expForLevel(activeMon.level, activeMon.gemRank ?? 0)) * 100))
       : 100;
 
   const isEnemyUncaught = enemy ? !state.pokedex[enemy.speciesId]?.caught : false;
@@ -285,6 +290,7 @@ export function AdventureTab({
     : undefined;
   const isLoopingThisGym = Boolean(battle?.gymId && state.farmLoopGymId === battle.gymId);
 
+  const claimableEggRegions = getClaimableLeagueShinyEggRegions(state);
   const activeAssist = state.celebrities?.activeAssist;
   const activeAssistCeleb =
     activeAssist && activeAssist.remainingBattles > 0
@@ -463,6 +469,15 @@ export function AdventureTab({
               🧠助手
             </button>
           )}
+          {onOpenPlanner && (
+            <button
+              type="button"
+              onClick={onOpenPlanner}
+              className="px-2 py-0.5 rounded-lg bg-indigo-500/22 border border-indigo-400/55 text-indigo-200 font-black active:scale-95"
+            >
+              🧮计算器
+            </button>
+          )}
           {onOpenMissions && (
             <button
               type="button"
@@ -535,6 +550,22 @@ export function AdventureTab({
           )}
         </div>
       </div>
+
+      {/* 1c. Claimable League Clear Guaranteed Shiny Egg Banner */}
+      {claimableEggRegions.length > 0 && onClaimLeagueShinyEgg && (
+        <button
+          type="button"
+          onClick={() => onClaimLeagueShinyEgg(claimableEggRegions[0])}
+          className="w-full rounded-xl px-3 py-1.5 border border-amber-300/75 bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-rose-500/20 text-[10.5px] font-black text-amber-100 flex items-center justify-between gap-2 active:scale-[0.98]"
+        >
+          <span className="truncate">
+            🎉 联盟必闪蛋可领 ({claimableEggRegions.length}) · 点击领取 {REGION_MAP[claimableEggRegions[0]]?.name}
+          </span>
+          <span className="px-1.5 py-0.5 rounded-lg bg-amber-300 text-slate-950 text-[9px] font-black shrink-0">
+            领取
+          </span>
+        </button>
+      )}
 
       {/* 1d. Jirachi Daily Wish Floating CTA */}
       {canClaimJirachiWish && (
@@ -994,8 +1025,8 @@ export function AdventureTab({
                 <span className="text-xs font-black text-white truncate">
                   {activeMon.shiny ? '✨' : ''}
                   {activeStats.name}
-                  {activeMon.stars > 1 ? (
-                    <span className="ml-1 text-[9.5px] text-amber-300">★{activeMon.stars}</span>
+                  {(activeMon.gemRank ?? 0) > 0 ? (
+                    <span className="ml-1 text-[9.5px] text-cyan-300">R{activeMon.gemRank}</span>
                   ) : null}
                 </span>
                 <span className="text-[10px] font-bold text-sky-300 tabular-nums shrink-0">

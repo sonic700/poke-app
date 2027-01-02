@@ -594,7 +594,9 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
 
   const nextRank = currentRank + 1;
   const nextCollection = state.collection.map((p) =>
-    p.uid === uid ? { ...p, supremeRank: nextRank } : p
+    p.uid === uid
+      ? { ...p, supremeRank: nextRank, gemRank: Math.max(p.gemRank ?? 0, nextRank) }
+      : p
   );
   const inParty = state.partyUids.includes(uid);
   let nextBattle = state.battle;
@@ -634,7 +636,7 @@ export function upgradeSupremeRank(state: GameState, uid: string): GameState {
     logs: pushLog(
       state.logs,
       'raid',
-      `💠 至尊突破！【${name}】升至 Rank ${roman}（全属性 +${nextRank * 10}%）！`
+      `💎 宝石升阶！【${name}】升至 Rank ${roman}（全属性 ×${Math.pow(1.15, nextRank).toFixed(2)}）！`
     ),
   };
 }
@@ -1265,6 +1267,115 @@ export function toggleReducedBattleVfx(state: GameState): GameState {
         : '✨ 已开启「完整像素技能特效」'
     ),
   };
+}
+
+/** v0.6.42 feature: 1 Guaranteed Shiny Egg per cleared Region League (prioritizes unowned shiny families). */
+export function getClaimableLeagueShinyEggRegions(state: GameState): RegionId[] {
+  const claimed = new Set<RegionId>(state.claimedLeagueShinyEggs ?? []);
+  return state.clearedRegions.filter((rid) => Boolean(REGION_MAP[rid]) && !claimed.has(rid));
+}
+
+function getFamilyIds(speciesId: number): number[] {
+  const ids = new Set<number>([speciesId]);
+  const visited = new Set<number>();
+  const stack = [speciesId];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    ids.add(cur);
+    const sp = POKEDEX[cur];
+    if (sp?.evolvesTo) {
+      for (const e of sp.evolvesTo) {
+        if (!visited.has(e.to)) stack.push(e.to);
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
+export function claimLeagueShinyEgg(
+  state: GameState,
+  regionId: RegionId,
+  rng: () => number = Math.random,
+  now = Date.now()
+): { state: GameState; speciesId: number; name: string; isNewShinyFamily: boolean } | null {
+  const reg = REGION_MAP[regionId];
+  if (!reg || !state.clearedRegions.includes(regionId)) return null;
+  if ((state.claimedLeagueShinyEggs ?? []).includes(regionId)) return null;
+
+  const evolvedTargets = new Set<number>();
+  for (let id = reg.dexStart; id <= reg.dexEnd; id += 1) {
+    const sp = POKEDEX[id];
+    if (!sp?.evolvesTo) continue;
+    for (const e of sp.evolvesTo) evolvedTargets.add(e.to);
+  }
+
+  const regionalPool: number[] = [];
+  for (let id = reg.dexStart; id <= reg.dexEnd; id += 1) {
+    const sp = POKEDEX[id];
+    if (!sp || sp.isLegendary || sp.isMythical) continue;
+    if (!evolvedTargets.has(id)) {
+      regionalPool.push(id);
+    }
+  }
+  const fallbackPool =
+    regionalPool.length > 0
+      ? regionalPool
+      : Array.from({ length: reg.dexEnd - reg.dexStart + 1 }, (_, i) => reg.dexStart + i).filter(
+          (id) => POKEDEX[id] && !POKEDEX[id].isLegendary && !POKEDEX[id].isMythical
+        );
+  if (fallbackPool.length === 0) return null;
+
+  const unownedShinyPool = fallbackPool.filter((id) =>
+    getFamilyIds(id).every((fid) => !state.pokedex[fid]?.shinyCaught)
+  );
+  const pickPool = unownedShinyPool.length > 0 ? unownedShinyPool : fallbackPool;
+  const isNewShinyFamily = unownedShinyPool.length > 0;
+  const speciesId = pickPool[Math.min(pickPool.length - 1, Math.floor(rng() * pickPool.length))];
+  const sp = POKEDEX[speciesId];
+  const name = sp?.name ?? `#${speciesId}`;
+
+  const nextPokedex = {
+    ...state.pokedex,
+    [speciesId]: {
+      seen: true,
+      caught: true,
+      shinyCaught: true,
+      count: (state.pokedex[speciesId]?.count ?? 0) + 1,
+    },
+  };
+
+  const newMon: OwnedPokemon = {
+    uid: nextUid('lshiny'),
+    speciesId,
+    level: 5,
+    exp: 0,
+    shiny: true,
+    stars: 1,
+    megaId: null,
+    supremeRank: 0,
+    gemRank: 0,
+    caughtAt: now,
+    caughtRegion: regionId,
+    locked: true,
+  };
+
+  const nextClaimed = [...(state.claimedLeagueShinyEggs ?? []), regionId];
+  const nextState: GameState = {
+    ...state,
+    collection: [...state.collection, newMon],
+    pokedex: nextPokedex,
+    claimedLeagueShinyEggs: nextClaimed,
+    logs: pushLog(
+      state.logs,
+      'shiny',
+      `🎉 【${reg.name}联盟庆典闪光蛋】孵化出 ✨【${name}】${isNewShinyFamily ? '（全新闪光家族！）' : ''}！`,
+      now
+    ),
+  };
+
+  return { state: nextState, speciesId, name, isNewShinyFamily };
 }
 
 export function buyAndActivateBerry(

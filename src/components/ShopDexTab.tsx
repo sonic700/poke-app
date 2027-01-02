@@ -4,19 +4,16 @@ import {
   BALLS,
   BERRIES,
   BERRY_ORDER,
-  UPGRADE_ORDER,
-  UPGRADES,
-  upgradeCost,
 } from '../data/items';
 import { POKEDEX } from '../data/pokedex';
 import { REGIONS } from '../data/regions';
 import {
   countRegionDex,
   countTotalDex,
-  getCurrentLevelCap,
   getPokedexMilestoneBonus,
 } from '../engine/stats';
-import { EXP_CANDY_COIN_PRICE, getExpCandyGain } from '../engine/candyFactory';
+import { EXP_CANDY_TIERS, type ExpCandyTierId } from '../engine/candyFactory';
+import { ItemIcon } from './AssetIcons';
 import { countClaimableCelebrityDailyGifts } from '../engine/celebrities';
 import { playVolumePreviewSfx, setMasterVolume } from '../engine/soundFx';
 import { exportSaveCode } from '../engine/storage';
@@ -64,7 +61,8 @@ interface ShopDexTabProps {
   onToggleAutoRefillBerry?: () => void;
   onToggleAutoBuyBerry?: () => void;
   onBuyExpCandy?: (qty: number) => void;
-  onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyTieredExpCandy?: (tier: ExpCandyTierId, qty: number) => void;
+  onBuyUpgrade?: (id: UpgradeId) => void;
   onUpgradeFactory: (kind: 'speed' | 'storage') => void;
   onFeedCandy: (uid: string, candyType: 'rare' | 'exp') => void;
   onFeedCandyBulk?: (uid: string, candyType: 'rare' | 'exp') => void;
@@ -105,7 +103,7 @@ export function ShopDexTab({
   onToggleAutoRefillBerry,
   onToggleAutoBuyBerry,
   onBuyExpCandy,
-  onBuyUpgrade,
+  onBuyTieredExpCandy,
   onUpgradeFactory,
   onFeedCandy,
   onFeedCandyBulk,
@@ -286,50 +284,72 @@ export function ShopDexTab({
             })()}
           </section>
 
-          {/* Direct EXP Candy Purchase (unlocks at 6 badges) */}
-          {onBuyExpCandy && (() => {
-            const badgeCount = state.defeatedGymIds?.length ?? 0;
-            const unlocked = badgeCount >= 6;
-            const expPerCandy = getExpCandyGain(getCurrentLevelCap(state));
-            const stock = state.candyFactory?.expCandies ?? 0;
-            return (
-              <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-cyan-200 flex items-center gap-1.5 flex-wrap">
-                      <span>🍭 经验糖果直购</span>
-                      <span className="text-[10px] text-sky-300 tabular-nums font-bold">
-                        持有 {stock}
-                      </span>
+          {/* Authentic 4-tier PokéCatch EXP Candy Shop */}
+          <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+            <div className="text-xs font-black text-cyan-200 flex items-center gap-1.5">
+              <ItemIcon itemKey="exp-candy-big" fallback="🍭" size={16} />
+              <span>经验糖果商店（原版 4 档）</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {(['s', 'm', 'xl', 'big'] as const).map((tier) => {
+                const def = EXP_CANDY_TIERS[tier];
+                const badgeCount = state.defeatedGymIds?.length ?? 0;
+                const unlocked = badgeCount >= def.requiredBadges;
+                const stock =
+                  tier === 's'
+                    ? (state.candyFactory?.expCandiesS ?? 0)
+                    : tier === 'm'
+                      ? (state.candyFactory?.expCandiesM ?? 0)
+                      : tier === 'xl'
+                        ? (state.candyFactory?.expCandiesXL ?? 0)
+                        : (state.candyFactory?.expCandiesBig ?? 0);
+                return (
+                  <div
+                    key={tier}
+                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ItemIcon itemKey={def.iconKey} fallback="🍭" size={22} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                            <span>{def.name}</span>
+                            <span className="text-[10px] text-sky-300 tabular-nums">持有 {stock}</span>
+                          </div>
+                          <div className="text-[9.5px] text-slate-400 tabular-nums">
+                            {unlocked
+                              ? `+${def.exp.toLocaleString()} EXP · ${def.price.toLocaleString()} 金/颗`
+                              : `击败 ${def.requiredBadges} 座道馆解锁（${badgeCount}/${def.requiredBadges}）`}
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[9.5px] text-slate-400 tabular-nums">
-                      {unlocked
-                        ? `每颗 +${expPerCandy.toLocaleString()} EXP（当前上限1级所需8%）· 单价 ${EXP_CANDY_COIN_PRICE.toLocaleString()} 金`
-                        : `击败任意 6 座道馆后解锁（当前 ${badgeCount}/6）`}
-                    </div>
+                    {unlocked && (
+                      <div className="grid grid-cols-3 gap-1">
+                        {([1, 10, 50] as const).map((qty) => {
+                          const cost = def.price * qty;
+                          return (
+                            <button
+                              key={qty}
+                              type="button"
+                              disabled={state.coins < cost}
+                              onClick={() => {
+                                if (onBuyTieredExpCandy) onBuyTieredExpCandy(tier, qty);
+                                else onBuyExpCandy?.(qty);
+                              }}
+                              className="py-1 px-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 disabled:opacity-35 text-[9.5px] font-black text-cyan-100 tabular-nums active:scale-95"
+                            >
+                              {qty === 1 ? `买1` : `×${qty}`} ({cost >= 10000 ? `${(cost / 10000).toFixed(cost % 10000 === 0 ? 0 : 1)}万` : cost.toLocaleString()})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-                {unlocked && (
-                  <div className="grid grid-cols-3 gap-1">
-                    {([1, 10, 50] as const).map((qty) => {
-                      const cost = EXP_CANDY_COIN_PRICE * qty;
-                      return (
-                        <button
-                          key={qty}
-                          type="button"
-                          disabled={state.coins < cost}
-                          onClick={() => onBuyExpCandy(qty)}
-                          className="py-1.5 px-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 disabled:opacity-35 text-[9.5px] font-black text-cyan-100 tabular-nums active:scale-95"
-                        >
-                          {qty === 1 ? `买1 (${(cost / 1000).toFixed(0)}k)` : `×${qty} (${(cost / 10000).toFixed(0)}万)`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })()}
+                );
+              })}
+            </div>
+          </section>
 
           {/* Berries */}
           <section className="poke-card rounded-2xl p-2.5">
@@ -424,48 +444,7 @@ export function ShopDexTab({
             </div>
           </section>
 
-          {/* Permanent Trainer Upgrades */}
-          <section className="poke-card rounded-2xl p-2.5">
-            <div className="text-xs font-black text-purple-200 mb-2 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              训练家永久升级
-            </div>
-            <div className="flex flex-col gap-1.5">
-              {UPGRADE_ORDER.map((uid) => {
-                const u = UPGRADES[uid];
-                const lv = state.upgrades[uid] ?? 0;
-                const maxed = lv >= u.maxLevel;
-                const cost = upgradeCost(uid, lv);
-                const canAfford =
-                  !maxed && (u.currency === 'coins' ? state.coins >= cost : state.stardust >= cost);
-                return (
-                  <div
-                    key={uid}
-                    className="p-2 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-white flex items-center gap-1">
-                        <span>{u.icon}</span>
-                        <span>{u.name}</span>
-                        <span className="text-[10px] text-amber-300 tabular-nums">
-                          Lv.{lv}/{u.maxLevel}
-                        </span>
-                      </div>
-                      <div className="text-[9.5px] text-slate-400 leading-snug">{u.desc(lv)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => onBuyUpgrade(uid)}
-                      className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 disabled:opacity-35 text-slate-950 text-[10px] font-black shrink-0 tabular-nums active:scale-95"
-                    >
-                      {maxed ? '已满级' : `${cost}${u.currency === 'coins' ? '金' : '星尘'}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          {/* Note: v5.0.0 removed non-original Permanent Upgrade Shop (coins/stardust auto-refunded on load) */}
         </>
       )}
 
