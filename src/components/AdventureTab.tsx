@@ -181,7 +181,7 @@ export function AdventureTab({
   const nextGymPartyKey = party
     .map(
       (m) =>
-        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
+        `${m.uid}:${m.speciesId}:${m.level}:${m.gemRank ?? 0}:${(m.tastePoints ?? []).join(',')}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
     )
     .join('|');
   const nextGymWeather = nextGym ? (state.weatherByRegion[nextGym.regionId] ?? 'clear') : 'clear';

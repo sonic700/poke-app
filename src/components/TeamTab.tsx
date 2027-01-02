@@ -910,7 +910,7 @@ export function TeamTab({
               <div className="mt-2 rounded-xl bg-cyan-500/10 border border-cyan-400/45 p-2 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="font-black text-cyan-200">
-                    💎 原版宝石升阶 · ×1.15/阶（满阶 ×2.01）
+                    💎 宝石升阶 · ×1.15/阶（满阶 ×2.01）
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">

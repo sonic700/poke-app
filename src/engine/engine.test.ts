@@ -117,6 +117,7 @@ import {
   COMBAT_DIFFICULTY,
   computeBattleBaseExp,
   computeCaptureChancePct,
+  computeEffectiveRaidHpMult,
   computePokemonStats,
   computeShinyChance,
   expForLevel,
@@ -3205,5 +3206,40 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(migMon.level).toBe(100);
     expect(migMon.gemRank).toBe(3);
     expect(migratedV5.candyFactory.expCandiesBig).toBe(16); // floor((180-100)/5) = 16
+  });
+
+  it('fixes v5.0.1 Nihilego raid HP scaling & defender level parity so optimized Lv.95-100 squad wins reliably', () => {
+    expect(computeEffectiveRaidHpMult(11.8, 1)).toBe(6.0);
+    expect(computeEffectiveRaidHpMult(4.4, 1)).toBe(3.4);
+
+    let s = createInitialGameState(1000);
+    const strongSpecies = [445, 260, 376, 530, 65, 149]; // Garchomp, Swampert, Metagross, Excadrill, Alakazam, Dragonite
+    const roster = strongSpecies.map((speciesId, idx) => ({
+      uid: `nih_${idx}`,
+      speciesId,
+      level: idx < 3 ? 100 : 95,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      megaId: null,
+      supremeRank: 0,
+      gemRank: idx < 2 ? 1 : 0,
+      caughtAt: 1000,
+      caughtRegion: 'alola' as const,
+      locked: false,
+    }));
+    s = {
+      ...s,
+      clearedRegions: ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos'],
+      collection: roster,
+      partyUids: roster.map((m) => m.uid),
+    };
+
+    const targets = listAdvisorTargets(s);
+    const nihilego = targets.find((t) => t.id === 'raid:raid_nihilego');
+    expect(nihilego).toBeDefined();
+
+    const report = findOptimalPartyForTarget(s, nihilego!);
+    expect(report.optimalSim.winRatePct).toBeGreaterThanOrEqual(80);
   });
 });

@@ -308,7 +308,7 @@ export function CelebrityDexPanel({
         </div>
 
         <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 text-[9.5px] text-slate-300 text-center">
-          ✨ 纯收集与换装图鉴 · <strong className="text-emerald-300">零战力加成</strong>（数值完全回归原版）
+          ✨ 纯收集与换装图鉴 · <strong className="text-emerald-300">零战力加成</strong>
         </div>
       </section>
 

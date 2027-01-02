@@ -407,6 +407,7 @@ export function attackWorldBoss(
           abilityId,
         },
         {
+          level: boss.level,
           types: boss.types,
           defense: boss.defense,
           spDefense: boss.spDefense,
@@ -656,6 +657,7 @@ export function challengeArceusElite(
           abilityId: unit.abilityId,
         },
         {
+          level: boss.level,
           types: boss.types,
           defense: boss.defense,
           spDefense: boss.spDefense,
@@ -690,6 +692,7 @@ export function challengeArceusElite(
         abilityId: bossAbility,
       },
       {
+        level: target.mon.level,
         types: target.st.types,
         defense: target.st.defense,
         spDefense: target.st.spDefense,

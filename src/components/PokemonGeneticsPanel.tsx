@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
   getRecommendedBuild,
   POKEBLOCK_COIN_COST,
@@ -7,6 +8,7 @@ import {
 } from '../engine/genetics';
 import { computeTasteMult } from '../engine/stats';
 import type { NatureId, OwnedPokemon } from '../types/game';
+import { BottomSheetPicker, type BottomSheetOption } from './BottomSheetPicker';
 
 export interface PokemonGeneticsPanelProps {
   mon: OwnedPokemon;
@@ -86,6 +88,7 @@ export function PokemonGeneticsPanel({
   onResetTaste,
 }: PokemonGeneticsPanelProps) {
   const [expanded, setExpanded] = useState(false);
+  const [mintSheetOpen, setMintSheetOpen] = useState(false);
 
   const currentNatureId: NatureId = mon.nature ?? 'hardy';
   const nature = NATURE_BY_ID[currentNatureId] ?? NATURE_LIST[0];
@@ -106,6 +109,31 @@ export function PokemonGeneticsPanel({
   const isRecommendedNature =
     currentNatureId === rec.primaryNature || currentNatureId === rec.altNature;
   const canApplyRecMint = currentNatureId !== rec.primaryNature && stardust >= MINT_COST;
+  const selectedNatureEntry = NATURE_BY_ID[selectedNature] ?? NATURE_LIST[0];
+
+  const natureOptions = useMemo<BottomSheetOption[]>(() => {
+    const sorted = [...NATURE_LIST].sort((a, b) => {
+      const aRec = a.id === rec.primaryNature ? 2 : a.id === rec.altNature ? 1 : 0;
+      const bRec = b.id === rec.primaryNature ? 2 : b.id === rec.altNature ? 1 : 0;
+      return bRec - aRec;
+    });
+    return sorted.map((entry) => {
+      const isPrimary = entry.id === rec.primaryNature;
+      const isAlt = entry.id === rec.altNature;
+      return {
+        id: entry.id,
+        label: entry.name,
+        sublabel: entry.summary,
+        badge: isPrimary ? '✨ 推荐' : isAlt ? '备选' : entry.id === currentNatureId ? '当前' : undefined,
+        badgeCls: isPrimary
+          ? 'bg-amber-400/22 border-amber-300/60 text-amber-100'
+          : isAlt
+            ? 'bg-sky-500/22 border-sky-400/55 text-sky-100'
+            : 'bg-white/10 border-white/15 text-slate-300',
+        keywords: `${entry.name} ${entry.summary} ${entry.id}`,
+      };
+    });
+  }, [rec.primaryNature, rec.altNature, currentNatureId]);
 
   return (
     <div className="rounded-xl bg-slate-950/65 border border-white/10 overflow-hidden">
@@ -151,7 +179,7 @@ export function PokemonGeneticsPanel({
                 </span>
               </span>
               <span className="text-[8.5px] text-slate-300 leading-tight">
-                原版能量方块：最多强化 {TASTE_MAX_RAISED_STATS} 项（最高 +20% / 弱项 -20%）
+                能量方块：最多强化 {TASTE_MAX_RAISED_STATS} 项（最高 +20% / 弱项 -20%）
               </span>
             </div>
 
@@ -265,35 +293,50 @@ export function PokemonGeneticsPanel({
             })}
           </div>
 
-          {/* Nature Mint selector */}
+          {/* Nature Mint bottom-sheet picker */}
           <div className="flex items-center gap-1.5 pt-1 border-t border-white/8">
-            <select
+            <button
+              type="button"
+              onClick={() => setMintSheetOpen(true)}
               aria-label="选择薄荷性格"
-              value={selectedNature}
-              onChange={(e) =>
-                setMintDraft({ uid: mon.uid, nature: e.target.value as NatureId })
-              }
-              className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-[10px] font-bold text-slate-100 focus:outline-none focus:border-amber-400/60"
+              className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-white/15 hover:border-amber-300/45 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition"
             >
-              {NATURE_LIST.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name} ({entry.summary})
-                </option>
-              ))}
-            </select>
+              <span className="text-[10.5px] font-bold text-slate-100 truncate">
+                薄荷目标：{selectedNatureEntry.name}
+                <span className="ml-1 text-[9.5px] text-slate-400 font-semibold">
+                  ({selectedNatureEntry.summary})
+                </span>
+              </span>
+              <span className="flex items-center gap-0.5 text-[9.5px] font-black text-amber-200 shrink-0">
+                选择
+                <ChevronDown className="w-3.5 h-3.5" />
+              </span>
+            </button>
             <button
               type="button"
               disabled={!canUseMint}
               onClick={() => onUseMint(mon.uid, selectedNature)}
-              className={`px-2 py-1.5 rounded-lg text-[9.5px] font-black shrink-0 border transition ${
+              className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-[9.5px] font-black shrink-0 border transition active:scale-95 ${
                 canUseMint
                   ? 'bg-fuchsia-500/22 hover:bg-fuchsia-500/32 border-fuchsia-400/50 text-fuchsia-100'
                   : 'bg-slate-800/60 border-white/6 text-slate-500 cursor-not-allowed'
               }`}
             >
-              薄荷(300星尘)
+              薄荷(300尘)
             </button>
           </div>
+
+          <BottomSheetPicker
+            open={mintSheetOpen}
+            title="选择性格薄荷"
+            subtitle={`推荐 ${recNature.name}（${recNature.summary}）· 备选 ${altNature.name}`}
+            items={natureOptions}
+            selectedId={selectedNature}
+            searchable
+            searchPlaceholder="搜索性格或属性（如 固执 / 物攻 / 速度）"
+            onSelect={(id) => setMintDraft({ uid: mon.uid, nature: id as NatureId })}
+            onClose={() => setMintSheetOpen(false)}
+          />
 
           {/* Reset Pokéblock Taste button */}
           <button

@@ -288,7 +288,7 @@ export function ShopDexTab({
           <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
             <div className="text-xs font-black text-cyan-200 flex items-center gap-1.5">
               <ItemIcon itemKey="exp-candy-big" fallback="🍭" size={16} />
-              <span>经验糖果商店（原版 4 档）</span>
+              <span>经验糖果商店</span>
             </div>
             <div className="flex flex-col gap-1.5">
               {(['s', 'm', 'xl', 'big'] as const).map((tier) => {

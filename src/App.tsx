@@ -640,7 +640,9 @@ export default function App() {
     const next = applyOptimalParty(cur, report.optimalPartyUids);
     stateRef.current = next;
     setState(next);
-    showFloatingToast(`⚡ 已为【${scaled.label}】一键优化出战阵容`);
+    showFloatingToast(
+      `⚡ 已优化【${scaled.label}】阵容（胜率 ${report.currentSim.winRatePct}% → ${report.optimalSim.winRatePct}%）`
+    );
   };
 
   const handleChallengeAdvisorTarget = (target: AdvisorTarget) => {
@@ -1232,7 +1234,7 @@ export default function App() {
 
         {/* Bottom 5-Tab Thumb Nav */}
         <nav
-          className="shrink-0 grid grid-cols-5 border-t border-white/10 bg-[#0f1624]/95 px-1.5 pt-1.5"
+          className="shrink-0 grid grid-cols-5 border-t border-white/10 bg-[#0d1322]/96 backdrop-blur-md px-1.5 pt-1.5"
           style={{ paddingBottom: 'max(var(--safe-bottom), 10px)' }}
         >
           {navItems.map((it) => {
@@ -1243,17 +1245,19 @@ export default function App() {
                 key={it.id}
                 type="button"
                 onClick={() => setActiveTab(it.id)}
-                className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
-                  active ? 'text-amber-300 bg-amber-400/15' : 'text-slate-400'
+                className={`relative py-2 rounded-2xl flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+                  active
+                    ? 'text-amber-300 bg-amber-400/16 border border-amber-300/30 shadow-[0_0_16px_rgba(251,191,36,0.12)]'
+                    : 'text-slate-400 border border-transparent'
                 }`}
               >
                 <div className="relative">
-                  <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />
+                  <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.4 : 1.9} />
                   {it.badge && !active && (
                     <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-purple-400 animate-ping" />
                   )}
                 </div>
-                <span className="text-[10px] font-bold tracking-tight">{it.label}</span>
+                <span className="text-[10.5px] font-bold tracking-tight leading-none">{it.label}</span>
               </button>
             );
           })}

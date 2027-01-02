@@ -26,6 +26,7 @@ import {
   applyPrimalAbilityMult,
   calculateDamage,
   computeBattleBaseExp,
+  computeEffectiveRaidHpMult,
   computePokemonStats,
   getCurrentLevelCap,
   getNextUndefeatedGym,
@@ -487,7 +488,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
   });
 
   for (const { r: raid, unlocked } of legendaryWithMeta) {
-    const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10;
+    const hpMult = computeEffectiveRaidHpMult(raid.hpMult, 1);
     const enemy = buildEnemyUnitLocal(
       raid.speciesId,
       raid.level,
@@ -535,7 +536,7 @@ export function listAdvisorTargets(state: GameState): AdvisorTarget[] {
   });
 
   for (const { r: raid, regionUnlocked, unlocked } of weatherMegaWithMeta) {
-    const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10;
+    const hpMult = computeEffectiveRaidHpMult(raid.hpMult, 1);
     const enemy = buildEnemyUnitLocal(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
       megaId: raid.megaId,
       hpMult,
@@ -725,7 +726,7 @@ export function simulateMatchupWinRate(
   const partyKey = party
     .map(
       (p) =>
-        `${p.uid}:${p.speciesId}:${p.level}:${p.megaId ?? ''}:${p.formId ?? ''}:${p.heldItem ?? ''}:${p.stars}:${p.supremeRank ?? 0}`
+        `${p.uid}:${p.speciesId}:${p.level}:${p.megaId ?? ''}:${p.formId ?? ''}:${p.gemRank ?? 0}:${(p.tastePoints ?? []).join(',')}:${p.heldItem ?? ''}:${p.stars}:${p.supremeRank ?? 0}`
     )
     .join('|');
   const baseKey = `${target.id}::t${raidTierIdx}::${weather}::${eliteTier}::${state.upgrades.raid_power ?? 0}::${partyKey}`;
@@ -792,6 +793,7 @@ export function simulateMatchupWinRate(
             abilityId: partyAbilities[activeSlot],
           },
           {
+            level: activeEnemy.level,
             types: activeEnemy.types,
             defense: activeEnemy.defense,
             spDefense: activeEnemy.spDefense,
@@ -847,6 +849,7 @@ export function simulateMatchupWinRate(
             abilityId: enemyAbilities[enemyIndex],
           },
           {
+            level: activeMon.level,
             types: pStats.types,
             defense: pStats.defense,
             spDefense: pStats.spDefense,
@@ -1104,6 +1107,12 @@ export function findOptimalPartyForTarget(
         `队伍中有宝可梦可装备已拥有的 ${MEGA_FORMS[usableMega].stoneName} 进行 Mega 进化`
       );
     }
+  }
+
+  if (pinnedUids.length > 0 && optimalSim.winRatePct < 80) {
+    diagnoses.push(
+      `📌 当前锁定了 ${pinnedUids.length} 个固定出战位，取消锁定可让优化器换上更强克制宠`
+    );
   }
 
   if (optimalSim.winRatePct < 60) {

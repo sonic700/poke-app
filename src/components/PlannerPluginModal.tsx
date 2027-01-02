@@ -1,4 +1,4 @@
-import { Calculator, Check, Sparkles, Swords, X } from 'lucide-react';
+import { Calculator, Check, ChevronDown, Search, Sparkles, Swords, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
@@ -17,6 +17,7 @@ import {
 import { estimateWorldBossTeamDamage, pickRecommendedWorldBossTeam } from '../engine/worldBoss';
 import type { GameState, OwnedPokemon } from '../types/game';
 import { ItemIcon } from './AssetIcons';
+import { BottomSheetPicker, type BottomSheetOption } from './BottomSheetPicker';
 import { PokemonSprite } from './PokemonSprite';
 
 interface PlannerPluginModalProps {
@@ -47,6 +48,9 @@ export function PlannerPluginModal({
   const [hypLv100, setHypLv100] = useState(false);
   const [hypRank5, setHypRank5] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [targetSheetOpen, setTargetSheetOpen] = useState(false);
+  const [singleSheetOpen, setSingleSheetOpen] = useState(false);
+  const [boxQuery, setBoxQuery] = useState('');
 
   const byUid = useMemo(
     () => new Map(state.collection.map((p) => [p.uid, p])),
@@ -184,15 +188,127 @@ export function PlannerPluginModal({
     };
   }, [calcScope, singleUid, targetLv, forceRank5, state.partyUids, state.gameSpeed, byUid]);
 
+  const targetCategories = useMemo(
+    () => [
+      { id: 'all', label: '全部' },
+      { id: 'wb', label: '👑 世界Boss' },
+      { id: 'gym', label: '🏛 道馆' },
+      { id: 'raid_legendary', label: '🔥 传说战' },
+      { id: 'raid_mega', label: '💎 Mega' },
+      { id: 'elite', label: '⚔️ 精英' },
+      { id: 'tower', label: '🗼 对战塔' },
+    ],
+    []
+  );
+
+  const targetSheetItems = useMemo<BottomSheetOption[]>(() => {
+    const items: BottomSheetOption[] = [
+      {
+        id: 'wb_phase1',
+        category: 'wb',
+        label: '世界Boss 阿尔宙斯 · 一阶段护盾',
+        sublabel: '单次伤害与队伍贡献占比预估',
+        badge: '一阶段',
+        badgeCls: 'bg-amber-400/20 border-amber-300/60 text-amber-100',
+        keywords: '世界boss 阿尔宙斯 一阶段 arceus',
+        leftNode: <PokemonSprite speciesId={493} size={36} />,
+      },
+      {
+        id: 'wb_phase2',
+        category: 'wb',
+        label: '世界Boss 阿尔宙斯 · 二阶段护盾',
+        sublabel: '二阶段石板克制与伤害占比预估',
+        badge: '二阶段',
+        badgeCls: 'bg-fuchsia-500/22 border-fuchsia-300/60 text-fuchsia-100',
+        keywords: '世界boss 阿尔宙斯 二阶段 arceus',
+        leftNode: <PokemonSprite speciesId={493} size={36} />,
+      },
+    ];
+    for (const t of targets) {
+      const lead = t.enemies[0];
+      items.push({
+        id: t.id,
+        category: t.kind,
+        label: t.label,
+        sublabel: t.sublabel,
+        badge: t.unlocked ? `Lv.${t.bossLevel}` : '未解锁',
+        badgeCls: t.unlocked
+          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+          : 'bg-white/8 border-white/15 text-slate-400',
+        keywords: `${t.label} ${t.sublabel} ${lead?.name ?? ''} ${(lead?.types ?? []).join(' ')}`,
+        leftNode: lead ? (
+          <PokemonSprite
+            speciesId={lead.speciesId}
+            megaId={lead.megaId}
+            formId={lead.formId}
+            shiny={lead.shiny}
+            size={36}
+          />
+        ) : undefined,
+      });
+    }
+    return items;
+  }, [targets]);
+
+  const sortedCollection = useMemo(() => {
+    return state.collection
+      .slice()
+      .sort((a, b) => computePokemonStats(b).power - computePokemonStats(a).power);
+  }, [state.collection]);
+
+  const filteredBoxMons = useMemo(() => {
+    const q = boxQuery.trim().toLowerCase();
+    const list = q
+      ? sortedCollection.filter((m) => {
+          const sp = POKEDEX[m.speciesId];
+          const hay = `${sp?.name ?? ''} ${sp?.enName ?? ''} ${m.speciesId} ${(sp?.types ?? []).join(' ')}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : sortedCollection;
+    return list.slice(0, 60);
+  }, [sortedCollection, boxQuery]);
+
+  const singleMonOptions = useMemo<BottomSheetOption[]>(() => {
+    return sortedCollection.slice(0, 120).map((m) => {
+      const sp = POKEDEX[m.speciesId];
+      const name = sp?.name ?? `#${m.speciesId}`;
+      const rank = m.gemRank ?? 0;
+      return {
+        id: m.uid,
+        label: `${m.shiny ? '✨ ' : ''}${name}`,
+        sublabel: `Lv.${m.level} · 宝石阶 ${rank}${m.shiny ? ' · 闪光' : ''}`,
+        badge: rank > 0 ? `R${rank}` : undefined,
+        badgeCls: 'bg-cyan-500/22 border-cyan-300/60 text-cyan-100',
+        keywords: `${name} ${sp?.enName ?? ''} ${m.speciesId}`,
+        leftNode: (
+          <PokemonSprite
+            speciesId={m.speciesId}
+            megaId={m.megaId}
+            formId={m.formId}
+            shiny={Boolean(m.shiny && !m.useNormalVisual)}
+            size={36}
+          />
+        ),
+      };
+    });
+  }, [sortedCollection]);
+
+  const selectedSingleMon = byUid.get(singleUid) ?? sortedCollection[0] ?? null;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm p-2.5"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/78 backdrop-blur-sm sm:p-2.5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[392px] max-h-[88vh] rounded-2xl border border-sky-400/45 bg-gradient-to-b from-[#131d33] to-[#0a0f1a] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-[412px] max-h-[90dvh] rounded-t-3xl sm:rounded-2xl border border-sky-400/45 bg-gradient-to-b from-[#131d33] to-[#0a0f1a] shadow-2xl animate-sheet-up flex flex-col overflow-hidden"
+        style={{ paddingBottom: 'max(var(--safe-bottom), 6px)' }}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Drag handle for mobile */}
+        <div className="shrink-0 flex justify-center pt-2 pb-0.5 sm:hidden">
+          <div className="w-10 h-1 rounded-full bg-white/20" />
+        </div>
         {/* Header */}
         <div className="shrink-0 px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -212,11 +328,11 @@ export function PlannerPluginModal({
         </div>
 
         {/* 2-Tab Switcher */}
-        <div className="shrink-0 grid grid-cols-2 gap-1 p-2 pb-0">
+        <div className="shrink-0 grid grid-cols-2 gap-1.5 px-3 pt-2.5 pb-1">
           <button
             type="button"
             onClick={() => setTab('sim')}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            className={`py-2.5 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
               tab === 'sim'
                 ? 'bg-sky-500/25 border border-sky-400/60 text-sky-100'
                 : 'bg-black/35 border border-white/8 text-slate-400'
@@ -228,7 +344,7 @@ export function PlannerPluginModal({
           <button
             type="button"
             onClick={() => setTab('level')}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            className={`py-2.5 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
               tab === 'level'
                 ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-100'
                 : 'bg-black/35 border border-white/8 text-slate-400'
@@ -240,33 +356,59 @@ export function PlannerPluginModal({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto poke-scroll p-2.5 flex flex-col gap-2.5">
+        <div className="flex-1 overflow-y-auto poke-scroll p-3 flex flex-col gap-3">
           {tab === 'sim' ? (
             <>
-              {/* Target Selector */}
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-slate-300">选择挑战目标</label>
-                <select
-                  value={selectedTargetId}
-                  onChange={(e) => setSelectedTargetId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-white/15 px-2.5 py-2 text-[11px] font-bold text-white"
+              {/* Target Selector Card (replaces native select) */}
+              <div className="flex flex-col gap-1.5">
+                <div className="text-[10.5px] font-bold text-slate-300">选择挑战目标</div>
+                <button
+                  type="button"
+                  onClick={() => setTargetSheetOpen(true)}
+                  className="w-full min-h-[58px] rounded-2xl bg-slate-900/85 border border-sky-400/40 hover:border-amber-300/60 px-3 py-2 flex items-center gap-2.5 text-left transition active:scale-[0.99]"
                 >
-                  <option value="wb_phase1">👑 世界Boss 阿尔宙斯 · 一阶段护盾</option>
-                  <option value="wb_phase2">👑 世界Boss 阿尔宙斯 · 二阶段护盾</option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+                  <div className="w-11 h-11 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center shrink-0">
+                    {isWorldBossTarget ? (
+                      <PokemonSprite speciesId={493} size={38} />
+                    ) : activeTarget?.enemies[0] ? (
+                      <PokemonSprite
+                        speciesId={activeTarget.enemies[0].speciesId}
+                        megaId={activeTarget.enemies[0].megaId}
+                        formId={activeTarget.enemies[0].formId}
+                        shiny={activeTarget.enemies[0].shiny}
+                        size={38}
+                      />
+                    ) : (
+                      <Swords className="w-4 h-4 text-sky-300" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-black text-white truncate">
+                      {selectedTargetId === 'wb_phase1'
+                        ? '👑 世界Boss 阿尔宙斯 · 一阶段护盾'
+                        : selectedTargetId === 'wb_phase2'
+                          ? '👑 世界Boss 阿尔宙斯 · 二阶段护盾'
+                          : (activeTarget?.label ?? '请选择目标')}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                      {isWorldBossTarget
+                        ? '点击切换道馆 / 传说战 / Mega / 精英 / 对战塔'
+                        : (activeTarget?.sublabel ?? '')}
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/50 text-[10px] font-black text-sky-100 flex items-center gap-0.5 shrink-0">
+                    切换
+                    <ChevronDown className="w-3 h-3" />
+                  </span>
+                </button>
               </div>
 
               {/* Hypothetical Toggles */}
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setHypLv100((v) => !v)}
-                  className={`px-2 py-1 rounded-lg border text-[10px] font-black transition active:scale-95 ${
+                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black transition active:scale-95 ${
                     hypLv100
                       ? 'bg-amber-400/25 border-amber-300/65 text-amber-100'
                       : 'bg-black/35 border-white/10 text-slate-300'
@@ -277,7 +419,7 @@ export function PlannerPluginModal({
                 <button
                   type="button"
                   onClick={() => setHypRank5((v) => !v)}
-                  className={`px-2 py-1 rounded-lg border text-[10px] font-black transition active:scale-95 ${
+                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black transition active:scale-95 ${
                     hypRank5
                       ? 'bg-purple-500/25 border-purple-300/65 text-purple-100'
                       : 'bg-black/35 border-white/10 text-slate-300'
@@ -288,30 +430,30 @@ export function PlannerPluginModal({
               </div>
 
               {/* Sandbox 6 Slots */}
-              <section className="poke-card rounded-2xl p-2 flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[10px]">
+              <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[10.5px]">
                   <span className="font-black text-slate-200">
                     沙盒队伍 ({sandboxUids.length}/6)
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setPickerOpen((v) => !v)}
-                      className="px-2 py-0.5 rounded-lg bg-white/10 text-[9.5px] font-bold text-slate-200 active:scale-95"
+                      className="px-2.5 py-1 rounded-xl bg-white/10 text-[10px] font-bold text-slate-200 active:scale-95"
                     >
                       {pickerOpen ? '收起箱子' : '+ 从箱子选人'}
                     </button>
                     <button
                       type="button"
                       onClick={handleAutoOptimal}
-                      className="px-2 py-0.5 rounded-lg bg-sky-500/25 border border-sky-400/55 text-[9.5px] font-black text-sky-100 active:scale-95"
+                      className="px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-400/55 text-[10px] font-black text-sky-100 active:scale-95"
                     >
                       ⚡ 一键最优
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-6 gap-1">
+                <div className="grid grid-cols-6 gap-1.5">
                   {Array.from({ length: 6 }).map((_, idx) => {
                     const uid = sandboxUids[idx];
                     const mon = uid ? byUid.get(uid) : undefined;
@@ -326,7 +468,7 @@ export function PlannerPluginModal({
                             setPickerOpen(true);
                           }
                         }}
-                        className="aspect-square rounded-xl border border-white/10 bg-black/40 flex flex-col items-center justify-center relative active:scale-95"
+                        className="min-h-[58px] rounded-xl border border-white/10 bg-black/40 flex flex-col items-center justify-center relative active:scale-95"
                       >
                         {mon ? (
                           <>
@@ -335,14 +477,14 @@ export function PlannerPluginModal({
                               megaId={mon.megaId}
                               formId={mon.formId}
                               shiny={mon.shiny && !mon.useNormalVisual}
-                              size={34}
+                              size={36}
                             />
-                            <span className="text-[7.5px] font-black text-amber-200 tabular-nums leading-none">
+                            <span className="text-[8px] font-black text-amber-200 tabular-nums leading-none">
                               {hypLv100 ? 'Lv100' : `L${mon.level}`}
                             </span>
                           </>
                         ) : (
-                          <span className="text-slate-600 text-xs font-black">+</span>
+                          <span className="text-slate-600 text-sm font-black">+</span>
                         )}
                       </button>
                     );
@@ -350,12 +492,19 @@ export function PlannerPluginModal({
                 </div>
 
                 {pickerOpen && (
-                  <div className="max-h-36 overflow-y-auto poke-scroll grid grid-cols-4 gap-1 pt-1 border-t border-white/10">
-                    {state.collection
-                      .slice()
-                      .sort((a, b) => computePokemonStats(b).power - computePokemonStats(a).power)
-                      .slice(0, 48)
-                      .map((mon) => {
+                  <div className="pt-2 border-t border-white/10 flex flex-col gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={boxQuery}
+                        onChange={(e) => setBoxQuery(e.target.value)}
+                        placeholder="搜索箱内宝可梦..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-black/45 border border-white/12 text-[11px] text-white placeholder:text-slate-500 outline-none focus:border-sky-400/60"
+                      />
+                    </div>
+                    <div className="max-h-44 overflow-y-auto poke-scroll grid grid-cols-4 gap-1.5">
+                      {filteredBoxMons.map((mon) => {
                         const selected = sandboxUids.includes(mon.uid);
                         return (
                           <button
@@ -368,7 +517,7 @@ export function PlannerPluginModal({
                                 return [...prev, mon.uid];
                               });
                             }}
-                            className={`rounded-lg p-1 border flex flex-col items-center text-center transition ${
+                            className={`rounded-xl p-1.5 border flex flex-col items-center text-center transition active:scale-95 ${
                               selected
                                 ? 'bg-sky-500/25 border-sky-400/70'
                                 : 'bg-black/35 border-white/8'
@@ -379,14 +528,18 @@ export function PlannerPluginModal({
                               megaId={mon.megaId}
                               formId={mon.formId}
                               shiny={mon.shiny && !mon.useNormalVisual}
-                              size={28}
+                              size={32}
                             />
-                            <span className="text-[8px] font-bold text-slate-200 truncate w-full">
+                            <span className="text-[8.5px] font-bold text-slate-200 truncate w-full">
                               {POKEDEX[mon.speciesId]?.name ?? mon.speciesId}
+                            </span>
+                            <span className="text-[7.5px] text-slate-400 tabular-nums">
+                              L{mon.level}
                             </span>
                           </button>
                         );
                       })}
+                    </div>
                   </div>
                 )}
               </section>
@@ -512,18 +665,34 @@ export function PlannerPluginModal({
                 </button>
               </div>
 
-              {calcScope === 'single' && (
-                <select
-                  value={singleUid}
-                  onChange={(e) => setSingleUid(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-white/15 px-2.5 py-2 text-[11px] font-bold text-white"
+              {calcScope === 'single' && selectedSingleMon && (
+                <button
+                  type="button"
+                  onClick={() => setSingleSheetOpen(true)}
+                  className="w-full min-h-[54px] rounded-2xl bg-slate-900/85 border border-emerald-400/40 hover:border-amber-300/60 px-3 py-2 flex items-center gap-2.5 text-left transition active:scale-[0.99]"
                 >
-                  {state.collection.slice(0, 80).map((m) => (
-                    <option key={m.uid} value={m.uid}>
-                      {`${m.shiny ? '✨' : ''}${POKEDEX[m.speciesId]?.name ?? m.speciesId} · Lv.${m.level} · 阶${m.gemRank ?? 0}`}
-                    </option>
-                  ))}
-                </select>
+                  <div className="w-10 h-10 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center shrink-0">
+                    <PokemonSprite
+                      speciesId={selectedSingleMon.speciesId}
+                      megaId={selectedSingleMon.megaId}
+                      formId={selectedSingleMon.formId}
+                      shiny={Boolean(selectedSingleMon.shiny && !selectedSingleMon.useNormalVisual)}
+                      size={36}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-black text-white truncate">
+                      {`${selectedSingleMon.shiny ? '✨ ' : ''}${POKEDEX[selectedSingleMon.speciesId]?.name ?? selectedSingleMon.speciesId}`}
+                    </div>
+                    <div className="text-[10px] text-slate-400 tabular-nums">
+                      {`Lv.${selectedSingleMon.level} · 宝石阶 ${selectedSingleMon.gemRank ?? 0}`}
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-100 flex items-center gap-0.5 shrink-0">
+                    更换
+                    <ChevronDown className="w-3 h-3" />
+                  </span>
+                </button>
               )}
 
               <section className="poke-card rounded-2xl p-2.5 flex flex-col gap-2">
@@ -640,7 +809,7 @@ export function PlannerPluginModal({
                         onGoShop();
                         onClose();
                       }}
-                      className="py-1.5 rounded-xl bg-amber-400/22 border border-amber-300/60 text-[10px] font-black text-amber-100 active:scale-95"
+                      className="py-2.5 rounded-xl bg-amber-400/22 border border-amber-300/60 text-[10.5px] font-black text-amber-100 active:scale-95"
                     >
                       去商店买糖 →
                     </button>
@@ -652,7 +821,7 @@ export function PlannerPluginModal({
                         onGoBestExpRoute();
                         onClose();
                       }}
-                      className="py-1.5 rounded-xl bg-sky-500/22 border border-sky-400/60 text-[10px] font-black text-sky-100 active:scale-95"
+                      className="py-2.5 rounded-xl bg-sky-500/22 border border-sky-400/60 text-[10.5px] font-black text-sky-100 active:scale-95"
                     >
                       去高经验路线 →
                     </button>
@@ -663,6 +832,31 @@ export function PlannerPluginModal({
           )}
         </div>
       </div>
+
+      <BottomSheetPicker
+        open={targetSheetOpen}
+        title="选择模拟挑战目标"
+        subtitle="支持按类型筛选与关键词搜索"
+        items={targetSheetItems}
+        categories={targetCategories}
+        selectedId={selectedTargetId}
+        searchable
+        searchPlaceholder="搜索 Boss / 道馆 / 地区..."
+        onSelect={(id) => setSelectedTargetId(id)}
+        onClose={() => setTargetSheetOpen(false)}
+      />
+
+      <BottomSheetPicker
+        open={singleSheetOpen}
+        title="选择要计算的宝可梦"
+        subtitle="按综合战力排序 · 支持名称搜索"
+        items={singleMonOptions}
+        selectedId={singleUid}
+        searchable
+        searchPlaceholder="搜索宝可梦名称..."
+        onSelect={(id) => setSingleUid(id)}
+        onClose={() => setSingleSheetOpen(false)}
+      />
     </div>
   );
 }

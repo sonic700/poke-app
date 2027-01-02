@@ -577,6 +577,7 @@ export function fightBattleTowerFloor(
             abilityId: playerAbility,
           },
           {
+            level: enemy.level,
             types: enemy.types,
             defense: enemy.defense,
             spDefense: enemy.spDefense,
@@ -604,6 +605,7 @@ export function fightBattleTowerFloor(
             abilityId: enemyAbility,
           },
           {
+            level: mon.level,
             types: pStats.types,
             defense: pStats.defense,
             spDefense: pStats.spDefense,

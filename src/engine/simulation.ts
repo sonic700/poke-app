@@ -44,6 +44,7 @@ import {
   COMBAT_DIFFICULTY,
   computeBattleBaseExp,
   computeCaptureChancePct,
+  computeEffectiveRaidHpMult,
   computePokemonStats,
   computeShinyChance,
   expForLevel,
@@ -2603,7 +2604,7 @@ export function startLegendaryRaid(
   const cfg = RAID_TIER_CONFIG[tier];
   const dailyBonus = getRaidDailyBonuses(raid.id, now);
   const level = Math.min(100, raid.level + cfg.lvBonus);
-  const hpMult = Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * cfg.hpMult * 10) / 10;
+  const hpMult = computeEffectiveRaidHpMult(raid.hpMult, cfg.hpMult);
   const shiny = cfg.unlocksShiny
     ? true
     : rng() <
@@ -2652,7 +2653,7 @@ export function startWeatherMegaRaid(state: GameState, raidId: string): GameStat
   }
   const enemy = buildEnemyUnit(raid.speciesId, raid.level, '💎 天气Mega石讨伐', {
     megaId: raid.megaId,
-    hpMult: Math.round(raid.hpMult * COMBAT_DIFFICULTY.raidHpScale * 10) / 10,
+    hpMult: computeEffectiveRaidHpMult(raid.hpMult, 1),
   });
   return {
     ...state,

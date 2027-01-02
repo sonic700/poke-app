@@ -56,7 +56,7 @@ function migrateSaveToV5(state: GameState): GameState {
     expCandiesBig: (prevCf.expCandiesBig ?? 0) + bonusBigCandies,
   };
 
-  const parts: string[] = ['已回归原版 1:1 Lv.100 数值体系'];
+  const parts: string[] = ['已完成 Lv.100 数值体系平滑迁移'];
   if (refundCoins > 0) parts.push(`退还金币 +${refundCoins.toLocaleString()}`);
   if (refundStardust > 0) parts.push(`退还星尘 +${refundStardust.toLocaleString()}`);
   if (bonusBigCandies > 0) parts.push(`超100级折算大经验糖果 ×${bonusBigCandies}`);

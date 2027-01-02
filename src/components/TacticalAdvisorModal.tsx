@@ -3,6 +3,7 @@ import {
   BookOpen,
   Brain,
   Check,
+  ChevronDown,
   Coins,
   Compass,
   Lightbulb,
@@ -38,6 +39,7 @@ import {
   findWeatherExclusiveAlerts,
 } from '../engine/routeRadar';
 import type { GameState, OwnedPokemon } from '../types/game';
+import { BottomSheetPicker, type BottomSheetOption } from './BottomSheetPicker';
 import { PokemonSprite } from './PokemonSprite';
 
 export interface TacticalAdvisorModalProps {
@@ -187,6 +189,7 @@ export function TacticalAdvisorModal({
   onChallengeTarget,
 }: TacticalAdvisorModalProps) {
   const [activeTab, setActiveTab] = useState<AdvisorTab>('party');
+  const [targetSheetOpen, setTargetSheetOpen] = useState(false);
 
   const targets = useMemo(() => listAdvisorTargets(state), [state]);
   const [targetCategory, setTargetCategory] = useState<AdvisorTarget['kind']>(
@@ -322,23 +325,45 @@ export function TacticalAdvisorModal({
     if (first) setSelectedTargetId(first.id);
   };
 
+  const targetSheetOptions = useMemo<BottomSheetOption[]>(() => {
+    return categoryTargets.map((t) => {
+      const lead = t.enemies[0];
+      return {
+        id: t.id,
+        label: t.label,
+        sublabel: t.sublabel,
+        badge: t.unlocked ? `Lv.${t.bossLevel}` : '未解锁',
+        badgeCls: t.unlocked
+          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+          : 'bg-white/8 border-white/15 text-slate-400',
+        keywords: `${t.label} ${t.sublabel} ${lead?.name ?? ''} ${(lead?.types ?? []).join(' ')}`,
+        leftNode: lead ? (
+          <PokemonSprite
+            speciesId={lead.speciesId}
+            megaId={lead.megaId}
+            formId={lead.formId}
+            shiny={lead.shiny}
+            size={36}
+          />
+        ) : undefined,
+      };
+    });
+  }, [categoryTargets]);
+
   const targetSelectorBlock =
     targets.length > 0 && selectedTarget && effectiveTarget ? (
       <div className="poke-card rounded-2xl p-2.5">
         <div className="flex items-center justify-between gap-2 mb-1.5">
-          <label
-            htmlFor="advisor-target-select"
-            className="text-[10px] font-black text-sky-300 flex items-center gap-1"
-          >
+          <span className="text-[10px] font-black text-sky-300 flex items-center gap-1">
             <Swords className="w-3 h-3" />
             <span>模拟挑战目标</span>
-          </label>
+          </span>
           <span className="px-1.5 py-[0.5px] rounded-md bg-white/8 border border-white/10 text-[9px] font-bold text-slate-300">
             {renderTargetKindBadge(effectiveTarget.kind)}
           </span>
         </div>
 
-        <div className="grid grid-cols-5 gap-1 mb-1.5">
+        <div className="grid grid-cols-5 gap-1 mb-2">
           {categoryPills.map((pill) => {
             const active = targetCategory === pill.kind;
             return (
@@ -346,7 +371,7 @@ export function TacticalAdvisorModal({
                 key={pill.kind}
                 type="button"
                 onClick={() => handleSelectCategory(pill.kind)}
-                className={`py-1 px-0.5 rounded-lg text-[8.5px] font-black truncate transition active:scale-95 ${
+                className={`py-1.5 px-0.5 rounded-xl text-[9px] font-black truncate transition active:scale-95 ${
                   active
                     ? 'bg-sky-500/28 border border-sky-400/60 text-sky-100'
                     : 'bg-slate-950/70 border border-white/10 text-slate-400 hover:text-slate-200'
@@ -358,21 +383,49 @@ export function TacticalAdvisorModal({
           })}
         </div>
 
-        <select
+        <button
           id="advisor-target-select"
-          value={selectedTarget.id}
-          onChange={(e) => {
-            setSelectedTargetId(e.target.value);
+          type="button"
+          onClick={() => setTargetSheetOpen(true)}
+          className="w-full min-h-[54px] rounded-2xl bg-slate-950/90 border border-sky-400/40 hover:border-amber-300/60 px-2.5 py-2 flex items-center gap-2.5 text-left transition active:scale-[0.99]"
+        >
+          <div className="w-10 h-10 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center shrink-0">
+            {effectiveTarget.enemies[0] ? (
+              <PokemonSprite
+                speciesId={effectiveTarget.enemies[0].speciesId}
+                megaId={effectiveTarget.enemies[0].megaId}
+                formId={effectiveTarget.enemies[0].formId}
+                shiny={effectiveTarget.enemies[0].shiny}
+                size={36}
+              />
+            ) : (
+              <Swords className="w-4 h-4 text-sky-300" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-black text-white truncate">{selectedTarget.label}</div>
+            <div className="text-[10px] text-slate-400 truncate mt-0.5">{selectedTarget.sublabel}</div>
+          </div>
+          <span className="px-2 py-1 rounded-xl bg-sky-500/20 border border-sky-400/45 text-[9.5px] font-black text-sky-100 flex items-center gap-0.5 shrink-0">
+            切换目标
+            <ChevronDown className="w-3 h-3" />
+          </span>
+        </button>
+
+        <BottomSheetPicker
+          open={targetSheetOpen}
+          title="选择模拟挑战目标"
+          subtitle={`当前分类 · 共 ${categoryTargets.length} 个目标`}
+          items={targetSheetOptions}
+          selectedId={selectedTarget.id}
+          searchable
+          searchPlaceholder="搜索 Boss / 道馆 / 地区..."
+          onSelect={(id) => {
+            setSelectedTargetId(id);
             setSelectedRaidTier(0);
           }}
-          className="w-full rounded-xl bg-slate-950/90 border border-sky-400/35 px-2.5 py-2 text-[11.5px] font-bold text-white outline-none focus:border-amber-400/70"
-        >
-          {categoryTargets.map((t) => (
-            <option key={t.id} value={t.id} className="bg-[#11182b] text-white">
-              {t.label} · {t.sublabel}
-            </option>
-          ))}
-        </select>
+          onClose={() => setTargetSheetOpen(false)}
+        />
 
         {selectedTarget.kind === 'raid_legendary' && (
           <div className="mt-1.5">
@@ -463,14 +516,15 @@ export function TacticalAdvisorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-2"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tactical-advisor-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[392px] max-h-[88dvh] flex flex-col rounded-3xl border border-sky-400/35 bg-gradient-to-b from-[#15223d] via-[#10182b] to-[#0a0f1c] shadow-[0_24px_60px_rgba(0,0,0,0.78)] overflow-hidden"
+        className="w-full max-w-[412px] max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-sky-400/35 bg-gradient-to-b from-[#15223d] via-[#10182b] to-[#0a0f1c] shadow-[0_24px_60px_rgba(0,0,0,0.78)] animate-sheet-up overflow-hidden"
+        style={{ paddingBottom: 'max(var(--safe-bottom), 6px)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}

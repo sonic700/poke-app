@@ -88,6 +88,12 @@ export const RAID_TIER_CONFIG = [
   { tier: 5, label: '精英 V · ✨闪光', shortLabel: 'E-V✨', hpMult: 4.2, dmgMult: 1.78, lvBonus: 0, gemBonus: 4, coinMult: 5.0, unlocksShiny: true },
 ] as const;
 
+/** Convert per-raid base hpMult (4.4..14.5) into authentic Lv.1-100 raid multiplier (~3.4x..7.0x at Tier 0). */
+export function computeEffectiveRaidHpMult(baseHpMult: number, tierHpMult = 1): number {
+  const rel = 0.75 + Math.max(0, baseHpMult - 4.4) * 0.08;
+  return Math.max(1.5, Math.round(COMBAT_DIFFICULTY.raidHpScale * rel * tierHpMult * 10) / 10);
+}
+
 export function applyPrimalAbilityMult(
   attackType: PokemonType,
   defenderTypes: PokemonType[],

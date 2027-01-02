@@ -204,7 +204,7 @@ export function RaidsTab({
   const partySignature = party
     .map(
       (m) =>
-        `${m.uid}:${m.speciesId}:${m.level}:${m.stars}:${m.supremeRank ?? 0}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
+        `${m.uid}:${m.speciesId}:${m.level}:${m.gemRank ?? 0}:${(m.tastePoints ?? []).join(',')}:${m.megaId ?? ''}:${m.formId ?? ''}:${m.shiny ? 1 : 0}`
     )
     .join('|');
   const weatherSig = Object.entries(state.weatherByRegion)
@@ -770,7 +770,7 @@ export function RaidsTab({
                           <button
                             type="button"
                             onClick={() => onQuickOptimizeForRaid?.(`raid:${raid.id}`, selectedTier)}
-                            className="px-2 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/55 text-[9.5px] font-black text-sky-200 shrink-0 active:scale-95"
+                            className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-sky-500/22 border border-sky-400/55 text-[10.5px] font-black text-sky-100 shrink-0 active:scale-95"
                           >
                             ⚡ 优化队
                           </button>
@@ -779,7 +779,7 @@ export function RaidsTab({
                           type="button"
                           disabled={!canFight}
                           onClick={() => onStartLegendaryRaid(raid.id, selectedTier)}
-                          className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 shrink-0 active:scale-95 ${
+                          className={`min-h-[34px] px-3 py-1.5 rounded-xl text-[10.5px] font-black flex items-center gap-1 shrink-0 active:scale-95 ${
                             canFight
                               ? 'bg-gradient-to-r from-amber-400 to-rose-400 text-slate-950'
                               : 'bg-white/6 text-slate-500'
@@ -801,7 +801,7 @@ export function RaidsTab({
                             <button
                               type="button"
                               onClick={() => onSetFarmLoopRaid(null)}
-                              className="px-2 py-1.5 rounded-xl bg-rose-500/25 border border-rose-400/60 text-[10px] font-black text-rose-100 shrink-0 active:scale-95"
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-rose-500/25 border border-rose-400/60 text-[10.5px] font-black text-rose-100 shrink-0 active:scale-95"
                             >
                               ⏹ 停刷
                             </button>
@@ -817,7 +817,7 @@ export function RaidsTab({
                                     tier: selectedTier,
                                   })
                                 }
-                                className={`px-2 py-1.5 rounded-xl border text-[10px] font-black shrink-0 active:scale-95 ${
+                                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black shrink-0 active:scale-95 ${
                                   canFight
                                     ? 'bg-amber-400/18 border-amber-400/55 text-amber-200'
                                     : 'bg-white/5 border-white/10 text-slate-500'
