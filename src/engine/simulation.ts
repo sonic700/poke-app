@@ -1332,10 +1332,7 @@ export function stepGameState(
 
   // 4. Active Combat Tick
   const celebBonuses = getCelebrityBonuses(state);
-  const assistMult =
-    state.celebrities?.activeAssist && state.celebrities.activeAssist.remainingBattles > 0
-      ? 1.22
-      : 1.0;
+  const assistMult = 1.0;
 
   const effectiveDeltaMs =
     battle.kind === 'gym' || battle.kind === 'league' || battle.kind === 'elite'

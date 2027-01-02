@@ -78,7 +78,6 @@ import {
   claimAllCelebrityDailyGifts,
   giftCelebrity,
   selectCelebrityOutfit,
-  summonCelebrityAssist,
 } from './engine/celebrities';
 import {
   autoFillDaycareSlots,
@@ -141,7 +140,6 @@ import {
   startShinyRaid,
   startWeatherMegaRaid,
   stepGameState,
-  tapBattleAssist,
 } from './engine/simulation';
 import { claimSpiritombSoulsReward, claimZygardeCellsReward } from './engine/worldEvents';
 import {
@@ -980,7 +978,6 @@ export default function App() {
               }
               onToggleFarmLoopGym={(gymId) => setState((prev) => setFarmLoopGym(prev, gymId))}
               onSetFarmLoopRaid={(loop) => setState((prev) => setFarmLoopRaid(prev, loop))}
-              onTapBattleAssist={() => setState((prev) => tapBattleAssist(prev).state)}
               onSwitchLegendaryRaidTier={handleSwitchLegendaryRaidTier}
               onToggleAutoClimbRaid={handleToggleAutoClimbRaid}
               onOpenLastOfflineReport={handleOpenLastOfflineReport}
@@ -1275,9 +1272,6 @@ export default function App() {
               }
               onGiftCelebrity={(celebId, giftKind) =>
                 setState((prev) => giftCelebrity(prev, celebId, giftKind))
-              }
-              onSummonCelebrityAssist={(celebId) =>
-                setState((prev) => summonCelebrityAssist(prev, celebId))
               }
               onSelectCelebrityOutfit={(celebId, outfitId) =>
                 setState((prev) => selectCelebrityOutfit(prev, celebId, outfitId))

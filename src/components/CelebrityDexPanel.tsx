@@ -1,10 +1,9 @@
-import { Crown, Heart, Lock, Sparkles, Swords, X } from 'lucide-react';
+import { Crown, Heart, Lock, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   CELEBRITIES,
   CELEBRITY_MAP,
   TOTAL_PORTRAIT_ARTWORKS,
-  type CelebrityBuffType,
   type CelebrityDef,
   type CelebrityOutfit,
 } from '../data/celebrities';
@@ -27,7 +26,7 @@ import { PokemonSprite } from './PokemonSprite';
 interface CelebrityDexPanelProps {
   state: GameState;
   onGift: (celebId: string, giftKind: CelebrityGiftKind) => void;
-  onSummonAssist: (celebId: string) => void;
+  onSummonAssist?: (celebId: string) => void;
   onSelectOutfit?: (celebId: string, outfitId: string) => void;
   onClaimAllCelebrityGifts?: () => void;
 }
@@ -42,15 +41,6 @@ interface LightboxArtwork {
   portraitFile: string;
 }
 
-const BUFF_META: Record<CelebrityBuffType, { icon: string; label: string; colorClass: string }> = {
-  power: { icon: '⚔️', label: '战力', colorClass: 'text-rose-200 border-rose-300/35 bg-rose-500/12' },
-  coins: { icon: '🪙', label: '金币', colorClass: 'text-amber-200 border-amber-300/35 bg-amber-400/12' },
-  exp: { icon: '📘', label: '经验', colorClass: 'text-sky-200 border-sky-300/35 bg-sky-500/12' },
-  shiny: { icon: '✨', label: '闪光', colorClass: 'text-yellow-200 border-yellow-300/40 bg-yellow-400/12' },
-  catch: { icon: '🔴', label: '捕获', colorClass: 'text-emerald-200 border-emerald-300/35 bg-emerald-500/12' },
-  raid: { icon: '🔥', label: '团战', colorClass: 'text-purple-200 border-purple-300/35 bg-purple-500/12' },
-};
-
 const GIFT_META: Array<{ kind: CelebrityGiftKind; icon: string; label: string; costHint: string }> = [
   { kind: 'berry', icon: '🍓', label: '树果', costHint: '消耗1颗' },
   { kind: 'candy', icon: '🍭', label: '经验糖果', costHint: '消耗1颗' },
@@ -59,20 +49,6 @@ const GIFT_META: Array<{ kind: CelebrityGiftKind; icon: string; label: string; c
 
 function isChampionCeleb(celeb: CelebrityDef): boolean {
   return celeb.id.endsWith('_league') || celeb.id === 'kanto_red' || celeb.id.includes('_e4_');
-}
-
-function formatPct(pct: number): string {
-  if (!Number.isFinite(pct) || pct <= 0) return '0%';
-  const rounded = Math.round(pct * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
-}
-
-function getBuffPctPerLevel(celeb: CelebrityDef): number {
-  if (celeb.buffType === 'catch') return celeb.buffPerLevel;
-  // Support either decimal multipliers (e.g. 0.005 -> 0.5%) or direct percentages (e.g. 0.5 -> 0.5%)
-  return celeb.buffPerLevel > 0 && celeb.buffPerLevel < 0.05
-    ? celeb.buffPerLevel * 100
-    : celeb.buffPerLevel;
 }
 
 function getSpecialtyMeta(specialty: CelebrityDef['specialty']): {
@@ -98,7 +74,6 @@ function getSpecialtyMeta(specialty: CelebrityDef['specialty']): {
 export function CelebrityDexPanel({
   state,
   onGift,
-  onSummonAssist,
   onSelectOutfit,
   onClaimAllCelebrityGifts,
 }: CelebrityDexPanelProps) {
@@ -112,7 +87,6 @@ export function CelebrityDexPanel({
   const bonuses = getCelebrityBonuses(state);
   const claimableDailyGifts = countClaimableCelebrityDailyGifts(state);
   const dailyGiftsClaimedToday = state.celebrities?.dailyGiftsClaimedDateKey === todayKey;
-  const activeAssist = state.celebrities?.activeAssist ?? null;
 
   const counts = useMemo(() => {
     let female = 0;
@@ -378,8 +352,6 @@ export function CelebrityDexPanel({
         {filteredList.map((celeb) => {
           const unlocked = isCelebrityUnlocked(state, celeb.id);
           const progress = getCelebrityProgress(state, celeb.id);
-          const isAssisting =
-            activeAssist?.celebrityId === celeb.id && activeAssist.remainingBattles > 0;
           const isMaxLv = progress.level >= 10;
           const spec = getSpecialtyMeta(celeb.specialty);
           const nextThreshold =
@@ -489,11 +461,6 @@ export function CelebrityDexPanel({
                       {`✨${cardOutfits.length}套`}
                     </span>
                   )}
-                  {isAssisting && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/85 text-white text-[8px] font-black shadow">
-                      ⚔️助战
-                    </span>
-                  )}
                 </div>
 
                 {unlocked ? (
@@ -564,9 +531,6 @@ export function CelebrityDexPanel({
       {/* Full-Screen Portrait & Bond Detail Modal */}
       {selectedCeleb && selectedProgress && (() => {
         const spec = getSpecialtyMeta(selectedCeleb.specialty);
-        const buffMeta = BUFF_META[selectedCeleb.buffType];
-        const perLvPct = getBuffPctPerLevel(selectedCeleb);
-        const curPct = selectedUnlocked ? perLvPct * selectedProgress.level : 0;
         const isMaxLv = selectedProgress.level >= 10;
         const nextThreshold = isMaxLv
           ? maxThreshold
@@ -585,14 +549,6 @@ export function CelebrityDexPanel({
                 )
               )
             );
-        const assistUsedToday = selectedProgress.assistUsedDateKey === todayKey;
-        const isThisAssisting =
-          activeAssist?.celebrityId === selectedCeleb.id && activeAssist.remainingBattles > 0;
-        const canSummonAssist =
-          selectedUnlocked &&
-          selectedProgress.level >= 5 &&
-          !assistUsedToday &&
-          !isThisAssisting;
 
         return (
           <div
@@ -779,11 +735,6 @@ export function CelebrityDexPanel({
                   {/* Top status pills */}
                   <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1 flex-wrap min-w-0">
-                      {isThisAssisting && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-500/90 text-white text-[9px] font-black shadow">
-                          {`⚔️ 助战剩${activeAssist?.remainingBattles ?? 0}场`}
-                        </span>
-                      )}
                       {selectedEffectiveOutfit &&
                         selectedEffectiveOutfit.id !== 'default' &&
                         !isCelebrityOutfitUnlocked(
@@ -829,8 +780,8 @@ export function CelebrityDexPanel({
                     </div>
                   </div>
 
-                  <div className={`px-2 py-1 rounded-xl border text-[9.5px] font-black shrink-0 ${buffMeta.colorClass}`}>
-                    {`${buffMeta.icon} 每级+${formatPct(perLvPct)}`}
+                  <div className="px-2 py-1 rounded-xl border border-emerald-400/35 bg-emerald-500/12 text-[9.5px] font-black text-emerald-200 shrink-0">
+                    ✨ 纯收藏图鉴
                   </div>
                 </div>
 
@@ -857,8 +808,8 @@ export function CelebrityDexPanel({
                         style={{ width: `${lvExpPct}%` }}
                       />
                     </div>
-                    <div className="text-[10px] text-amber-100/90 font-bold">
-                      {`专属光环：每级${selectedCeleb.buffLabel} +${formatPct(perLvPct)}，当前已加成 +${formatPct(curPct)}`}
+                    <div className="text-[10px] text-emerald-200/90 font-bold">
+                      好感等级用于解锁限定换装与高清立绘（零战斗数值加成）
                     </div>
                   </div>
                 ) : (
@@ -902,32 +853,6 @@ export function CelebrityDexPanel({
                         );
                       })}
                     </div>
-
-                    {/* Ace Assist */}
-                    <button
-                      type="button"
-                      disabled={!canSummonAssist}
-                      onClick={() => onSummonAssist(selectedCeleb.id)}
-                      className={`w-full py-2.5 px-3 rounded-xl border text-[10.5px] font-black flex flex-col items-center justify-center leading-tight transition active:scale-95 disabled:opacity-45 ${
-                        isThisAssisting
-                          ? 'bg-amber-400/25 border-amber-300 text-amber-100'
-                          : canSummonAssist
-                            ? 'bg-purple-500/25 border-purple-300/65 text-purple-100'
-                            : 'bg-slate-900/70 border-white/12 text-slate-400'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1">
-                        <Swords className="w-3.5 h-3.5" />
-                        {isThisAssisting
-                          ? `助战中(剩${activeAssist?.remainingBattles ?? 0}场)`
-                          : assistUsedToday
-                            ? '今日已助战'
-                            : '⚔️ 王牌助战'}
-                      </span>
-                      <span className="text-[8.5px] font-bold opacity-85 mt-0.5">
-                        Lv.5解锁 · 5场伤害+22%
-                      </span>
-                    </button>
                   </div>
                 )}
               </div>

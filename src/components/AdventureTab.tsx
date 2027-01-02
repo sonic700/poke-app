@@ -1,12 +1,12 @@
 import { Award, BookOpen, Check, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, X, Zap } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildTrainingRecommendations,
   listAdvisorTargets,
   simulateMatchupWinRate,
 } from '../engine/advisor';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
-import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
+import { CELEBRITIES } from '../data/celebrities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { BERRIES, BERRY_ORDER, WEATHER_META } from '../data/items';
 import { POKEDEX, POKEDEX_LIST } from '../data/pokedex';
@@ -86,7 +86,6 @@ interface AdventureTabProps {
   onOpenLastOfflineReport?: () => void;
   onOpenBatterySaver?: () => void;
   onOpenEndgameTarget?: (target: 'legendary' | 'elite' | 'world_boss' | 'tower' | 'dex' | 'team') => void;
-  onTapBattleAssist?: () => void;
 }
 
 const LOG_COLOR: Record<string, string> = {
@@ -141,7 +140,6 @@ export function AdventureTab({
   onOpenLastOfflineReport,
   onOpenBatterySaver,
   onOpenEndgameTarget,
-  onTapBattleAssist,
 }: AdventureTabProps) {
   const [berryGuideOpen, setBerryGuideOpen] = useState(false);
   const [huntPickerOpen, setHuntPickerOpen] = useState(false);
@@ -150,30 +148,6 @@ export function AdventureTab({
   const [logsExpanded, setLogsExpanded] = useState(false);
   const [bossHistoryOpen, setBossHistoryOpen] = useState(false);
   const [failedLeaderSrc, setFailedLeaderSrc] = useState<string | null>(null);
-  const [tapPulse, setTapPulse] = useState(false);
-  const lastTapAssistRef = useRef(0);
-  const tapPulseTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (tapPulseTimerRef.current !== null) {
-        window.clearTimeout(tapPulseTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleTapAssist = () => {
-    if (!onTapBattleAssist || !battle || battle.capturePhase) return;
-    const ts = Date.now();
-    if (ts - lastTapAssistRef.current < 220) return;
-    lastTapAssistRef.current = ts;
-    onTapBattleAssist();
-    setTapPulse(true);
-    if (tapPulseTimerRef.current !== null) {
-      window.clearTimeout(tapPulseTimerRef.current);
-    }
-    tapPulseTimerRef.current = window.setTimeout(() => setTapPulse(false), 180);
-  };
   const battle = state.battle;
   const party = getPartyPokemon(state);
   const activeSlot = Math.min(battle?.activeSlot ?? 0, Math.max(0, party.length - 1));
@@ -342,11 +316,6 @@ export function AdventureTab({
       : 0;
   const zygCells = state.zygardeCells ?? 0;
   const sptSouls = state.spiritombSouls ?? 0;
-  const activeAssist = state.celebrities?.activeAssist;
-  const activeAssistCeleb =
-    activeAssist && activeAssist.remainingBattles > 0
-      ? CELEBRITY_MAP[activeAssist.celebrityId]
-      : undefined;
 
   const evCleared = LEGENDARY_RAIDS.filter((r) => (state.raidTierCleared?.[r.id] ?? -1) >= 5).length;
   const todayKey = getTodayDateKey();
@@ -765,11 +734,6 @@ export function AdventureTab({
                 🟣 保底 {raidGauge}/{RAID_MASTER_GAUGE_MAX}
               </span>
             )}
-            {activeAssist && activeAssist.remainingBattles > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-rose-500/22 border border-rose-300/60 text-rose-100 text-[9px] font-black shrink-0 tabular-nums">
-                {`⚔️ ${activeAssistCeleb?.name ?? '名人'}助战(剩${activeAssist.remainingBattles}场)`}
-              </span>
-            )}
           </div>
           {berryLabel && (
             <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold shrink-0">
@@ -905,24 +869,9 @@ export function AdventureTab({
             </div>
           )}
 
-        {/* Enemy Row (Top Right) - Tappable for Active Tap Assist */}
+        {/* Enemy Row (Top Right) */}
         {enemy && (
-          <div
-            role={onTapBattleAssist && !battle?.capturePhase ? 'button' : undefined}
-            tabIndex={onTapBattleAssist && !battle?.capturePhase ? 0 : undefined}
-            onClick={handleTapAssist}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleTapAssist();
-              }
-            }}
-            className={`mt-2.5 flex items-center justify-between gap-2 rounded-xl transition select-none ${
-              onTapBattleAssist && !battle?.capturePhase
-                ? 'cursor-pointer active:scale-[0.99]'
-                : ''
-            } ${tapPulse ? 'ring-1 ring-amber-300/70 bg-amber-400/10' : ''}`}
-          >
+          <div className="mt-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1 bg-black/40 border border-white/10 rounded-xl p-2">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1 min-w-0">
@@ -1093,19 +1042,6 @@ export function AdventureTab({
               />
               {battle.lastEffectText}
             </span>
-          )}
-          {onTapBattleAssist && enemy && !battle?.capturePhase && (
-            <button
-              type="button"
-              onClick={handleTapAssist}
-              className={`px-2 py-0.5 rounded-full border text-[9px] font-bold transition active:scale-95 ${
-                tapPulse
-                  ? 'bg-amber-400/30 border-amber-300 text-amber-100'
-                  : 'bg-sky-500/15 border-sky-300/35 text-sky-200/90'
-              }`}
-            >
-              👆 轻触应援合击
-            </button>
           )}
         </div>
 
