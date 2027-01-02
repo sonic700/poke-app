@@ -3653,4 +3653,99 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     );
     expect(zeroReport.optimalPartyUids.every((uid) => uid.startsWith('w35_'))).toBe(true);
   });
+
+  it('recommends who to level up or gem-rank up when unable to beat Giovanni, and stacks shiny +10% on top of Shiny Dex aura', () => {
+    const base = createInitialGameState(1000);
+    const defeatedBeforeGiovanni = [
+      'kanto_g1',
+      'kanto_g2',
+      'kanto_g3',
+      'kanto_g4',
+      'kanto_g5',
+      'kanto_g6',
+      'kanto_g7',
+    ];
+    const makeMon = (uid: string, speciesId: number, level: number, gemRank = 0, shiny = false) => ({
+      uid,
+      speciesId,
+      level,
+      exp: 0,
+      shiny,
+      stars: 1,
+      gemRank,
+      megaId: null,
+      formId: null,
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      ivs: [24, 24, 24, 24, 24, 24] as [number, number, number, number, number, number],
+    });
+
+    // 1. Under-cap scenario: Ground-weak Lv.70 gemRank 0 teammates + 1 Lv.40 slot, Lv.44 Blastoise & Lv.45 Venusaur (gemRank 3) in box vs kanto_g8 (cap 70)
+    const weakParty = [
+      makeMon('wp_1', 26, 70, 0),  // Raichu
+      makeMon('wp_2', 59, 70, 0),  // Arcanine
+      makeMon('wp_3', 82, 70, 0),  // Magneton
+      makeMon('wp_4', 135, 70, 0), // Jolteon
+      makeMon('wp_5', 126, 70, 0), // Magmar
+      makeMon('wp_6', 25, 40, 0),  // Weak Pikachu slot
+    ];
+    const boxCounters = [
+      makeMon('bc_blastoise', 9, 44, 3),
+      makeMon('bc_venusaur', 3, 45, 3),
+    ];
+    const underCapState = {
+      ...base,
+      defeatedGymIds: defeatedBeforeGiovanni,
+      collection: [...weakParty, ...boxCounters],
+      partyUids: weakParty.map((m) => m.uid),
+      pinnedPartyUids: [],
+    };
+    const giovanniTarget = listAdvisorTargets(underCapState).find((t) => t.id === 'gym:kanto_g8')!;
+    const underCapRecs = buildTrainingRecommendations(underCapState, giovanniTarget);
+    expect(underCapRecs.trainTop.length).toBeGreaterThan(0);
+    expect(underCapRecs.trainTop[0].actionKind).toBe('level');
+    expect(underCapRecs.trainTop[0].targetLevel).toBe(70);
+    expect(
+      underCapRecs.trainTop.some((r) => r.uid === 'bc_blastoise' || r.uid === 'bc_venusaur')
+    ).toBe(true);
+    expect(underCapRecs.trainTop[0].projectedWinRatePct).toBeGreaterThan(
+      underCapRecs.trainTop[0].currentWinRatePct
+    );
+
+    // Passing referencePartyUids evaluates against the sandbox party
+    const altRefRecs = buildTrainingRecommendations(underCapState, giovanniTarget, {
+      referencePartyUids: ['wp_1', 'wp_2', 'wp_3', 'wp_4', 'wp_5', 'bc_blastoise'],
+    });
+    expect(altRefRecs.trainTop.length).toBeGreaterThan(0);
+
+    // 2. Already-at-cap scenario: all mons at Lv.70 gemRank 0 with < 80% win rate -> recommends gem_rank!
+    const atCapWeakParty = [
+      makeMon('cap_1', 61, 70, 0), // Poliwhirl
+      makeMon('cap_2', 2, 70, 0), // Ivysaur
+      makeMon('cap_3', 8, 70, 0), // Wartortle
+      makeMon('cap_4', 44, 70, 0), // Gloom
+      makeMon('cap_5', 70, 70, 0), // Weepinbell
+      makeMon('cap_6', 54, 70, 0), // Psyduck
+    ];
+    const atCapState = {
+      ...base,
+      defeatedGymIds: defeatedBeforeGiovanni,
+      collection: atCapWeakParty,
+      partyUids: atCapWeakParty.map((m) => m.uid),
+      pinnedPartyUids: [],
+    };
+    const atCapRecs = buildTrainingRecommendations(atCapState, giovanniTarget);
+    expect(atCapRecs.trainTop.length).toBeGreaterThan(0);
+    expect(atCapRecs.trainTop.some((r) => r.actionKind === 'gem_rank' && (r.targetGemRank ?? 0) > (r.currentGemRank ?? 0))).toBe(true);
+
+    // 3. Shiny individual +10% MUST stack multiplicatively on top of Shiny Dex aura (e.g. 1.14)
+    const normalMon = makeMon('st_n', 9, 70, 2, false);
+    const shinyMon = makeMon('st_s', 9, 70, 2, true);
+    const normalSt = computePokemonStats(normalMon, 0, 1.14);
+    const shinySt = computePokemonStats(shinyMon, 0, 1.14);
+    expect(shinySt.power).toBeGreaterThan(normalSt.power * 1.08);
+    expect(shinySt.power).toBeLessThan(normalSt.power * 1.13);
+  });
 });

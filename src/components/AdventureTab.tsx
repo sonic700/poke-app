@@ -1,6 +1,10 @@
 import { Award, BookOpen, Check, FastForward, Gift, Globe, MapPin, Shield, Sparkles, Swords, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { listAdvisorTargets, simulateMatchupWinRate } from '../engine/advisor';
+import {
+  buildTrainingRecommendations,
+  listAdvisorTargets,
+  simulateMatchupWinRate,
+} from '../engine/advisor';
 import { getPokemonAbility, STATUS_META } from '../data/abilities';
 import { CELEBRITIES, CELEBRITY_MAP } from '../data/celebrities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
@@ -50,6 +54,7 @@ interface AdventureTabProps {
   claimableMissionsCount?: number;
   onOpenMissions?: () => void;
   onOpenAdvisor?: () => void;
+  onOpenAdvisorTrain?: () => void;
   onOpenPlanner?: () => void;
   onClaimLeagueShinyEgg?: (regionId: RegionId) => void;
   onStartRoaming?: () => void;
@@ -104,6 +109,7 @@ export function AdventureTab({
   claimableMissionsCount = 0,
   onOpenMissions,
   onOpenAdvisor,
+  onOpenAdvisorTrain,
   onOpenPlanner,
   onClaimLeagueShinyEgg,
   onStartRoaming,
@@ -203,17 +209,42 @@ export function AdventureTab({
     : '';
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
-  const nextGymWinRate = useMemo<number | null>(() => {
+  const nextGymSimMemo = useMemo<{ winRate: number; coachText: string | null } | null>(() => {
     if (!nextGymSimKey) return null;
     const curState = latestStateRef.current;
     const curGym = getNextUndefeatedGym(curState);
     if (!curGym) return null;
     const curParty = getPartyPokemon(curState);
-    if (curParty.length === 0) return 0;
+    if (curParty.length === 0) return { winRate: 0, coachText: '当前队伍为空，先编入宝可梦再挑战' };
     const target = listAdvisorTargets(curState).find((t) => t.id === `gym:${curGym.id}`);
     if (!target) return null;
-    return simulateMatchupWinRate(curState, curParty, target, 12).winRatePct;
+    const winRate = simulateMatchupWinRate(curState, curParty, target, 12).winRatePct;
+    if (winRate >= 80) return { winRate, coachText: null };
+
+    const recs = buildTrainingRecommendations(curState, target);
+    if (recs.trainTop.length > 0) {
+      const top = recs.trainTop.slice(0, 2).map((r) => {
+        const name = POKEDEX[r.projectedSpeciesId]?.name ?? POKEDEX[r.speciesId]?.name ?? `#${r.speciesId}`;
+        const act =
+          r.actionKind === 'gem_rank'
+            ? `R${r.currentGemRank ?? 0}→R${r.targetGemRank ?? 1}`
+            : `Lv.${r.currentLevel}→${r.targetLevel}`;
+        const gain = r.projectedWinRatePct > winRate ? `, →${r.projectedWinRatePct}%` : '';
+        return `${name}(${act}${gain})`;
+      });
+      return { winRate, coachText: `优先练：${top.join(' · ')}` };
+    }
+    if (recs.catchTop.length > 0) {
+      const c = recs.catchTop[0];
+      return {
+        winRate,
+        coachText: `推荐去「${c.routeName}」抓 ${POKEDEX[c.speciesId]?.name ?? c.speciesId} 克制`,
+      };
+    }
+    return { winRate, coachText: null };
   }, [nextGymSimKey]);
+  const nextGymWinRate = nextGymSimMemo?.winRate ?? null;
+  const nextGymCoachText = nextGymSimMemo?.coachText ?? null;
   const berryLabel = getActiveBerryLabel(state);
   const moon = getMoonPhaseState();
   const shinyPct = (computeShinyChance(state, state.activeRegionId) * moon.shinyMult * 100).toFixed(2);
@@ -1354,6 +1385,21 @@ export function AdventureTab({
               </button>
             </div>
           </div>
+
+          {nextGymWinRate !== null && nextGymWinRate < 80 && (
+            <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between gap-2">
+              <span className="text-[9.5px] font-bold text-amber-100/90 truncate">
+                {`💡 ${nextGymCoachText ?? '胜率偏低，查看推荐培养方案'}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => (onOpenAdvisorTrain ? onOpenAdvisorTrain() : onOpenAdvisor?.())}
+                className="px-2 py-0.5 rounded-lg bg-emerald-500/22 border border-emerald-400/50 text-[9.5px] font-black text-emerald-100 shrink-0 whitespace-nowrap active:scale-95"
+              >
+                该练谁 →
+              </button>
+            </div>
+          )}
         </section>
       )}
 

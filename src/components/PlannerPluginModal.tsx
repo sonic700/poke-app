@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import { POKEDEX } from '../data/pokedex';
 import { TYPE_META } from '../data/types';
 import {
+  buildTrainedTeamPlans,
+  buildTrainingRecommendations,
   findOptimalPartyForTarget,
   findOptimalRoadParty,
   listAdvisorTargets,
@@ -31,6 +33,8 @@ interface PlannerPluginModalProps {
   onStartExpedition?: (routeId: string, partyUids: string[]) => void;
   onGoShop?: () => void;
   onGoBestExpRoute?: () => void;
+  onFocusTrain?: (uid: string) => void;
+  onTravelRoute?: (routeId: string) => void;
 }
 
 type PlannerTab = 'sim' | 'road' | 'depth' | 'level';
@@ -43,6 +47,8 @@ export function PlannerPluginModal({
   onStartExpedition,
   onGoShop,
   onGoBestExpRoute,
+  onFocusTrain,
+  onTravelRoute,
 }: PlannerPluginModalProps) {
   const [tab, setTab] = useState<PlannerTab>('sim');
   const [roadMode, setRoadMode] = useState<'league' | 'candy_run'>('league');
@@ -102,6 +108,24 @@ export function PlannerPluginModal({
     const win = simulateMatchupWinRate(simState, validMons, activeTarget, 40);
     return { kind: 'match' as const, win };
   }, [simState, sandboxUids, isWorldBossTarget, selectedTargetId, activeTarget]);
+
+  const lowWinAdvice = useMemo(() => {
+    if (
+      tab !== 'sim' ||
+      isWorldBossTarget ||
+      !activeTarget ||
+      !simResult ||
+      simResult.kind !== 'match' ||
+      simResult.win.winRatePct >= 80
+    ) {
+      return null;
+    }
+    const recs = buildTrainingRecommendations(state, activeTarget, {
+      referencePartyUids: sandboxUids,
+    });
+    const topPlan = buildTrainedTeamPlans(state, activeTarget, 'cap')[0] ?? null;
+    return { recs, topPlan };
+  }, [tab, isWorldBossTarget, activeTarget, simResult, state, sandboxUids]);
 
   const handleAutoOptimal = () => {
     if (isWorldBossTarget) {
@@ -822,6 +846,165 @@ export function PlannerPluginModal({
                     <Check className="w-3.5 h-3.5" />
                     应用到出战队伍
                   </button>
+                </section>
+              )}
+
+              {/* Inline Low-Win Guidance */}
+              {lowWinAdvice && (
+                <section className="rounded-2xl p-2.5 border border-amber-400/40 bg-amber-950/25 flex flex-col gap-2">
+                  <div className="text-[11px] font-black text-amber-200 flex items-center justify-between gap-2">
+                    <span>📈 打不过？推荐优先培养 / 抓取</span>
+                    <span className="text-[9px] font-bold text-amber-300/80 shrink-0">
+                      练满后再试
+                    </span>
+                  </div>
+
+                  {lowWinAdvice.recs.trainTop.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {lowWinAdvice.recs.trainTop.map((rec) => {
+                        const mon = byUid.get(rec.uid);
+                        const baseName = POKEDEX[rec.speciesId]?.name ?? `#${rec.speciesId}`;
+                        const evoName =
+                          rec.projectedSpeciesId !== rec.speciesId
+                            ? POKEDEX[rec.projectedSpeciesId]?.name
+                            : null;
+                        const isGem = rec.actionKind === 'gem_rank';
+                        const chip = isGem
+                          ? `💎 R${rec.currentGemRank ?? 0}→R${rec.targetGemRank ?? 1}`
+                          : `Lv.${rec.currentLevel}→${rec.targetLevel}`;
+                        return (
+                          <div
+                            key={`low-train-${rec.uid}`}
+                            className="rounded-xl border border-white/10 bg-black/40 p-2 flex items-center gap-2"
+                          >
+                            <PokemonSprite
+                              speciesId={rec.projectedSpeciesId}
+                              megaId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.megaId : undefined}
+                              formId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.formId : undefined}
+                              shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
+                              size={36}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span className="text-[10.5px] font-black text-white truncate">
+                                  {baseName}
+                                  {evoName ? `→${evoName}` : ''}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-[0.5px] rounded border text-[8.5px] font-black tabular-nums ${
+                                    isGem
+                                      ? 'bg-purple-500/25 border-purple-400/50 text-purple-200'
+                                      : 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                                  }`}
+                                >
+                                  {chip}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[9.5px] text-slate-300 tabular-nums flex items-center gap-1 flex-wrap">
+                                <span>
+                                  胜率 {rec.currentWinRatePct}% →{' '}
+                                  <strong className="text-emerald-300">
+                                    {rec.projectedWinRatePct}%
+                                  </strong>
+                                </span>
+                                {rec.winRateGain > 0 && (
+                                  <span className="px-1 rounded bg-emerald-500/22 text-emerald-200 text-[8.5px] font-black">
+                                    +{rec.winRateGain}%
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {onFocusTrain && (
+                              <button
+                                type="button"
+                                onClick={() => onFocusTrain(rec.uid)}
+                                className="px-2 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[9.5px] font-black text-amber-200 shrink-0 active:scale-95"
+                              >
+                                ⭐ 设为搭档
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {lowWinAdvice.topPlan && (
+                    <div className="rounded-xl border border-emerald-400/35 bg-slate-950/60 p-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[10.5px] font-black text-emerald-200 truncate">
+                            {lowWinAdvice.topPlan.title}
+                          </div>
+                          <div className="text-[9.5px] text-slate-300 tabular-nums">
+                            {`当前 ${lowWinAdvice.topPlan.currentWinRatePct}% → 练满 ${lowWinAdvice.topPlan.trainedWinRatePct}%（需升 ${lowWinAdvice.topPlan.totalLevelsToTrain} 级）`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSandboxUids(lowWinAdvice.topPlan!.partyUids)}
+                          className="px-2 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/55 text-[9.5px] font-black text-emerald-100 shrink-0 active:scale-95"
+                        >
+                          载入沙盒
+                        </button>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-6 gap-1">
+                        {lowWinAdvice.topPlan.members.slice(0, 6).map((m) => {
+                          const mon = byUid.get(m.uid);
+                          return (
+                            <div
+                              key={`lp-${m.uid}`}
+                              className="rounded-lg bg-black/45 border border-white/10 p-0.5 flex flex-col items-center"
+                            >
+                              <PokemonSprite
+                                speciesId={m.projectedSpeciesId}
+                                megaId={mon?.megaId}
+                                formId={mon?.formId}
+                                shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
+                                size={28}
+                              />
+                              <span className="text-[7.5px] font-bold text-amber-200 tabular-nums leading-none">
+                                {m.levelsNeeded === 0 ? '满级' : `${m.currentLevel}→${m.targetLevel}`}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {lowWinAdvice.recs.catchTop.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {lowWinAdvice.recs.catchTop.map((c) => (
+                        <div
+                          key={`low-catch-${c.speciesId}`}
+                          className="rounded-xl border border-sky-400/25 bg-black/35 p-2 flex items-center gap-2"
+                        >
+                          <PokemonSprite speciesId={c.speciesId} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[10.5px] font-black text-sky-200 truncate">
+                              {`抓 ${POKEDEX[c.speciesId]?.name ?? c.speciesId}（${c.bestEffMult >= 4 ? '4×' : '2×'}克制）`}
+                            </div>
+                            <div className="text-[9.5px] text-slate-400 truncate">
+                              {`${c.regionName} · ${c.routeName}`}
+                            </div>
+                          </div>
+                          {onTravelRoute && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onTravelRoute(c.routeId);
+                                onClose();
+                              }}
+                              className="px-2 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/55 text-[9.5px] font-black text-sky-100 shrink-0 active:scale-95"
+                            >
+                              🗺 去抓
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
             </>

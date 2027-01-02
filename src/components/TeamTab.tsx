@@ -697,11 +697,6 @@ export function TeamTab({
                     ✨ 闪光全属性+10%{selectedMon.useNormalVisual ? ' · 通常外观' : ''}
                   </span>
                 )}
-                {selectedMon.pokerus && (
-                  <span className="px-1.5 py-[0.5px] rounded bg-fuchsia-500/25 border border-fuchsia-400/45 text-fuchsia-200 text-[8.5px] font-bold">
-                    🦠 病毒(EXP+50%/攻防+6%)
-                  </span>
-                )}
                 {(selectedSp.isLegendary || selectedSp.isMythical) && (
                   <span className="px-1.5 py-[0.5px] rounded bg-purple-500/25 text-purple-200 text-[8.5px] font-bold">
                     👑 传说

@@ -197,6 +197,7 @@ export default function App() {
   const [teamBoxFilter, setTeamBoxFilter] = useState<BoxFilter>('all');
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [advisorInitialTab, setAdvisorInitialTab] = useState<'party' | 'train' | 'radar'>('party');
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [trainerCardOpen, setTrainerCardOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -897,7 +898,14 @@ export default function App() {
               state={state}
               claimableMissionsCount={claimableMissionsCount}
               onOpenMissions={() => setMissionsOpen(true)}
-              onOpenAdvisor={() => setAdvisorOpen(true)}
+              onOpenAdvisor={() => {
+                setAdvisorInitialTab('party');
+                setAdvisorOpen(true);
+              }}
+              onOpenAdvisorTrain={() => {
+                setAdvisorInitialTab('train');
+                setAdvisorOpen(true);
+              }}
               onOpenPlanner={() => setPlannerOpen(true)}
               onClaimLeagueShinyEgg={(regionId) => {
                 const res = claimLeagueShinyEgg(stateRef.current, regionId);
@@ -1056,7 +1064,10 @@ export default function App() {
               onSavePreset={(slotIndex) => setState((prev) => saveTeamPreset(prev, slotIndex))}
               onApplyPreset={(slotIndex) => setState((prev) => applyTeamPreset(prev, slotIndex))}
               onDeletePreset={(slotIndex) => setState((prev) => deleteTeamPreset(prev, slotIndex))}
-              onOpenAdvisor={() => setAdvisorOpen(true)}
+              onOpenAdvisor={() => {
+                setAdvisorInitialTab('party');
+                setAdvisorOpen(true);
+              }}
               onOpenRaids={openRaidsWithTarget}
               onToggleLock={(uid) => setState((prev) => togglePokemonLock(prev, uid))}
               onToggleShinyVisual={(uid) => setState((prev) => toggleShinyVisual(prev, uid))}
@@ -1410,6 +1421,7 @@ export default function App() {
         {advisorOpen && (
           <TacticalAdvisorModal
             state={state}
+            initialTab={advisorInitialTab}
             onClose={() => setAdvisorOpen(false)}
             onApplyOptimalParty={(uids) => setState((prev) => applyOptimalParty(prev, uids))}
             onFocusTrain={(uid) => setState((prev) => focusTrainPokemon(prev, uid))}
@@ -1459,6 +1471,15 @@ export default function App() {
                 setActiveTab('adventure');
                 showFloatingToast(`🗺 已前往经验最高路线：${best.name} (Lv.${best.minLevel}~${best.maxLevel})`);
               }
+              setPlannerOpen(false);
+            }}
+            onFocusTrain={(uid) => {
+              setState((prev) => focusTrainPokemon(prev, uid));
+              showFloatingToast('⭐ 已设为重点培养搭档');
+            }}
+            onTravelRoute={(rid) => {
+              setState((prev) => travelToRoute(prev, rid));
+              setActiveTab('adventure');
               setPlannerOpen(false);
             }}
           />

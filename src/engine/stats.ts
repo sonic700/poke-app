@@ -251,8 +251,13 @@ export function computePokemonStats(
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(p.level)));
   const rank = Math.max(0, Math.min(5, Math.floor(p.gemRank ?? 0)));
   const rankMult = Math.pow(1.15, rank);
-  const shinyBonus = Math.max(p.shiny ? 0.1 : 0, Math.max(0, shinyDexMult - 1));
-  const T = (1 + shinyBonus) * (1 + Math.max(0, Math.min(0.2, arceusBonusPct))) * rankMult;
+  const shinyIndividualMult = p.shiny ? 1.1 : 1.0;
+  const shinyAuraMult = Math.max(1, shinyDexMult);
+  const T =
+    shinyIndividualMult *
+    shinyAuraMult *
+    (1 + Math.max(0, Math.min(0.2, arceusBonusPct))) *
+    rankMult;
 
   const hpBase = Math.floor((Math.floor((2 * base[0] * lv) / 100) + lv + 10) * T);
   const tt = Math.min(2.5, 1 + 1.5 * (lv / 100));

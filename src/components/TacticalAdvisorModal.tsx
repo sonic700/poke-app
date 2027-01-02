@@ -52,6 +52,7 @@ export interface TacticalAdvisorModalProps {
   onTravelRoute: (routeId: string) => void;
   onToggleFarmLoopGym?: (gymId: string | null) => void;
   onChallengeTarget: (target: AdvisorTarget) => void;
+  initialTab?: AdvisorTab;
 }
 
 type AdvisorTab = 'party' | 'train' | 'radar';
@@ -187,8 +188,9 @@ export function TacticalAdvisorModal({
   onTravelRoute,
   onToggleFarmLoopGym,
   onChallengeTarget,
+  initialTab,
 }: TacticalAdvisorModalProps) {
-  const [activeTab, setActiveTab] = useState<AdvisorTab>('party');
+  const [activeTab, setActiveTab] = useState<AdvisorTab>(initialTab ?? 'party');
   const [targetSheetOpen, setTargetSheetOpen] = useState(false);
 
   const targets = useMemo(() => listAdvisorTargets(state), [state]);
@@ -230,6 +232,21 @@ export function TacticalAdvisorModal({
     if (activeTab !== 'party' || !effectiveTarget) return null;
     return findOptimalPartyForTarget(state, effectiveTarget);
   }, [activeTab, state, effectiveTarget]);
+
+  const quickTrainRecs: {
+    trainTop: TrainRecommendation[];
+    catchTop: CatchRecommendation[];
+  } | null = useMemo(() => {
+    if (
+      activeTab !== 'party' ||
+      !effectiveTarget ||
+      !optimalReport ||
+      optimalReport.optimalSim.winRatePct >= 80
+    ) {
+      return null;
+    }
+    return buildTrainingRecommendations(state, effectiveTarget);
+  }, [activeTab, effectiveTarget, optimalReport, state]);
 
   const trainingRecs: {
     trainTop: TrainRecommendation[];
@@ -818,6 +835,98 @@ export function TacticalAdvisorModal({
                       </ul>
                     )}
                   </div>
+
+                  {/* Quick "Who to train" guidance directly on Tab 1 when win rate < 80% */}
+                  {quickTrainRecs &&
+                    (quickTrainRecs.trainTop.length > 0 || quickTrainRecs.catchTop.length > 0) && (
+                      <div className="rounded-2xl border border-emerald-400/35 bg-emerald-950/25 p-2.5 flex flex-col gap-2">
+                        <div className="text-[10.5px] font-black text-emerald-200 flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>📈 打不过？优先练这几只</span>
+                        </div>
+
+                        {quickTrainRecs.trainTop.map((rec) => {
+                          const mon = monByUid.get(rec.uid);
+                          const isGem = rec.actionKind === 'gem_rank';
+                          const chip = isGem
+                            ? `💎 R${rec.currentGemRank ?? 0}→R${rec.targetGemRank ?? 1}`
+                            : `Lv.${rec.currentLevel}→${rec.targetLevel}`;
+                          return (
+                            <div
+                              key={`qt-${rec.uid}`}
+                              className="rounded-xl border border-white/10 bg-black/40 p-2 flex items-center gap-2"
+                            >
+                              <PokemonSprite
+                                speciesId={rec.projectedSpeciesId}
+                                megaId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.megaId : undefined}
+                                formId={mon && rec.projectedSpeciesId === mon.speciesId ? mon.formId : undefined}
+                                shiny={Boolean(mon?.shiny && !mon?.useNormalVisual)}
+                                size={36}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className="text-[10.5px] font-black text-white truncate">
+                                    {getMonDisplayName(mon, rec.projectedSpeciesId)}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-[0.5px] rounded border text-[8.5px] font-black tabular-nums ${
+                                      isGem
+                                        ? 'bg-purple-500/25 border-purple-400/50 text-purple-200'
+                                        : 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                                    }`}
+                                  >
+                                    {chip}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[9.5px] text-slate-300 tabular-nums">
+                                  {`胜率 ${rec.currentWinRatePct}% → ${rec.projectedWinRatePct}%`}
+                                  {rec.winRateGain > 0 ? ` (+${rec.winRateGain}%)` : ''}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onFocusTrain(rec.uid)}
+                                className="px-2 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/55 text-[9.5px] font-black text-amber-200 shrink-0 active:scale-95"
+                              >
+                                ⭐ 练它
+                              </button>
+                            </div>
+                          );
+                        })}
+
+                        {quickTrainRecs.catchTop[0] && (
+                          <div className="rounded-xl border border-sky-400/25 bg-black/35 p-2 flex items-center gap-2">
+                            <PokemonSprite speciesId={quickTrainRecs.catchTop[0].speciesId} size={32} />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[10.5px] font-black text-sky-200 truncate">
+                                {`去抓 ${POKEDEX[quickTrainRecs.catchTop[0].speciesId]?.name ?? quickTrainRecs.catchTop[0].speciesId}（${quickTrainRecs.catchTop[0].bestEffMult >= 4 ? '4×' : '2×'}克制）`}
+                              </div>
+                              <div className="text-[9.5px] text-slate-400 truncate">
+                                {`${quickTrainRecs.catchTop[0].regionName} · ${quickTrainRecs.catchTop[0].routeName}`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onTravelRoute(quickTrainRecs.catchTop[0].routeId);
+                                onClose();
+                              }}
+                              className="px-2 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/55 text-[9.5px] font-black text-sky-100 shrink-0 active:scale-95"
+                            >
+                              🗺 去抓
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('train')}
+                          className="w-full py-2 rounded-xl bg-emerald-500/25 border border-emerald-400/55 text-[10.5px] font-black text-emerald-100 active:scale-[0.98]"
+                        >
+                          查看完整养成队伍方案（含练满胜率） →
+                        </button>
+                      </div>
+                    )}
                 </>
               )}
             </>
@@ -1047,9 +1156,15 @@ export function TacticalAdvisorModal({
                                   </div>
 
                                   <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold tabular-nums flex-wrap">
-                                    <span className="text-sky-300">
-                                      Lv.{rec.currentLevel} → Lv.{rec.targetLevel}
-                                    </span>
+                                    {rec.actionKind === 'gem_rank' ? (
+                                      <span className="px-1.5 py-[0.5px] rounded bg-purple-500/25 border border-purple-400/50 text-purple-200 text-[9px] font-black">
+                                        {`💎 宝石升阶 R${rec.currentGemRank ?? 0} → R${rec.targetGemRank ?? 1}`}
+                                      </span>
+                                    ) : (
+                                      <span className="text-sky-300">
+                                        Lv.{rec.currentLevel} → Lv.{rec.targetLevel}
+                                      </span>
+                                    )}
                                     <span className="text-slate-500">|</span>
                                     <span className="text-slate-200">
                                       胜率 {rec.currentWinRatePct}% →{' '}
@@ -1083,18 +1198,24 @@ export function TacticalAdvisorModal({
                                   <span>{isFocused ? '已入队设搭档' : '入队设搭档'}</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  disabled={cannotFeed}
-                                  onClick={() => onFeedRareCandy(rec.uid)}
-                                  className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
-                                    cannotFeed
-                                      ? 'bg-white/5 border border-white/10 text-slate-500 cursor-not-allowed'
-                                      : 'bg-gradient-to-r from-fuchsia-500/80 to-pink-500/80 border border-fuchsia-300/40 text-white active:scale-95'
-                                  }`}
-                                >
-                                  <span>🍬 喂糖+1级</span>
-                                </button>
+                                {rec.actionKind === 'gem_rank' ? (
+                                  <div className="py-1.5 px-2 rounded-lg text-[9.5px] font-black flex items-center justify-center bg-purple-500/18 border border-purple-400/35 text-purple-200 text-center">
+                                    前往队伍 → 宝石升阶
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={cannotFeed}
+                                    onClick={() => onFeedRareCandy(rec.uid)}
+                                    className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 transition ${
+                                      cannotFeed
+                                        ? 'bg-white/5 border border-white/10 text-slate-500 cursor-not-allowed'
+                                        : 'bg-gradient-to-r from-fuchsia-500/80 to-pink-500/80 border border-fuchsia-300/40 text-white active:scale-95'
+                                    }`}
+                                  >
+                                    <span>🍬 喂糖+1级</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );

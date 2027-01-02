@@ -10,7 +10,6 @@ import { getCelebrityBonuses, grantPassiveShowcaseAffinity } from './celebrities
 import { advanceDaycareProgress, getDaycareHelperBonuses, tickDaycareCandies } from './daycare';
 import { completeEliteChallenge, getEliteBonuses } from './eliteTiers';
 import { awardBattleEvs, mergeIvs, rollIvs, rollNature } from './genetics';
-import { rollAndSpreadPokerus } from './heldItems';
 import { ensureTodayDailyProgress, getRaidDailyBonuses } from './missions';
 import { getMoonPhaseState } from './moonCycle';
 import { SHINY_RAID_POOL } from './shinyRaids';
@@ -1902,7 +1901,6 @@ export function stepGameState(
     state.telemetry = winTelemetry;
     state = advanceDaycareProgress(state, 1, rng, now);
     state = awardBattleEvs(state, activeEnemy.speciesId);
-    state = rollAndSpreadPokerus(state, rng, now);
     state = consumeCelebrityAssist(state);
     const helperBonuses = getDaycareHelperBonuses(state);
     const hardcoreCoinMult = state.hardcoreRegionLock ? 1.3 : 1.0;

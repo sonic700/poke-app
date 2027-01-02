@@ -88,6 +88,9 @@ export interface TrainRecommendation {
   projectedWinRatePct: number;
   winRateGain: number;
   reason: string;
+  actionKind?: 'level' | 'gem_rank';
+  currentGemRank?: number;
+  targetGemRank?: number;
 }
 
 export interface CatchRecommendation {
@@ -160,6 +163,15 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function getDaycareExcludedSet(state: GameState): Set<string> {
+  const out = new Set<string>(state.daycare?.slotUids ?? []);
+  if (state.daycare?.dittoUid) out.add(state.daycare.dittoUid);
+  for (const uid of state.daycare?.helperUids ?? []) {
+    out.add(uid);
+  }
+  return out;
 }
 
 function getActivePartyMons(state: GameState): OwnedPokemon[] {
@@ -973,11 +985,7 @@ export function findOptimalPartyForTarget(
   const regionLockActive = Boolean(
     state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')
   );
-  const daycareSet = new Set<string>(state.daycare?.slotUids ?? []);
-  if (state.daycare?.dittoUid) daycareSet.add(state.daycare.dittoUid);
-  for (const uid of state.daycare?.helperUids ?? []) {
-    daycareSet.add(uid);
-  }
+  const daycareSet = getDaycareExcludedSet(state);
   const pinnedUids = (state.pinnedPartyUids ?? []).filter(
     (id) => state.partyUids.includes(id) && !daycareSet.has(id)
   );
@@ -1288,59 +1296,44 @@ export function findOptimalPartyForTarget(
 
 export function buildTrainingRecommendations(
   state: GameState,
-  target: AdvisorTarget
+  target: AdvisorTarget,
+  options?: { referencePartyUids?: string[] }
 ): { trainTop: TrainRecommendation[]; catchTop: CatchRecommendation[] } {
   const levelCap = getCurrentLevelCap(state);
-  const currentParty = getActivePartyMons(state);
-  const currentPartyUids = new Set(currentParty.map((p) => p.uid));
+  const fullByUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const refParty: OwnedPokemon[] = options?.referencePartyUids?.length
+    ? options.referencePartyUids
+        .map((uid) => fullByUid.get(uid))
+        .filter((m): m is OwnedPokemon => Boolean(m))
+        .slice(0, MAX_PARTY_SIZE)
+    : [];
+  const baseParty = refParty.length > 0 ? refParty : getActivePartyMons(state);
+  const basePartyUids = new Set(baseParty.map((p) => p.uid));
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
+  const regionLockActive = Boolean(
+    state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')
+  );
 
-  const baseSim = simulateMatchupWinRate(state, currentParty, target, DEFAULT_SIM_RUNS);
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const baseSim = simulateMatchupWinRate(state, baseParty, target, DEFAULT_SIM_RUNS);
+  const baseDealtPct = baseSim.avgEnemyHpDealtPct ?? 0;
+  const daycareSet = getDaycareExcludedSet(state);
   const pinnedSet = new Set(
     (state.pinnedPartyUids ?? []).filter(
       (id) => state.partyUids.includes(id) && !daycareSet.has(id)
     )
   );
 
-  const candidates = state.collection
-    .filter((p) => p.level < levelCap && !daycareSet.has(p.uid))
-    .map((p) => {
-      const projectedSpeciesId = projectSpeciesAtLevel(p.speciesId, levelCap);
-      const projTypes: PokemonType[] =
-        p.megaId && MEGA_FORMS[p.megaId]
-          ? MEGA_FORMS[p.megaId].types
-          : p.formId && SPECIAL_FORMS[p.formId]
-            ? SPECIAL_FORMS[p.formId].types
-            : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[p.speciesId]?.types ?? ['normal']);
-      const bestEffMult = bestEffAgainstEnemies(projTypes, target.enemies);
-      const projBst = POKEDEX[projectedSpeciesId]?.bst ?? 0;
-      return { p, projectedSpeciesId, bestEffMult, projBst };
-    });
+  const isEligibleMon = (p: OwnedPokemon): boolean =>
+    !daycareSet.has(p.uid) &&
+    (!regionLockActive || pinnedSet.has(p.uid) || isSpeciesAllowedByRegionLock(state, p.speciesId));
 
-  candidates.sort((a, b) => {
-    const aCounter = a.bestEffMult >= 2 ? 1 : 0;
-    const bCounter = b.bestEffMult >= 2 ? 1 : 0;
-    if (aCounter !== bCounter) return bCounter - aCounter;
-    if (a.bestEffMult !== b.bestEffMult) return b.bestEffMult - a.bestEffMult;
-    if (a.projBst !== b.projBst) return b.projBst - a.projBst;
-    return b.p.level - a.p.level;
-  });
-
-  const trainScored: TrainRecommendation[] = [];
-  for (const cand of candidates.slice(0, 10)) {
-    const projectedMon: OwnedPokemon = {
-      ...cand.p,
-      level: levelCap,
-      speciesId: cand.projectedSpeciesId,
-    };
-
+  const simulateReplacingWith = (projectedMon: OwnedPokemon): SimulationResult | null => {
     let testParty: OwnedPokemon[];
-    if (currentPartyUids.has(cand.p.uid)) {
-      testParty = currentParty.map((m) => (m.uid === cand.p.uid ? projectedMon : m));
+    if (basePartyUids.has(projectedMon.uid)) {
+      testParty = baseParty.map((m) => (m.uid === projectedMon.uid ? projectedMon : m));
     } else {
-      testParty = [...currentParty];
+      testParty = [...baseParty];
       const existingMegaIdx = projectedMon.megaId
         ? testParty.findIndex((m) => Boolean(m.megaId))
         : -1;
@@ -1352,7 +1345,7 @@ export function buildTrainingRecommendations(
         (existingMegaIdx >= 0 && pinnedSet.has(testParty[existingMegaIdx].uid)) ||
         (existingLegIdx >= 0 && pinnedSet.has(testParty[existingLegIdx].uid))
       ) {
-        continue;
+        return null;
       }
 
       if (existingMegaIdx >= 0 && existingLegIdx >= 0 && existingMegaIdx !== existingLegIdx) {
@@ -1385,18 +1378,67 @@ export function buildTrainingRecommendations(
         }
       }
     }
+    return simulateMatchupWinRate(state, testParty, target, DEFAULT_SIM_RUNS);
+  };
 
-    const projSim = simulateMatchupWinRate(state, testParty, target, DEFAULT_SIM_RUNS);
+  type ScoredTrainRec = TrainRecommendation & { damageGain: number };
+  const bestByUid = new Map<string, ScoredTrainRec>();
+  const recordRec = (rec: ScoredTrainRec) => {
+    const prev = bestByUid.get(rec.uid);
+    if (!prev) {
+      bestByUid.set(rec.uid, rec);
+      return;
+    }
+    if (rec.winRateGain !== prev.winRateGain) {
+      if (rec.winRateGain > prev.winRateGain) bestByUid.set(rec.uid, rec);
+      return;
+    }
+    if (rec.damageGain !== prev.damageGain) {
+      if (rec.damageGain > prev.damageGain) bestByUid.set(rec.uid, rec);
+      return;
+    }
+    if (rec.actionKind === 'level' && prev.actionKind === 'gem_rank') {
+      bestByUid.set(rec.uid, rec);
+    }
+  };
+
+  // Path A: Leveling candidates (< levelCap) ranked by projected combat score
+  const levelCandidates = state.collection
+    .filter((p) => p.level < levelCap && isEligibleMon(p))
+    .map((p) => {
+      const projectedSpeciesId = projectSpeciesAtLevel(p.speciesId, levelCap);
+      const projMon: OwnedPokemon = {
+        ...p,
+        level: levelCap,
+        speciesId: projectedSpeciesId,
+      };
+      const projTypes: PokemonType[] =
+        p.megaId && MEGA_FORMS[p.megaId]
+          ? MEGA_FORMS[p.megaId].types
+          : p.formId && SPECIAL_FORMS[p.formId]
+            ? SPECIAL_FORMS[p.formId].types
+            : (POKEDEX[projectedSpeciesId]?.types ?? POKEDEX[p.speciesId]?.types ?? ['normal']);
+      const bestEffMult = bestEffAgainstEnemies(projTypes, target.enemies);
+      const projScore = scorePokemonAgainstTarget(projMon, target.enemies, eliteTier, shinyDexMult);
+      return { p, projMon, projectedSpeciesId, bestEffMult, projScore };
+    })
+    .sort((a, b) => b.projScore - a.projScore);
+
+  for (const cand of levelCandidates.slice(0, 10)) {
+    const projSim = simulateReplacingWith(cand.projMon);
+    if (!projSim) continue;
     const winRateGain = projSim.winRatePct - baseSim.winRatePct;
+    const damageGain = (projSim.avgEnemyHpDealtPct ?? 0) - baseDealtPct;
     const evolved = cand.projectedSpeciesId !== cand.p.speciesId;
     const evolvedName = POKEDEX[cand.projectedSpeciesId]?.name ?? `#${cand.projectedSpeciesId}`;
     const effText = formatEffTag(cand.bestEffMult);
-    const locationTag = currentPartyUids.has(cand.p.uid) ? '在队' : '箱中';
+    const locationTag = basePartyUids.has(cand.p.uid) ? '在队' : '箱中';
+    const curRank = Math.max(0, Math.min(5, Math.floor(cand.p.gemRank ?? 0)));
     const reason = evolved
       ? `升至Lv.${levelCap}进化为${evolvedName} · ${effText}（${locationTag}）`
       : `升至Lv.${levelCap} · ${effText}（${locationTag}）`;
 
-    trainScored.push({
+    recordRec({
       uid: cand.p.uid,
       speciesId: cand.p.speciesId,
       currentLevel: cand.p.level,
@@ -1406,12 +1448,75 @@ export function buildTrainingRecommendations(
       currentWinRatePct: baseSim.winRatePct,
       projectedWinRatePct: projSim.winRatePct,
       winRateGain,
+      damageGain,
       reason,
+      actionKind: 'level',
+      currentGemRank: curRank,
+      targetGemRank: curRank,
     });
   }
 
+  // Path B: Gem Rank upgrade candidates (gemRank < 5), prioritizing maxed-level & active-party mons
+  const rankCandidates = state.collection
+    .filter((p) => Math.max(0, Math.min(5, Math.floor(p.gemRank ?? 0))) < 5 && isEligibleMon(p))
+    .map((p) => {
+      const curRank = Math.max(0, Math.min(5, Math.floor(p.gemRank ?? 0)));
+      const targetGemRank = Math.min(5, curRank + (curRank <= 2 ? 2 : 1));
+      const baseTypes: PokemonType[] =
+        p.megaId && MEGA_FORMS[p.megaId]
+          ? MEGA_FORMS[p.megaId].types
+          : p.formId && SPECIAL_FORMS[p.formId]
+            ? SPECIAL_FORMS[p.formId].types
+            : (POKEDEX[p.speciesId]?.types ?? ['normal']);
+      const bestEffMult = bestEffAgainstEnemies(baseTypes, target.enemies);
+      const rawScore = scorePokemonAgainstTarget(p, target.enemies, eliteTier, shinyDexMult);
+      const priorityScore =
+        rawScore * (p.level >= levelCap ? 1.25 : 1.0) * (basePartyUids.has(p.uid) ? 1.15 : 1.0);
+      return { p, curRank, targetGemRank, bestEffMult, priorityScore };
+    })
+    .sort((a, b) => b.priorityScore - a.priorityScore);
+
+  for (const cand of rankCandidates.slice(0, 8)) {
+    const projectedMon: OwnedPokemon = {
+      ...cand.p,
+      gemRank: cand.targetGemRank,
+    };
+    const projSim = simulateReplacingWith(projectedMon);
+    if (!projSim) continue;
+    const winRateGain = projSim.winRatePct - baseSim.winRatePct;
+    const damageGain = (projSim.avgEnemyHpDealtPct ?? 0) - baseDealtPct;
+    const effText = formatEffTag(cand.bestEffMult);
+    const locationTag = basePartyUids.has(cand.p.uid) ? '在队' : '箱中';
+    const statPctGain = Math.round(
+      (Math.pow(1.15, cand.targetGemRank) / Math.pow(1.15, cand.curRank) - 1) * 100
+    );
+    const reason = `宝石升阶 R${cand.curRank}→R${cand.targetGemRank}（全属性+${statPctGain}%） · ${effText}（${locationTag}）`;
+
+    recordRec({
+      uid: cand.p.uid,
+      speciesId: cand.p.speciesId,
+      currentLevel: cand.p.level,
+      targetLevel: cand.p.level,
+      projectedSpeciesId: cand.p.speciesId,
+      bestEffMult: cand.bestEffMult,
+      currentWinRatePct: baseSim.winRatePct,
+      projectedWinRatePct: projSim.winRatePct,
+      winRateGain,
+      damageGain,
+      reason,
+      actionKind: 'gem_rank',
+      currentGemRank: cand.curRank,
+      targetGemRank: cand.targetGemRank,
+    });
+  }
+
+  const trainScored = Array.from(bestByUid.values());
   trainScored.sort((a, b) => {
     if (a.winRateGain !== b.winRateGain) return b.winRateGain - a.winRateGain;
+    if (a.projectedWinRatePct !== b.projectedWinRatePct) {
+      return b.projectedWinRatePct - a.projectedWinRatePct;
+    }
+    if (a.damageGain !== b.damageGain) return b.damageGain - a.damageGain;
     if (a.bestEffMult !== b.bestEffMult) return b.bestEffMult - a.bestEffMult;
     const bstA = POKEDEX[a.projectedSpeciesId]?.bst ?? 0;
     const bstB = POKEDEX[b.projectedSpeciesId]?.bst ?? 0;
@@ -1503,7 +1608,7 @@ export function buildTrainedTeamPlans(
   const shinyDexMult = getShinyDexBonus(state).statMult;
   const levelCap = getCurrentLevelCap(state);
   const currentPartyUidSet = new Set(state.partyUids);
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareExcludedSet(state);
   const pinnedUids = (state.pinnedPartyUids ?? []).filter(
     (id) => state.partyUids.includes(id) && !daycareSet.has(id)
   );
@@ -1701,7 +1806,7 @@ export function applyOptimalParty(
   options?: { maxLegendaries?: number }
 ): GameState {
   const byUid = new Map(state.collection.map((p) => [p.uid, p]));
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = getDaycareExcludedSet(state);
   const pinnedUids = (state.pinnedPartyUids ?? []).filter(
     (id) => state.partyUids.includes(id) && !daycareSet.has(id)
   );
