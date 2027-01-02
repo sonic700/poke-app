@@ -1,6 +1,7 @@
 import { getPokemonAbility } from '../data/abilities';
 import { ELITE_CHALLENGES } from '../data/eliteTiers';
 import { HELD_ITEMS } from '../data/heldItems';
+import { pickBestMoveForTarget } from '../data/moves';
 import { MEGA_FORMS, POKEDEX } from '../data/pokedex';
 import { SPECIAL_FORMS } from '../data/specialForms';
 import { LEGENDARY_RAIDS, WEATHER_MEGA_RAIDS } from '../data/raids';
@@ -63,6 +64,8 @@ export interface SimulationResult {
   avgSurviving: number; // 0..6 rounded to 1 decimal
   avgHpLeftPct: number; // 0..100 integer
   avgDurationSec: number; // rounded to 1 decimal
+  avgEnemyHpDealtPct?: number; // 0..100 rounded to 1 decimal
+  avgEnemiesDefeated?: number; // 0..enemies.length rounded to 2 decimals
 }
 
 export interface OptimalPartyReport {
@@ -298,15 +301,53 @@ function scorePokemonAgainstTarget(
   const st = computePokemonStats(mon, eliteTier, shinyDexMult);
   if (enemies.length === 0) return st.power;
 
+  const abilityId = getPokemonAbility(mon.speciesId, st.types, mon.megaId, mon.formId).id;
   let offMultSum = 0;
   let defResistSum = 0;
   for (const enemy of enemies) {
-    offMultSum += bestEffAgainstEnemy(st.types, enemy);
-    let incoming = 1;
+    const enemyAbilityId = getPokemonAbility(
+      enemy.speciesId,
+      enemy.types,
+      enemy.megaId,
+      enemy.formId
+    ).id;
+    const offLevelGap = Math.pow(1.06, Math.max(-25, Math.min(25, mon.level - enemy.level)));
+    const defLevelGap = Math.pow(1.06, Math.max(-25, Math.min(25, enemy.level - mon.level)));
+    const picked = pickBestMoveForTarget(
+      mon.speciesId,
+      st.types,
+      mon.level,
+      enemy.types,
+      {
+        attack: st.attack,
+        spAttack: st.spAttack,
+        defense: enemy.defense,
+        spDefense: enemy.spDefense ?? enemy.defense,
+      },
+      {
+        defenderAbilityId: enemyAbilityId,
+        defenderMegaId: enemy.megaId,
+      }
+    );
+    const primal = applyPrimalAbilityMult(picked.move.type, enemy.types, enemy.megaId);
+    const stabNorm = st.types.includes(picked.move.type) ? 1.0 : 0.72;
+    const moveEff = picked.ignoreImmunity ? 0.5 : picked.effectiveness * primal.mult * stabNorm;
+    offMultSum += moveEff * offLevelGap;
+
+    let incoming = 0;
     for (const et of enemy.types) {
+      if (
+        (abilityId === 'levitate' && et === 'ground') ||
+        (abilityId === 'water_absorb' && et === 'water') ||
+        (abilityId === 'flash_fire' && et === 'fire') ||
+        (abilityId === 'volt_absorb' && et === 'electric')
+      ) {
+        continue;
+      }
       incoming = Math.max(incoming, typeEffectiveness(et, st.types));
     }
-    defResistSum += 1 / Math.max(0.5, Math.sqrt(Math.max(0.25, incoming)));
+    if (enemy.types.length === 0) incoming = 1;
+    defResistSum += 1 / Math.max(0.45, Math.sqrt(Math.max(0.25, incoming) * defLevelGap));
   }
 
   const avgOffMult = offMultSum / enemies.length;
@@ -315,7 +356,6 @@ function scorePokemonAgainstTarget(
   const bulk = st.maxHp * 0.55 + (st.defense + st.spDefense) * 0.45;
   const speedFactor = 0.92 + Math.min(0.25, st.speed / 1200);
 
-  const abilityId = getPokemonAbility(mon.speciesId, st.types, mon.megaId, mon.formId).id;
   let abilityMult = 1;
   if (abilityId === 'huge_power') abilityMult = 1.22;
   else if (abilityId === 'adaptability') abilityMult = 1.12;
@@ -683,10 +723,24 @@ export function simulateMatchupWinRate(
   const safeRuns = Math.max(1, Math.floor(runs));
   const party = partyMons.slice(0, MAX_PARTY_SIZE);
   if (party.length === 0) {
-    return { winRatePct: 0, avgSurviving: 0, avgHpLeftPct: 0, avgDurationSec: 0 };
+    return {
+      winRatePct: 0,
+      avgSurviving: 0,
+      avgHpLeftPct: 0,
+      avgDurationSec: 0,
+      avgEnemyHpDealtPct: 0,
+      avgEnemiesDefeated: 0,
+    };
   }
   if (target.enemies.length === 0) {
-    return { winRatePct: 100, avgSurviving: party.length, avgHpLeftPct: 100, avgDurationSec: 0 };
+    return {
+      winRatePct: 100,
+      avgSurviving: party.length,
+      avgHpLeftPct: 100,
+      avgDurationSec: 0,
+      avgEnemyHpDealtPct: 100,
+      avgEnemiesDefeated: 0,
+    };
   }
 
   const eliteTier = state.elite?.highestTierCleared ?? 0;
@@ -731,10 +785,13 @@ export function simulateMatchupWinRate(
     .join('|');
   const baseKey = `${target.id}::t${raidTierIdx}::${weather}::${eliteTier}::${state.upgrades.raid_power ?? 0}::${partyKey}`;
 
+  const totalEnemyMaxHp = target.enemies.reduce((s, e) => s + e.maxHp, 0);
   let wins = 0;
   let totalSurviving = 0;
   let totalHpPct = 0;
   let totalDurationMs = 0;
+  let totalEnemyHpDealtPct = 0;
+  let totalEnemiesDefeated = 0;
 
   for (let runIdx = 0; runIdx < safeRuns; runIdx += 1) {
     const rng = mulberry32(hashSeed(`${baseKey}::${runIdx}`));
@@ -886,6 +943,10 @@ export function simulateMatchupWinRate(
     totalSurviving += partyHp.filter((hp) => hp > 0).length;
     totalHpPct += totalPartyMaxHp > 0 ? partyHp.reduce((s, hp) => s + Math.max(0, hp), 0) / totalPartyMaxHp : 0;
     totalDurationMs += elapsedMs;
+    const remEnemyHp = enemyHp.reduce((s, hp) => s + Math.max(0, hp), 0);
+    totalEnemyHpDealtPct +=
+      totalEnemyMaxHp > 0 ? Math.max(0, totalEnemyMaxHp - remEnemyHp) / totalEnemyMaxHp : 1;
+    totalEnemiesDefeated += enemyHp.filter((hp) => hp <= 0).length;
   }
 
   return {
@@ -893,12 +954,15 @@ export function simulateMatchupWinRate(
     avgSurviving: Math.round((totalSurviving / safeRuns) * 10) / 10,
     avgHpLeftPct: Math.round((totalHpPct / safeRuns) * 100),
     avgDurationSec: Math.round((totalDurationMs / safeRuns / 1000) * 10) / 10,
+    avgEnemyHpDealtPct: Math.round((totalEnemyHpDealtPct / safeRuns) * 1000) / 10,
+    avgEnemiesDefeated: Math.round((totalEnemiesDefeated / safeRuns) * 100) / 100,
   };
 }
 
 export function findOptimalPartyForTarget(
   state: GameState,
-  target: AdvisorTarget
+  target: AdvisorTarget,
+  options?: { baselinePartyUids?: string[] }
 ): OptimalPartyReport {
   const eliteTier = state.elite?.highestTierCleared ?? 0;
   const shinyDexMult = getShinyDexBonus(state).statMult;
@@ -909,11 +973,21 @@ export function findOptimalPartyForTarget(
   const regionLockActive = Boolean(
     state.hardcoreRegionLock && !state.clearedRegions.includes('kalos')
   );
-  const daycareSet = new Set(state.daycare?.slotUids ?? []);
+  const daycareSet = new Set<string>(state.daycare?.slotUids ?? []);
+  if (state.daycare?.dittoUid) daycareSet.add(state.daycare.dittoUid);
+  for (const uid of state.daycare?.helperUids ?? []) {
+    daycareSet.add(uid);
+  }
   const pinnedUids = (state.pinnedPartyUids ?? []).filter(
     (id) => state.partyUids.includes(id) && !daycareSet.has(id)
   );
   const pinnedSet = new Set(pinnedUids);
+
+  const fullByUid = new Map(state.collection.map((p) => [p.uid, p]));
+  const baselineParty: OwnedPokemon[] = (options?.baselinePartyUids ?? [])
+    .map((id) => fullByUid.get(id))
+    .filter((m): m is OwnedPokemon => Boolean(m))
+    .slice(0, MAX_PARTY_SIZE);
 
   const eligibleCollection = state.collection.filter(
     (p) =>
@@ -932,9 +1006,19 @@ export function findOptimalPartyForTarget(
 
   const isBetterSim = (a: SimulationResult, b: SimulationResult): boolean => {
     if (a.winRatePct !== b.winRatePct) return a.winRatePct > b.winRatePct;
-    if (a.avgSurviving !== b.avgSurviving) return a.avgSurviving > b.avgSurviving;
-    if (a.avgHpLeftPct !== b.avgHpLeftPct) return a.avgHpLeftPct > b.avgHpLeftPct;
-    return a.avgDurationSec < b.avgDurationSec;
+    if (a.winRatePct > 0) {
+      if (a.avgSurviving !== b.avgSurviving) return a.avgSurviving > b.avgSurviving;
+      if (a.avgHpLeftPct !== b.avgHpLeftPct) return a.avgHpLeftPct > b.avgHpLeftPct;
+      return a.avgDurationSec < b.avgDurationSec;
+    }
+    // When both teams have 0% win rate, prefer dealing MORE damage, killing MORE enemies, and surviving LONGER
+    const aDealt = a.avgEnemyHpDealtPct ?? 0;
+    const bDealt = b.avgEnemyHpDealtPct ?? 0;
+    if (aDealt !== bDealt) return aDealt > bDealt;
+    const aDef = a.avgEnemiesDefeated ?? 0;
+    const bDef = b.avgEnemiesDefeated ?? 0;
+    if (aDef !== bDef) return aDef > bDef;
+    return a.avgDurationSec > b.avgDurationSec;
   };
 
   const isPartyLegal = (party: OwnedPokemon[]): boolean => {
@@ -986,11 +1070,29 @@ export function findOptimalPartyForTarget(
 
   const isBossTarget = target.isRaid || target.kind === 'elite';
   const currentPartyLegal = isPartyLegal(currentParty);
+  const baselinePartyLegal = baselineParty.length > 0 && isPartyLegal(baselineParty);
+  const baselineSameAsCurrent =
+    baselineParty.length === currentParty.length &&
+    baselineParty.every((m, i) => currentParty[i]?.uid === m.uid);
+  const baselineSim = baselinePartyLegal
+    ? baselineSameAsCurrent
+      ? currentSim
+      : simulateMatchupWinRate(state, baselineParty, target, DEFAULT_SIM_RUNS)
+    : null;
+
+  const byPower = [...scored].sort((a, b) => b.power - a.power);
+  const byLevelPower = [...scored].sort((a, b) =>
+    b.p.level !== a.p.level ? b.p.level - a.p.level : b.power - a.power
+  );
 
   const seedHeuristic = buildPartyFromList(scored.map((s) => s.p));
-  const seedPower = buildPartyFromList([...scored].sort((a, b) => b.power - a.power).map((s) => s.p));
+  const seedPower = buildPartyFromList(byPower.map((s) => s.p));
+  const seedLevelPower = buildPartyFromList(byLevelPower.map((s) => s.p));
   const seeds: Array<{ party: OwnedPokemon[]; sim: SimulationResult }> = [];
   if (currentPartyLegal) seeds.push({ party: currentParty, sim: currentSim });
+  if (baselinePartyLegal && baselineSim && !baselineSameAsCurrent) {
+    seeds.push({ party: baselineParty, sim: baselineSim });
+  }
   if (seedHeuristic.length > 0) {
     seeds.push({
       party: seedHeuristic,
@@ -1003,44 +1105,96 @@ export function findOptimalPartyForTarget(
       sim: simulateMatchupWinRate(state, seedPower, target, DEFAULT_SIM_RUNS),
     });
   }
+  if (seedLevelPower.length > 0) {
+    seeds.push({
+      party: seedLevelPower,
+      sim: simulateMatchupWinRate(state, seedLevelPower, target, DEFAULT_SIM_RUNS),
+    });
+  }
 
-  let bestEntry = seeds[0] ?? { party: seedHeuristic, sim: simulateMatchupWinRate(state, seedHeuristic, target, DEFAULT_SIM_RUNS) };
+  let bestEntry =
+    seeds[0] ?? {
+      party: seedHeuristic,
+      sim: simulateMatchupWinRate(state, seedHeuristic, target, DEFAULT_SIM_RUNS),
+    };
   for (let i = 1; i < seeds.length; i += 1) {
     if (isBetterSim(seeds[i].sim, bestEntry.sim)) {
       bestEntry = seeds[i];
     }
   }
 
-  // 1-pass greedy single-slot swap hill-climbing over top 12 eligible candidates
-  const topPool = scored.slice(0, 12).map((s) => s.p);
+  // Build deduplicated candidate pool: top 12 score + top 10 power + top 8 level + current/baseline eligible
+  const poolSeen = new Set<string>();
+  const topPool: OwnedPokemon[] = [];
+  const pushPool = (mon: OwnedPokemon | undefined) => {
+    if (!mon || poolSeen.has(mon.uid) || !byUid.has(mon.uid)) return;
+    poolSeen.add(mon.uid);
+    topPool.push(mon);
+  };
+  for (const s of scored.slice(0, 12)) pushPool(s.p);
+  for (const s of byPower.slice(0, 10)) pushPool(s.p);
+  for (const s of byLevelPower.slice(0, 8)) pushPool(s.p);
+  for (const m of currentParty) pushPool(m);
+  for (const m of baselineParty) pushPool(m);
+
+  // 2-pass greedy single-slot swap hill-climbing
   let bestParty = [...bestEntry.party];
   let bestSim = bestEntry.sim;
   if (bestParty.length > 0 && topPool.length > 0) {
-    for (let slot = 0; slot < bestParty.length; slot += 1) {
-      if (pinnedSet.has(bestParty[slot].uid)) continue;
-      let improvedParty: OwnedPokemon[] | null = null;
-      let improvedSim: SimulationResult | null = null;
-      for (const cand of topPool) {
-        if (bestParty.some((m) => m.uid === cand.uid)) continue;
-        const trial = bestParty.slice();
-        trial[slot] = cand;
-        if (!isPartyLegal(trial)) continue;
-        const trialSim = simulateMatchupWinRate(state, trial, target, DEFAULT_SIM_RUNS);
-        const refSim = improvedSim ?? bestSim;
-        if (isBetterSim(trialSim, refSim)) {
-          improvedParty = trial;
-          improvedSim = trialSim;
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (bestSim.winRatePct === 100 && bestSim.avgSurviving >= bestParty.length) break;
+      let passImproved = false;
+      for (let slot = 0; slot < bestParty.length; slot += 1) {
+        if (pinnedSet.has(bestParty[slot].uid)) continue;
+        let improvedParty: OwnedPokemon[] | null = null;
+        let improvedSim: SimulationResult | null = null;
+        for (const cand of topPool) {
+          if (bestParty.some((m) => m.uid === cand.uid)) continue;
+          const trial = bestParty.slice();
+          trial[slot] = cand;
+          if (!isPartyLegal(trial)) continue;
+          const trialSim = simulateMatchupWinRate(state, trial, target, DEFAULT_SIM_RUNS);
+          const refSim = improvedSim ?? bestSim;
+          if (isBetterSim(trialSim, refSim)) {
+            improvedParty = trial;
+            improvedSim = trialSim;
+          }
+        }
+        if (improvedParty && improvedSim) {
+          bestParty = improvedParty;
+          bestSim = improvedSim;
+          passImproved = true;
         }
       }
-      if (improvedParty && improvedSim) {
-        bestParty = improvedParty;
-        bestSim = improvedSim;
-      }
+      if (!passImproved) break;
     }
   }
 
-  // Strict No-Regression Guarantee: never recommend a party worse than a legal current party!
-  if (currentPartyLegal && !isBetterSim(bestSim, currentSim)) {
+  // Lead-slot (slot 0) optimization pass (preserves exact member set including pinned mons)
+  if (bestParty.length > 1) {
+    let leadBestParty = bestParty;
+    let leadBestSim = bestSim;
+    for (let idx = 1; idx < bestParty.length; idx += 1) {
+      const trial = bestParty.slice();
+      const tmp = trial[0];
+      trial[0] = trial[idx];
+      trial[idx] = tmp;
+      const trialSim = simulateMatchupWinRate(state, trial, target, DEFAULT_SIM_RUNS);
+      if (isBetterSim(trialSim, leadBestSim)) {
+        leadBestParty = trial;
+        leadBestSim = trialSim;
+      }
+    }
+    bestParty = leadBestParty;
+    bestSim = leadBestSim;
+  }
+
+  // Strict No-Regression Guarantee against both legal currentParty and legal baselineParty
+  if (baselinePartyLegal && baselineSim && isBetterSim(baselineSim, bestSim)) {
+    bestParty = baselineParty;
+    bestSim = baselineSim;
+  }
+  if (currentPartyLegal && isBetterSim(currentSim, bestSim)) {
     bestParty = currentParty;
     bestSim = currentSim;
   }
@@ -1049,11 +1203,10 @@ export function findOptimalPartyForTarget(
   const optimalPartyUids = optimalParty.map((p) => p.uid);
   const optimalSim = bestSim;
 
-  const currentUidSet = new Set(currentParty.map((p) => p.uid));
-  const sameMembers =
+  const sameOrder =
     currentParty.length === optimalParty.length &&
-    optimalPartyUids.every((uid) => currentUidSet.has(uid));
-  const isAlreadyOptimal = sameMembers || (currentPartyLegal && !isBetterSim(optimalSim, currentSim));
+    optimalPartyUids.every((uid, i) => currentParty[i]?.uid === uid);
+  const isAlreadyOptimal = sameOrder || (currentPartyLegal && !isBetterSim(optimalSim, currentSim));
 
   const diagnoses: string[] = [];
 

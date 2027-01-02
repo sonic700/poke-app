@@ -68,20 +68,15 @@ export function PlannerPluginModal({
 
   const simState = useMemo<GameState>(() => {
     if (!hypLv100 && !hypRank5) return state;
-    const set = new Set(sandboxUids);
     return {
       ...state,
-      collection: state.collection.map((m) =>
-        set.has(m.uid)
-          ? {
-              ...m,
-              level: hypLv100 ? MAX_LEVEL : m.level,
-              gemRank: hypRank5 ? 5 : (m.gemRank ?? 0),
-            }
-          : m
-      ),
+      collection: state.collection.map((m) => ({
+        ...m,
+        level: hypLv100 ? MAX_LEVEL : m.level,
+        gemRank: hypRank5 ? 5 : (m.gemRank ?? 0),
+      })),
     };
-  }, [state, sandboxUids, hypLv100, hypRank5]);
+  }, [state, hypLv100, hypRank5]);
 
   const isWorldBossTarget = selectedTargetId === 'wb_phase1' || selectedTargetId === 'wb_phase2';
   const activeTarget = targets.find((t) => t.id === selectedTargetId) ?? null;
@@ -115,7 +110,9 @@ export function PlannerPluginModal({
       return;
     }
     if (!activeTarget) return;
-    const plan = findOptimalPartyForTarget(simState, activeTarget);
+    const plan = findOptimalPartyForTarget(simState, activeTarget, {
+      baselinePartyUids: sandboxUids,
+    });
     if (plan.optimalPartyUids.length > 0) {
       setSandboxUids(plan.optimalPartyUids);
     }

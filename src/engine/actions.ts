@@ -16,6 +16,7 @@ import type {
   UpgradeId,
   WeatherType,
 } from '../types/game';
+import { findOptimalPartyForTarget, listAdvisorTargets } from './advisor';
 import { getShinyDexBonus } from './candyFactory';
 import { getDaycareHelperBonuses } from './daycare';
 import {
@@ -1254,10 +1255,42 @@ export function evolveAllReadyPokemon(state: GameState): GameState {
 export function autoBuildPartyForNextGym(state: GameState, gymId?: string): GameState {
   const targetGym = gymId ? GYM_MAP[gymId] : getNextUndefeatedGym(state);
   if (!targetGym) return state;
+
+  const target = listAdvisorTargets(state).find((t) => t.id === `gym:${targetGym.id}`);
+  if (target) {
+    const report = findOptimalPartyForTarget(state, target);
+    const nextParty =
+      report.optimalPartyUids.length > 0
+        ? report.optimalPartyUids
+        : buildCounterParty(state.collection, targetGym.team, {
+            maxLegendaries: 1,
+            pinnedUids: state.pinnedPartyUids ?? [],
+            excludedUids: Array.from(getDaycareReservedUids(state)),
+            eliteTier: state.elite?.highestTierCleared ?? 0,
+            shinyDexMult: getShinyDexBonus(state).statMult,
+          });
+    if (nextParty.length === 0) return state;
+    const sameOrder =
+      state.partyUids.length === nextParty.length &&
+      nextParty.every((u, i) => state.partyUids[i] === u);
+    const logMsg =
+      report.isAlreadyOptimal && sameOrder
+        ? `🛡️ 当前小队已是针对【${targetGym.leaderName}】的最优阵容（预估胜率 ${report.optimalSim.winRatePct}%）！`
+        : `🎯 已针对【${targetGym.leaderName}】自动编组最优 6 人小队（预估胜率 ${report.currentSim.winRatePct}% → ${report.optimalSim.winRatePct}%）！`;
+    return {
+      ...state,
+      partyUids: nextParty,
+      buddyUid: nextParty.includes(state.buddyUid ?? '') ? state.buddyUid : nextParty[0],
+      logs: pushLog(state.logs, 'gym', logMsg),
+    };
+  }
+
   const nextParty = buildCounterParty(state.collection, targetGym.team, {
     maxLegendaries: 1,
     pinnedUids: state.pinnedPartyUids ?? [],
     excludedUids: Array.from(getDaycareReservedUids(state)),
+    eliteTier: state.elite?.highestTierCleared ?? 0,
+    shinyDexMult: getShinyDexBonus(state).statMult,
   });
   if (nextParty.length === 0) return state;
   return {

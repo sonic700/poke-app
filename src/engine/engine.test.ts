@@ -148,6 +148,7 @@ import {
   getOptimalFarmingRecommendations,
   listAdvisorTargets,
   scaleAdvisorTargetForTier,
+  simulateMatchupWinRate,
 } from './advisor';
 import {
   findBestFarmingRoutes,
@@ -3515,5 +3516,141 @@ describe('PokéCatch Idle Gen 1-6 Engine', () => {
     expect(cleaned.collection.filter((m) => m.speciesId === 79)).toHaveLength(0);
     expect(cleaned.collection.filter((m) => m.speciesId === 80)).toHaveLength(1);
     expect(cleaned.collection.filter((m) => m.speciesId === 133)).toHaveLength(1);
+  });
+
+  it('never regresses Giovanni (kanto_g8) win rate on autoBuildPartyForNextGym or findOptimalPartyForTarget when box has many underleveled Water/Grass counters', () => {
+    const base = createInitialGameState(1000);
+    const defeatedBeforeGiovanni = [
+      'kanto_g1',
+      'kanto_g2',
+      'kanto_g3',
+      'kanto_g4',
+      'kanto_g5',
+      'kanto_g6',
+      'kanto_g7',
+    ];
+    const makeMon = (uid: string, speciesId: number, level: number, gemRank = 0) => ({
+      uid,
+      speciesId,
+      level,
+      exp: 0,
+      shiny: false,
+      stars: 1,
+      gemRank,
+      megaId: null,
+      formId: null,
+      supremeRank: 0,
+      caughtAt: 1000,
+      caughtRegion: 'kanto' as const,
+      locked: false,
+      ivs: [24, 24, 24, 24, 24, 24] as [number, number, number, number, number, number],
+    });
+
+    // Strong Lv.70 main party (6 evolved Kanto mons at Lv.70, gemRank 2)
+    const mainParty = [
+      makeMon('main_rhydon', 112, 70, 2),
+      makeMon('main_cloyster', 91, 70, 2),
+      makeMon('main_lapras', 131, 70, 2),
+      makeMon('main_golem', 76, 70, 2),
+      makeMon('main_machamp', 68, 70, 2),
+      makeMon('main_dewgong', 87, 70, 2),
+    ];
+
+    // 15 underleveled Lv.40-46 Water/Grass counters in box that previously tricked type-only scoring
+    const lowCounters = [
+      makeMon('low_blastoise', 9, 44, 0),
+      makeMon('low_gyarados', 130, 46, 0),
+      makeMon('low_vaporeon', 134, 42, 0),
+      makeMon('low_starmie', 121, 45, 0),
+      makeMon('low_lapras', 131, 41, 0),
+      makeMon('low_poliwrath', 62, 43, 0),
+      makeMon('low_golduck', 55, 42, 0),
+      makeMon('low_tentacruel', 73, 44, 0),
+      makeMon('low_slowbro', 80, 45, 0),
+      makeMon('low_cloyster', 91, 40, 0),
+      makeMon('low_venusaur', 3, 45, 0),
+      makeMon('low_vileplume', 45, 41, 0),
+      makeMon('low_victreebel', 71, 43, 0),
+      makeMon('low_exeggutor', 103, 46, 0),
+      makeMon('low_tangela', 114, 40, 0),
+    ];
+
+    const state = {
+      ...base,
+      defeatedGymIds: defeatedBeforeGiovanni,
+      collection: [...mainParty, ...lowCounters],
+      partyUids: mainParty.map((m) => m.uid),
+      pinnedPartyUids: [],
+    };
+    const giovanniTarget = listAdvisorTargets(state).find((t) => t.id === 'gym:kanto_g8')!;
+    expect(giovanniTarget).toBeDefined();
+
+    const beforeWinRate = simulateMatchupWinRate(state, mainParty, giovanniTarget, 12).winRatePct;
+    expect(beforeWinRate).toBeGreaterThanOrEqual(50);
+
+    // 1. autoBuildPartyForNextGym never drops win rate below current party
+    const autoState = autoBuildPartyForNextGym(state, 'kanto_g8');
+    const autoParty = autoState.partyUids.map((uid) => autoState.collection.find((m) => m.uid === uid)!);
+    const afterAutoWinRate = simulateMatchupWinRate(autoState, autoParty, giovanniTarget, 12).winRatePct;
+    expect(afterAutoWinRate).toBeGreaterThanOrEqual(beforeWinRate);
+
+    // 2. Starting from a terrible 0%-win-rate party of Lv.40-44 Water mons still recovers winning squad
+    const terribleUids = [
+      'low_cloyster',
+      'low_lapras',
+      'low_vaporeon',
+      'low_golduck',
+      'low_poliwrath',
+      'low_blastoise',
+    ];
+    const corruptedState = {
+      ...state,
+      partyUids: terribleUids,
+    };
+    const corruptedParty = terribleUids.map((uid) => corruptedState.collection.find((m) => m.uid === uid)!);
+    expect(simulateMatchupWinRate(corruptedState, corruptedParty, giovanniTarget, 12).winRatePct).toBe(0);
+
+    const recoveredReport = findOptimalPartyForTarget(corruptedState, giovanniTarget);
+    expect(recoveredReport.optimalSim.winRatePct).toBeGreaterThanOrEqual(beforeWinRate);
+
+    // 3. Passing strong baselinePartyUids preserves/beats it even when state.partyUids is 0%
+    const baselineReport = findOptimalPartyForTarget(corruptedState, giovanniTarget, {
+      baselinePartyUids: mainParty.map((m) => m.uid),
+    });
+    expect(baselineReport.optimalSim.winRatePct).toBeGreaterThanOrEqual(beforeWinRate);
+
+    // 4. When ALL teams have 0% win rate, tie-breaker picks higher damage dealt (Lv.35 > Lv.15), not fastest death
+    const weakLv15 = [
+      makeMon('w15_1', 9, 15, 0),
+      makeMon('w15_2', 130, 15, 0),
+      makeMon('w15_3', 134, 15, 0),
+      makeMon('w15_4', 121, 15, 0),
+      makeMon('w15_5', 131, 15, 0),
+      makeMon('w15_6', 3, 15, 0),
+    ];
+    const midLv35 = [
+      makeMon('w35_1', 9, 35, 0),
+      makeMon('w35_2', 130, 35, 0),
+      makeMon('w35_3', 134, 35, 0),
+      makeMon('w35_4', 121, 35, 0),
+      makeMon('w35_5', 131, 35, 0),
+      makeMon('w35_6', 3, 35, 0),
+    ];
+    const allZeroState = {
+      ...state,
+      collection: [...weakLv15, ...midLv35],
+      partyUids: weakLv15.map((m) => m.uid),
+    };
+    const lv15Sim = simulateMatchupWinRate(allZeroState, weakLv15, giovanniTarget, 12);
+    const lv35Sim = simulateMatchupWinRate(allZeroState, midLv35, giovanniTarget, 12);
+    expect(lv15Sim.winRatePct).toBe(0);
+    expect(lv35Sim.winRatePct).toBe(0);
+    expect(lv35Sim.avgEnemyHpDealtPct ?? 0).toBeGreaterThan(lv15Sim.avgEnemyHpDealtPct ?? 0);
+
+    const zeroReport = findOptimalPartyForTarget(allZeroState, giovanniTarget);
+    expect(zeroReport.optimalSim.avgEnemyHpDealtPct ?? 0).toBeGreaterThan(
+      lv15Sim.avgEnemyHpDealtPct ?? 0
+    );
+    expect(zeroReport.optimalPartyUids.every((uid) => uid.startsWith('w35_'))).toBe(true);
   });
 });

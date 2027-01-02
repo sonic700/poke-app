@@ -692,33 +692,66 @@ export function calculateDamage(
 /** Suggests the optimal 6-Pokémon party from the player's collection to counter a target Gym/Raid team! */
 export function buildCounterParty(
   collection: OwnedPokemon[],
-  enemyTeams: Array<{ speciesId: number; megaId?: string }>,
-  options?: { maxLegendaries?: number; pinnedUids?: string[]; excludedUids?: string[] }
+  enemyTeams: Array<{ speciesId: number; megaId?: string; level?: number }>,
+  options?: {
+    maxLegendaries?: number;
+    pinnedUids?: string[];
+    excludedUids?: string[];
+    eliteTier?: number;
+    shinyDexMult?: number;
+  }
 ): string[] {
   const maxLegendaries = options?.maxLegendaries ?? 1;
   const excludedSet = new Set(options?.excludedUids ?? []);
   const byUid = new Map(collection.map((p) => [p.uid, p]));
+  const eliteTier = options?.eliteTier ?? 0;
+  const shinyDexMult = options?.shinyDexMult ?? 1;
 
-  const enemyTypesList = enemyTeams.map((e) => {
-    if (e.megaId && MEGA_FORMS[e.megaId]) return MEGA_FORMS[e.megaId].types;
-    return POKEDEX[e.speciesId]?.types ?? (['normal'] as PokemonType[]);
+  const enemyEntries = enemyTeams.map((e) => {
+    const types =
+      e.megaId && MEGA_FORMS[e.megaId]
+        ? MEGA_FORMS[e.megaId].types
+        : (POKEDEX[e.speciesId]?.types ?? (['normal'] as PokemonType[]));
+    const sp = POKEDEX[e.speciesId];
+    const base = (e.megaId && MEGA_FORMS[e.megaId]?.stats) || sp?.stats || [70, 70, 70, 70, 70, 70];
+    const lv = Math.max(1, e.level ?? 50);
+    const defense = Math.max(8, Math.round((base[2] * 2 * lv) / 100 + 5));
+    const spDefense = Math.max(8, Math.round((base[4] * 2 * lv) / 100 + 5));
+    return { types, level: e.level, defense, spDefense };
   });
 
   const eligibleCollection = collection.filter((p) => !excludedSet.has(p.uid));
   const scored = eligibleCollection.map((p) => {
-    const st = computePokemonStats(p);
+    const st = computePokemonStats(p, eliteTier, shinyDexMult);
     let matchupScore = 0;
-    for (const defTypes of enemyTypesList) {
-      const off = bestAttackType(st.types, defTypes).mult;
+    for (const enemy of enemyEntries) {
+      const defTypes = enemy.types;
+      const picked = pickBestMoveForTarget(p.speciesId, st.types, p.level, defTypes, {
+        attack: st.attack,
+        spAttack: st.spAttack,
+        defense: enemy.defense,
+        spDefense: enemy.spDefense,
+      });
+      const off = Math.max(
+        bestAttackType(st.types, defTypes).mult,
+        picked.effectiveness * 0.85
+      );
       // Defensive resistance against enemy STAB
       let incoming = 1;
       for (const et of defTypes) {
         incoming = Math.max(incoming, typeEffectiveness(et, st.types));
       }
-      matchupScore += off / Math.max(0.5, Math.sqrt(incoming));
+      if (enemy.level !== undefined) {
+        const offGap = Math.pow(1.06, Math.max(-25, Math.min(25, p.level - enemy.level)));
+        const defGap = Math.pow(1.06, Math.max(-25, Math.min(25, enemy.level - p.level)));
+        matchupScore +=
+          (off * offGap) / Math.max(0.5, Math.sqrt(Math.max(0.25, incoming) * defGap));
+      } else {
+        matchupScore += off / Math.max(0.5, Math.sqrt(incoming));
+      }
     }
-    const avgMatchup = matchupScore / Math.max(1, enemyTypesList.length);
-    return { p, score: st.power * (0.65 + avgMatchup * 0.55) };
+    const avgMatchup = matchupScore / Math.max(1, enemyEntries.length);
+    return { p, score: st.power * (0.4 + avgMatchup * 0.6) };
   });
 
   scored.sort((a, b) => b.score - a.score);
